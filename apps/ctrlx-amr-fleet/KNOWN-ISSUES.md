@@ -28,7 +28,8 @@ Last recorded state of the devices. The state today was not checked.
 | Real CORE X7 (amd64) | **1.1.0** (amd64 snap, 2026-11-14 ~00:15 CST, over 1.0.0) - before: 1.0.0 (from the same `.app`, first install 2026-11-12) | defaults: `HMI_Map.txt`, `fleet-json`, simulation off. Test users created 2026-11-12 (user's request) with the app's three scopes. `fleet/amrs` = `{"amrs": []}` (runtime) | 2026-11-12 |
 
 Versions on devices: 0.1.0, 0.2.0, 0.2.1 on the COREvirtual; 0.2.2, 0.2.3/0.2.4, 0.3.0, 0.4.0 on both; 0.5.0 on the
-COREvirtual, 0.6.0 on the COREvirtual and the X3, 1.0.0 (`.app`) on the X3 and the X7, 1.1.0 (snaps) on the X7 and the X3.
+COREvirtual, 0.6.0 on the COREvirtual and the X3, 1.0.0 (`.app`) on the X3 and the X7, 1.1.0 (snaps) on the X7 and the X3 - the same snaps are in
+`ctrlx-amr-fleet_1.1.0.app` (installed content compared with them 2026-11-14: equal; not installed from the file).
 1.1.0 left `access.anonymousView` off on both (the tests switched it on and back). **0.2.5 and 0.3.1 went to no device as such** (recorded as "built, not installed" and "built; devices
 still run 0.3.0"): their changes reached the devices with the next installed version.
 

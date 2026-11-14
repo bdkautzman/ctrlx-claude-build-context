@@ -46,6 +46,10 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
   `ui_check --device` (menu link) as admin and the three test users - all OK (`KNOWN-ISSUES.md` 29-32).
 - **Tested by the user 2026-11-14:** through a real IXON web view, and with a user that has none of the app's
   permissions ("This user has no permission ...") - both OK. The UI checked on the `run-local.sh --login` page.
+- Handed over like 1.0.0 as **one file for both architectures** (user's go-ahead 2026-11-14):
+  `ctrlx-amr-fleet_1.1.0.app` (17.9 MB, unsigned, `tools/make-app.sh`) with exactly the two clean snaps tested above;
+  `check.sh --release` OK for both. The X7 and X3 run the same content (hashes of `www/`, the app code and
+  `snap.yaml` compared on the devices), so the file was not installed again. Tag `ctrlx-amr-fleet/v1.1.0`.
 
 ## 1.0.0
 
