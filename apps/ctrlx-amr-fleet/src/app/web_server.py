@@ -29,7 +29,17 @@ Routes
   POST /<snap>/api/v1/appdata/save   Solutions save command
   POST /<snap>/api/v1/appdata/load   Solutions load command
 All /api paths are "restricted" in the manifest -> the proxy validates the token.
-Dev only (run-local.sh, never in the snap): /<snap>/__dev/feedback[.js] for the UI feedback overlay, dev_feedback.py.
+
+Public, read-only (user's request 2026-11-13, remote access through IXON etc.: a page opened without the ctrlX menu
+has no token) - the ONE deliberate exception to "data only below the restricted /api":
+  GET  /<snap>/public/v1/status, /view-config, /fleet[?since=], /fleet/path?id=, /map, /map/tiles/<id>/<l>/<x>/<y>.png
+Only while the setting access.anonymousView is on, read on every request: off -> 404 for every /public/v1 path, as if
+the routes didn't exist (no restart needed). On -> always the view role, whatever Authorization header comes along:
+the path is NOT restricted, so the reverse proxy checks no token there and a made-up one could claim any scope (auth.py
+reads scopes without checking signatures). /status says "anonymous": true. Nothing else: no writes (also not
+PUT /values, which view users get on /api), no /values, /settings, /maps, /amr-list, /appdata -> 404.
+Dev only (run-local.sh, never in the snap): /<snap>/__dev/feedback[.js] for the UI feedback overlay, dev_feedback.py;
+POST/DELETE /identity-manager/api/v2/auth/token, the stand-in for the device's login with APP_DEV_LOGIN=1, dev_login.py.
 """
 
 import http.server
@@ -43,7 +53,7 @@ import threading
 import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from app import appdata_commands, auth, config, dev_feedback
+from app import appdata_commands, auth, config, dev_feedback, dev_login
 from app.amr_list import AmrListError, parse_list
 from app.fleet import PATH_STEP_M
 from app.datalayer_nodes import NodeWriteError
@@ -60,6 +70,17 @@ _TILE_ROUTE = re.compile(r"/map/tiles/([0-9a-f]{12})/(\d{1,2})/(\d{1,6})/(\d{1,6
 _COLOR = re.compile(r"[0-9a-fA-F]{6}")
 _MAP_FILE_ROUTE = re.compile(r"/maps/([^/]+)")
 DEFAULT_TILE_COLOR = "333d4a"
+# GET routes that only show the fleet: the same handler (Handler._view_route) for /api/v1 (view role) and /public/v1
+_VIEW_ROUTES = ("/view-config", "/fleet", "/fleet/path", "/map")
+
+
+def _is_view_route(route):
+    return route in _VIEW_ROUTES or _TILE_ROUTE.fullmatch(route) is not None
+
+
+def anonymous_view_allowed(store):
+    """Setting access.anonymousView, read on every public request: switching it off closes the routes at once."""
+    return store.get().get("access", {}).get("anonymousView") is True
 
 
 class _UnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -102,6 +123,9 @@ class WebServer:
                      config.URL_PREFIX)
             if config.DEV_NO_AUTH:
                 log.warning("APP_DEV_NO_AUTH=1: all requests are treated as admin (dev only)")
+            if config.DEV_LOGIN:
+                log.warning("APP_DEV_LOGIN=1: the API needs a token; dev login users %s, the password is the user name "
+                            "(dev only)", ", ".join(dev_login.USERS))
             if dev_feedback.enabled():
                 log.info("UI feedback overlay on: Alt+click an element of the page -> %s (skill /ui-feedback)",
                          config.DEV_FEEDBACK_FILE)
@@ -206,6 +230,10 @@ def _make_handler(store, datalayer, fleet, maps, amr_list, map_files):
             try:
                 if path.startswith(config.API_PREFIX + "/") or path == config.API_PREFIX:
                     self._api(method, path[len(config.API_PREFIX):])
+                elif path.startswith(config.PUBLIC_PREFIX + "/") or path == config.PUBLIC_PREFIX:
+                    self._public(method, path[len(config.PUBLIC_PREFIX):])
+                elif path == dev_login.ROUTE and config.DEV_LOGIN:
+                    self._dev_login(method)
                 elif path == config.URL_PREFIX:
                     self.send_response(301)
                     self.send_header("Location", config.URL_PREFIX + "/")
@@ -305,6 +333,103 @@ def _make_handler(store, datalayer, fleet, maps, amr_list, map_files):
                 return self._send_json(204, None)
             self._problem(404, "Not found")
 
+        # -- dev only: stand-in for the identity manager's login (dev_login.py, APP_DEV_LOGIN=1) ---------------
+        def _dev_login(self, method):
+            if method == "POST":
+                try:
+                    body = self._read_json()
+                except ValueError:
+                    body = None
+                status, answer = dev_login.login(body)
+                return self._send_json(status, answer)
+            if method == "DELETE":
+                return self._send_json(204, None)
+            self._problem(405, "Method not allowed")
+
+        # -- status: GET /api/v1/status (the caller's role) and GET /public/v1/status (always view) -----------
+        def _status_body(self, scopes):
+            """scopes None = anonymous (public route): the view role, no user, no token read."""
+            anonymous = scopes is None
+            return {
+                "app": config.SNAP_NAME,
+                "title": config.APP_TITLE,
+                "version": config.app_version(),
+                "uptimeSeconds": int(time.monotonic() - _START_TIME),
+                "settings": store.status(),
+                "datalayer": datalayer.status(),
+                "user": "" if anonymous else auth.user_name(self.headers),
+                "role": auth.VIEW if anonymous else auth.role_of(scopes),   # view | operate | configure
+                "canOperate": not anonymous and auth.allows(scopes, auth.OPERATE),
+                "canConfigure": not anonymous and auth.allows(scopes, auth.CONFIGURE),
+                "anonymous": anonymous,                                     # kit.js: the "View only · Log in" button
+                "style": store.get().get("style"),      # page colors for every role (kit.js Kit.applyStyle)
+                "about": {"author": config.APP_AUTHOR, "url": config.APP_URL,       # help menu -> About
+                          "license": config.APP_LICENSE, "ai": config.APP_AI_NOTE},
+            }
+
+        # -- public, read-only routes (module docstring): no login, only while access.anonymousView is on ------
+        def _public(self, method, route):
+            # Never read the Authorization header here: this path is not restricted, nobody checked the token.
+            if config.DEV_NO_AUTH and route == "/status" and method == "GET":
+                # dev only, no login at all (run-local.sh): the page finds out here that /api needs no token
+                return self._send_json(200, self._status_body({config.SCOPE_ADMIN}))
+            if method != "GET" or not anonymous_view_allowed(store):
+                return self._problem(404, "Not found")              # as if the routes didn't exist
+            if route == "/status":
+                return self._send_json(200, self._status_body(None))
+            if _is_view_route(route):
+                return self._view_route(route)
+            return self._problem(404, "Not found")
+
+        # -- GET routes that only show the fleet: for the view role on /api/v1 and anonymously on /public/v1 ----
+        def _view_route(self, route):
+            if route == "/view-config":
+                settings = store.get()
+                return self._send_json(200, {
+                    "style": settings["style"],
+                    "unitsPerMeter": settings["map"]["unitsPerMeter"],
+                    "amrLengthM": settings["fleet"]["amrLengthM"],
+                    "amrWidthM": settings["fleet"]["amrWidthM"],
+                    "staleAfterMs": settings["fleet"]["staleAfterMs"],
+                    "refreshIntervalMs": settings["display"]["refreshIntervalMs"],
+                    "pathHistoryMinutes": settings["fleet"]["pathHistoryMinutes"],
+                    "pathStepM": PATH_STEP_M,
+                })
+            if route == "/fleet":
+                stale_after_s = store.get()["fleet"]["staleAfterMs"] / 1000.0
+                snap = fleet.snapshot(stale_after_s, include_amrs=False)
+                if self._query().get("since") == str(snap["revision"]):
+                    snap["unchanged"] = True
+                else:
+                    snap = fleet.snapshot(stale_after_s)
+                occ_map = maps.current()
+                snap["mapId"] = occ_map.id if occ_map is not None else None
+                return self._send_json(200, snap)
+            if route == "/fleet/path":
+                path = fleet.path(self._query().get("id", ""))
+                if path is None:
+                    return self._problem(404, "No such AMR")
+                return self._send_json(200, path)
+            if route == "/map":
+                info = maps.info()
+                info["unitsPerMeter"] = store.get()["map"]["unitsPerMeter"]
+                return self._send_json(200, info)
+            tile = _TILE_ROUTE.fullmatch(route)
+            if tile:
+                color = self._query().get("color", DEFAULT_TILE_COLOR)
+                if not _COLOR.fullmatch(color):
+                    return self._problem(400, "color must be 6 hex digits (rrggbb)")
+                occ_map = maps.current()
+                if occ_map is None or occ_map.id != tile.group(1):
+                    return self._problem(404, "Map changed or not loaded")
+                level, tx, ty = (int(tile.group(i)) for i in (2, 3, 4))
+                png = occ_map.tile_png(level, tx, ty, bytes.fromhex(color))
+                if png is None:
+                    return self._problem(404, "No such tile")
+                # the URL contains the map id (content hash) -> the tile never changes
+                return self._send_bytes(png, "image/png", "private, max-age=86400")
+            raise RuntimeError("not a view route: " + route)   # _is_view_route and this method disagree: a bug
+
         # -- API ----------------------------------------------------------
         def _api(self, method, route):
             if route == "/appdata/save" and method == "POST":
@@ -318,21 +443,7 @@ def _make_handler(store, datalayer, fleet, maps, amr_list, map_files):
 
             if route == "/status" and method == "GET":
                 scopes = auth.require(self.headers, auth.VIEW)
-                return self._send_json(200, {
-                    "app": config.SNAP_NAME,
-                    "title": config.APP_TITLE,
-                    "version": config.app_version(),
-                    "uptimeSeconds": int(time.monotonic() - _START_TIME),
-                    "settings": store.status(),
-                    "datalayer": datalayer.status(),
-                    "user": auth.user_name(self.headers),
-                    "role": auth.role_of(scopes),           # view | operate | configure
-                    "canOperate": auth.allows(scopes, auth.OPERATE),
-                    "canConfigure": auth.allows(scopes, auth.CONFIGURE),
-                    "style": store.get().get("style"),      # page colors for every role (kit.js Kit.applyStyle)
-                    "about": {"author": config.APP_AUTHOR, "url": config.APP_URL,       # help menu -> About
-                              "license": config.APP_LICENSE, "ai": config.APP_AI_NOTE},
-                })
+                return self._send_json(200, self._status_body(scopes))
 
             # settings (and the raw node list with settings/active) only for users who may change them:
             # read-only users don't see the settings at all; the view gets what it needs from /view-config
@@ -409,56 +520,9 @@ def _make_handler(store, datalayer, fleet, maps, amr_list, map_files):
                 auth.require(self.headers, auth.CONFIGURE)
                 return self._upload_map(match.group(1))
 
-            if route == "/view-config" and method == "GET":
+            if method == "GET" and _is_view_route(route):     # view-config, fleet, fleet/path, map, tiles
                 auth.require(self.headers, auth.VIEW)
-                settings = store.get()
-                return self._send_json(200, {
-                    "style": settings["style"],
-                    "unitsPerMeter": settings["map"]["unitsPerMeter"],
-                    "amrLengthM": settings["fleet"]["amrLengthM"],
-                    "amrWidthM": settings["fleet"]["amrWidthM"],
-                    "staleAfterMs": settings["fleet"]["staleAfterMs"],
-                    "refreshIntervalMs": settings["display"]["refreshIntervalMs"],
-                    "pathHistoryMinutes": settings["fleet"]["pathHistoryMinutes"],
-                    "pathStepM": PATH_STEP_M,
-                })
-            if route == "/fleet" and method == "GET":
-                auth.require(self.headers, auth.VIEW)
-                stale_after_s = store.get()["fleet"]["staleAfterMs"] / 1000.0
-                snap = fleet.snapshot(stale_after_s, include_amrs=False)
-                if self._query().get("since") == str(snap["revision"]):
-                    snap["unchanged"] = True
-                else:
-                    snap = fleet.snapshot(stale_after_s)
-                occ_map = maps.current()
-                snap["mapId"] = occ_map.id if occ_map is not None else None
-                return self._send_json(200, snap)
-            if route == "/fleet/path" and method == "GET":
-                auth.require(self.headers, auth.VIEW)
-                path = fleet.path(self._query().get("id", ""))
-                if path is None:
-                    return self._problem(404, "No such AMR")
-                return self._send_json(200, path)
-            if route == "/map" and method == "GET":
-                auth.require(self.headers, auth.VIEW)
-                info = maps.info()
-                info["unitsPerMeter"] = store.get()["map"]["unitsPerMeter"]
-                return self._send_json(200, info)
-            tile = _TILE_ROUTE.fullmatch(route)
-            if tile and method == "GET":
-                auth.require(self.headers, auth.VIEW)
-                color = self._query().get("color", DEFAULT_TILE_COLOR)
-                if not _COLOR.fullmatch(color):
-                    return self._problem(400, "color must be 6 hex digits (rrggbb)")
-                occ_map = maps.current()
-                if occ_map is None or occ_map.id != tile.group(1):
-                    return self._problem(404, "Map changed or not loaded")
-                level, tx, ty = (int(tile.group(i)) for i in (2, 3, 4))
-                png = occ_map.tile_png(level, tx, ty, bytes.fromhex(color))
-                if png is None:
-                    return self._problem(404, "No such tile")
-                # the URL contains the map id (content hash) -> the tile never changes
-                return self._send_bytes(png, "image/png", "private, max-age=86400")
+                return self._view_route(route)
 
             self._problem(404, "Unknown API route")
 

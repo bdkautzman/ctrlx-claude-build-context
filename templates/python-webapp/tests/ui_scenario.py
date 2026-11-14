@@ -1,7 +1,9 @@
 """UI smoke scenario for tools/ui_check.py - this app's page in headless Chromium. Adapt it to your UI.
 
     python3 ../../tools/ui_check.py .                  # app started locally (Data Layer off), as admin
-    python3 ../../tools/ui_check.py . --role reader    # as a user with only the view permission (also: operator, writer)
+    python3 ../../tools/ui_check.py . --role reader    # as a user with only the view permission (also: operator, writer);
+                                                       # + the login screen (login, login-wrong, login-no-permission,
+                                                       # login-dark, session-expired)
     python3 ../../tools/ui_check.py . --device         # the installed app on the default device
     python3 ../../tools/ui_check.py . --device x3 --role reader   # ... as the device's test user kit-view
 
@@ -22,9 +24,17 @@ Click the real buttons (gotchas #35: "Set" wrote the old value back, Enter worke
 Not run by tools/check.sh (takes ~1 min in the build VM): run it after UI changes and look at the screenshots.
 """
 
+import base64
 import json
+import time
 
 SNAP = "ctrlx-acme-template"
+TOKEN_KEY = SNAP + ".token"
+IDM_PATH = "/identity-manager/api/v2/auth/token"
+# the identity manager, simulated in the browser (page.route): the device's test users plus one without a scope of
+# this app; the password is "secret-<user>" (a text that must never show up in the page's storage)
+IDM_USERS = {"kit-view": [SNAP + ".web.all.r"], "kit-operate": [SNAP + ".web.operate.x"],
+             "kit-none": ["rexroth-solutions.web.all.r"]}
 WIDGET_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;font:14px system-ui,sans-serif;background:#eef0f2;color:#1f2328">
 <div id="tile" style="width:320px;height:240px;margin:16px;background:#fff;border-radius:8px;padding:8px;
@@ -162,6 +172,9 @@ def run(ui):
         page.click("#tour-next")
     assert page.locator("#tour").is_hidden(), "the tutorial did not end"
 
+    if ui.role == "reader":   # locally the API checks tokens only with --role; last: it allows HTTP 400/401/403/404
+        login(ui)
+
 
 def theme(ui, configure):
     """Light / dark: the top bar button for every role; the browser keeps the choice (also on a device: nothing
@@ -222,3 +235,102 @@ def widget(ui):
     msg = page.evaluate("document.querySelector('{}').shadowRoot.querySelector('.msg').textContent".format(tag))
     assert not msg, "widget reports: " + msg
     page.close()
+
+
+def fake_token(name, scopes, seconds):
+    def b64(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
+    now = int(time.time())
+    return "{}.{}.unsigned".format(b64({"alg": "none", "typ": "JWT"}),
+                                   b64({"name": name, "scope": scopes, "iat": now, "exp": now + seconds}))
+
+
+def fake_identity_manager(route):
+    """POST/DELETE /identity-manager/api/v2/auth/token as on a device (gotchas #113: a wrong password -> 400)."""
+    req = route.request
+    if req.method == "DELETE":
+        return route.fulfill(status=204, body="")
+    body = req.post_data_json or {}
+    name = body.get("name")
+    if name in IDM_USERS and body.get("password") == "secret-" + name:
+        return route.fulfill(status=201, content_type="application/json",
+                             body=json.dumps({"access_token": fake_token(name, IDM_USERS[name], 3600), "token_type": "Bearer"}))
+    route.fulfill(status=400, content_type="application/json",     # as ctrlX OS 4.6 answers (X7, X3, 2026-11-13)
+                  body=json.dumps({"type": "BadRequest", "title": "HTTP client error", "status": 400,
+                                   "detail": "Bad request (400)", "mainDiagnosisCode": "080E0200",
+                                   "detailedDiagnosisCode": "0C7A0202", "dynamicDescription": "Invalid credentials"}))
+
+
+def page_shot(ui, page, name):
+    path = ui.out + "/{}-{}.png".format(ui.prefix, name)
+    page.screenshot(path=path)
+    ui.shots.append(path)
+
+
+def log_in(page, name, password):
+    page.fill("#login-user", name)
+    page.fill("#login-password", password)
+    page.click("#login-submit")
+
+
+def wait_text(page, element_id, text, timeout=15000):
+    page.wait_for_function("([id, t]) => (document.getElementById(id) || {}).textContent?.includes(t)",
+                           arg=[element_id, text], timeout=timeout)
+
+
+def login(ui):
+    """Opened without the ctrlX menu (an IXON web view, a bookmark): no token, and the template offers no anonymous
+    view (GET /public/v1/status -> 404), so kit.js shows its login screen: a wrong password, a user without permission,
+    log in, log out, a 401 -> the login again. A new tab: sessionStorage is per tab, so it has no token."""
+    ui.allow_http(400, 401, 403, 404)
+    page = ui.new_page()
+    page.route("**" + IDM_PATH, fake_identity_manager)
+    try:
+        page.goto(ui.app.base + "/", wait_until="load")
+        dialog = page.locator("#login-dialog[open]")
+        dialog.wait_for()
+        assert "login-required" in dialog.get_attribute("class"), "no anonymous view: the page stays covered"
+        assert page.locator("#login-cancel").is_hidden() and page.locator("#login-notice").is_hidden()
+        assert page.inner_text("#login-title") == "Template App"
+        page.keyboard.press("Escape")
+        assert dialog.is_visible(), "Esc must not close a required login"
+        page_shot(ui, page, "login")
+        log_in(page, "kit-view", "wrong")
+        wait_text(page, "login-error", "Wrong user name or password")
+        assert page.input_value("#login-password") == "", "the password field is emptied"
+        page_shot(ui, page, "login-wrong")
+        log_in(page, "kit-none", "secret-kit-none")
+        wait_text(page, "login-error", "no permission for Template App")
+        page_shot(ui, page, "login-no-permission")
+        page.evaluate("Kit.setTheme('dark', false)")
+        page_shot(ui, page, "login-dark")
+        page.evaluate("Kit.setTheme('light', false)")
+        log_in(page, "kit-view", "secret-kit-view")
+        dialog.wait_for(state="detached")
+        page.wait_for_selector('body[data-ui-ready="true"]')
+        assert page.inner_text("#role") == "View only" and page.locator("#btn-login").count() == 0
+        storage = page.evaluate("JSON.stringify([Object.entries(sessionStorage), Object.entries(localStorage)])")
+        assert "secret-" not in storage, "the password must never be stored"
+        assert page.evaluate("sessionStorage.getItem('{}Source')".format(TOKEN_KEY)) == "login"
+        page.click("#btn-help")
+        assert "kit-view" in page.inner_text("#btn-logout")
+        page.click("#btn-logout")                          # the login screen again, visible (not <body> hidden)
+        page.locator("#login-user").wait_for()
+        assert page.locator("#login-cancel").is_hidden() and page.locator("#btn-logout").count() == 0
+        assert page.evaluate("sessionStorage.getItem({})".format(json.dumps(TOKEN_KEY))) is None
+        log_in(page, "kit-view", "secret-kit-view")
+        dialog.wait_for(state="detached")
+        page.wait_for_selector("#role:not([hidden])")
+        # the token expires: 401 -> the login again, with a notice
+        page.evaluate("sessionStorage.setItem({}, {})".format(json.dumps(TOKEN_KEY),
+                                                              json.dumps(fake_token("kit-view", IDM_USERS["kit-view"], -60))))
+        page.reload(wait_until="load")
+        dialog.wait_for()
+        wait_text(page, "login-notice", "Session expired")
+        assert page.evaluate("sessionStorage.getItem({})".format(json.dumps(TOKEN_KEY))) is None, "the expired token is gone"
+        page_shot(ui, page, "session-expired")
+        log_in(page, "kit-operate", "secret-kit-operate")
+        dialog.wait_for(state="detached")
+        page.wait_for_function("document.getElementById('role').textContent === 'Operator'")
+    finally:
+        page.close()

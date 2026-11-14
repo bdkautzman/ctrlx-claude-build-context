@@ -110,7 +110,8 @@ coordinates as the AMRs. Each point is the centre of a cell; the cell size is de
 
 ## Web UI
 
-Open from the ctrlX sidebar or overview (**AMR Fleet View**).
+Open from the ctrlX sidebar or overview (**AMR Fleet View**). Opened any other way - an IXON web view, a bookmark,
+`https://<core>/ctrlx-amr-fleet/` typed in - the page shows its login or the anonymous view ("Remote access" below).
 
 | Action | Mouse / touch | Keys |
 |---|---|---|
@@ -123,7 +124,7 @@ Open from the ctrlX sidebar or overview (**AMR Fleet View**).
 | **Lock to an AMR** | lock button on its tile, or double-click the AMR on the map (again: unlocks) | `Esc` unlocks |
 | Path of an AMR | path button on its tile (again: hides it); several at once | |
 | Overview | minimap (bottom right): click/drag to move the view | |
-| Help | `?` button (top right): the app's GitHub page, **Tutorial**, **About** (name, version, author, license, AI note) | in the tutorial: `←` `→`, `Esc` |
+| Help | `?` button (top right): the app's GitHub page, **Tutorial**, **About** (name, version, author, license, AI note), **Log out** (with a login) | in the tutorial: `←` `→`, `Esc` |
 | Light / dark page | moon / sun button in the top bar (remembered per browser; the first time it follows the system) | |
 
 * **Lock (follow)**: the AMR stays in the centre and the map moves around it. With *Rotate map with AMR*
@@ -177,6 +178,7 @@ Open from the ctrlX sidebar or overview (**AMR Fleet View**).
 | `style.panelDark` / `textDark` | `#1c2128` / `#e6e8eb` | panels and text while the page is in dark mode (moon/sun button) |
 | `style.mapBackground` / `mapFloor` / `mapWalls` / `mapGrid` | `#dde2e8` / `#ffffff` / `#333d4a` / `#e9ecef` | map colors (walls are drawn into the tiles by the server) |
 | `style.staleAmr`, `style.amrColors` | `#9aa3ad`, 10 colors | AMRs without current data; the colors AMRs get (by id, the same in the widget) |
+| `access.anonymousView` | `false` | **Allow anonymous view access**: anyone who reaches the Core's web server (plant network, IXON users) sees the map and the fleet without logging in - view only ("Remote access" below); takes effect at once |
 
 **Styling** in the settings: every color has a color picker and a hex field (`#rrggbb`); changes show
 at once as a preview, *Save* keeps them for everyone (app data), *Revert* or closing drops them,
@@ -187,6 +189,40 @@ free space of the map (coarse grid, walls kept at a distance, stray lidar points
 most 4 new paths per 200 ms step) and writes them to `fleet/amrs` every 200 ms - same path and
 validation as a PLC write. While it runs it overwrites
 external writes; switching it off clears the fleet once.
+
+## Remote access (IXON etc.) - 1.1.0
+
+The ctrlX menu opens the app with the user's login token in the URL (`/ctrlx-amr-fleet/?token=...`). A remote access
+portal's web view (IXON) or a bookmark opens `https://<core>/ctrlx-amr-fleet/` itself - without a token. 1.0.0 then
+only said "Session expired or no token - please reopen this app from the ctrlX menu". Since 1.1.0 the page:
+
+1. takes a token from the URL, else the one this browser tab kept, else the ctrlX UI's own login on the same site
+   (`sessionStorage["idm_token"]`, as the widget does);
+2. without one asks `GET /ctrlx-amr-fleet/public/v1/status`: with **Allow anonymous view access** on, it shows the map
+   and the fleet **view only, without login**, with a **View only · Log in** button in the top bar; with it off (the
+   default) it shows its **login screen**;
+3. the login screen takes a ctrlX user and password and gets a token from the Core's identity manager on the same
+   site (`POST /identity-manager/api/v2/auth/token`, which IXON forwards with the rest of the Core's site). The page
+   keeps only the token (sessionStorage, this tab), never the password. A wrong password says so; a user with none of
+   the app's three permissions gets "This user has no permission for AMR Fleet View";
+4. a token that expires (identity manager setting `tokenValidity`, 8 h on the X3) brings the login back ("Session
+   expired - please log in again"), and **Log out** in the help menu forgets the token (it ends the identity
+   manager session the login screen started; the ctrlX UI's own login stays).
+
+**Security.** The anonymous view gives everyone who can reach the Core's web server - the plant network, every IXON
+user with access to that web view - the map, the AMR list and their positions, without a password. It shows nothing
+else: no settings, no writes, no Data Layer values, no map files. It is off by default; only the configure role
+switches it. Technically: the public routes are below `/ctrlx-amr-fleet/public/v1`, **not** below the `restricted`
+`/ctrlx-amr-fleet/api` of the manifest, so the reverse proxy checks no token there - and the app (which reads scopes
+without checking signatures, trusting the proxy) never reads a token on them: they always answer as the view role, or
+404 while the setting is off. The login posts the password to the same site the page came from - through IXON the
+same way the ctrlX UI's own login does.
+
+Unchanged: the ctrlX menu link, the home screen widget, the roles and scopes, the `/api/v1` routes.
+
+Tested on the X7 and X3 from the LAN (2026-11-13/14) and by the user through a real IXON web view, also with a user
+without the app's permissions (2026-11-14). The login screen, Log out and the token handling are the kit's
+(`templates/python-webapp` 0.7.0); the anonymous view is this app's.
 
 ## Web API (`/ctrlx-amr-fleet/api/v1`, token required)
 
@@ -204,6 +240,12 @@ and `about`; `/settings`, `/values`, app-data save/load). The settings routes ne
 (`ctrlx-amr-fleet.web.all.rw`); `GET /values` lists the nodes for view, without `settings/active` below
 configure; `PUT /values/<node>` needs operate; everything else reads with view (`.web.all.r`). The Data Layer node `settings/active` itself is
 governed by the Data Layer permissions of the ctrlX user, not by this app.
+
+**Public, read-only (`/ctrlx-amr-fleet/public/v1`, no token; 1.1.0):** `GET /status`, `/view-config`,
+`/fleet[?since=]`, `/fleet/path?id=`, `/map`, `/map/tiles/<map id>/<level>/<x>/<y>.png` - the same answers as the view
+role gets on `/api/v1`; `/status` says `"role": "view"`, `"canOperate": false`, `"canConfigure": false`,
+`"anonymous": true`. Only while `access.anonymousView` is on (read on every request); off, and for every other path or
+method, they answer 404. An `Authorization` header is ignored there. `/api/v1/status` answers `"anonymous": false`.
 
 ## Home screen widget
 
@@ -315,6 +357,8 @@ python3 -m unittest discover -s tests -t .     # tests, any PC (fake Data Layer)
 ./run-local.sh                                  # http://127.0.0.1:8080/ctrlx-amr-fleet/ - switch on the simulation in Settings
 #   there: Alt+click an element -> note in .dev/feedback.json; skill /ui-feedback fixes the notes (dev only)
 APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh        # the same, reachable through the VM's port forwarding
+./run-local.sh --login                          # like an IXON web view: login screen / anonymous view; dev users
+#   kit-admin, kit-configure, kit-operate, kit-view, kit-none (no permission), password = user name (src/app/dev_login.py)
 ../../tools/check.sh .
 ./build-snap-amd64.sh && ../../tools/ctrlx.py install ./*_amd64.snap --service
 ```
@@ -322,8 +366,10 @@ APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh        # the same, reachable through th
 UI check in headless Chromium (one-time setup: `../../tools/setup-ui-test.sh`): `tests/ui_scenario.py`
 switches on the simulation, then checks and screenshots the detail tile, crosshair and lock (heading-up,
 drag ends it), the styling preview (Revert and closing drop it) and the widget on its own page. As a
-reader and as operator it checks that there are no settings (button, `#settings`, API 403). `--device` opens the
-installed app through the reverse proxy and changes nothing there.
+reader and as operator it checks that there are no settings (button, `#settings`, API 403). As a reader it also opens
+the page without a token, like an IXON web view: login screen (wrong password, no permission, login), a 401 bringing
+the login back, the anonymous view with *Log in* / *Log out*, and switching it off while viewing (the identity manager
+is simulated in the browser). `--device` opens the installed app through the reverse proxy and changes nothing there.
 
 ```bash
 python3 ../../tools/ui_check.py . --narrow          # admin; screenshots in .ui-check/ - look at them
@@ -339,7 +385,9 @@ python3 ../../tools/ui_check.py . --device          # the app on the default dev
 | `src/app/fleet.py` | fleet JSON validation, `FleetState` |
 | `src/app/simulator.py` | demo fleet: navigation grid, random goals |
 | `src/app/datalayer_nodes.py` | nodes; `on_write` may reject a value (fleet JSON) |
-| `src/app/web_server.py` | routes incl. `/fleet`, `/map`, `/map/tiles` |
+| `src/app/web_server.py` | routes incl. `/fleet`, `/map`, `/map/tiles`; the public read-only routes (`_public`) |
+| `src/app/dev_login.py` | dev only: stand-in for the identity manager's login (`run-local.sh --login`) |
+| `www/kit.js`, `www/kit.css` | the kit's shared UI parts - in this app also the token fallback, login screen, 401 → login, log out |
 | `www/app.js` | canvas map view: tiles, interpolation, pan/zoom/pinch, lock, minimap, list + details, styling, settings |
 | `www/widgets.js`, `www/widget.svg` | ctrlX home screen widget + its catalog image |
 | `tests/ui_scenario.py` | UI scenario for `tools/ui_check.py` |

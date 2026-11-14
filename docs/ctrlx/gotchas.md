@@ -32,7 +32,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   `snap_<name>` · #85 uninstall keeps app data · #110 "Too many sessions"
 - **Web UI, reverse proxy, roles, widget**: #9 permission check · #35 "Set" wrote the old value back · #38 no proxy
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
-  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests
+  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #113 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments
 - **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab ·
   #56 time-out during a build · #60 page speed in the VM
 - **Settings, app data, Solutions**: #7 hard-coded solutions path · #18 app data mounted after the start · #24 load
@@ -784,3 +784,33 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
     at start); `MALLOC_ARENA_MAX=2` no change; the `DataLayerClient` +0.16 MB. Not tried: a dict instead of
     mimetypes (~0.5 MB), a plain class instead of dataclasses (<= 1 MB, if nothing else imports inspect). So ~31 MB
     is the price of Python + the Data Layer library; an app has ~40 MB RSS for its own work under the 75 MB target.
+113. **An app page opened without the ctrlX menu shows "Session expired or no token"** (ctrlx-amr-fleet 1.0.0, IXON
+    portal web view, user's diagnosis 2026-11-13) → the kit's only token source was the URL: the menu link
+    `/<snap>/?token=${bearertoken}` gets the user's token from the ctrlX UI. An IXON web view (also a bookmark, a typed
+    URL) opens `https://<core>/<snap>/` itself - no token - and `sessionStorage` is per site **and tab**, so nothing kept
+    from an earlier visit either. The static page loads (unrestricted), the first call to the restricted `/<snap>/api`
+    gets 401 from the reverse proxy. IXON's forwarding is not the problem: it forwards the whole site, the identity
+    manager included. Fix in ctrlx-amr-fleet 1.1.0 (`www/kit.js`, user's design): token from the URL, else the tab's
+    kept one, else the ctrlX UI's `sessionStorage["idm_token"]` (only there when the ctrlX UI ran in this tab); none:
+    the app's own login screen (`POST /identity-manager/api/v2/auth/token` `{"name", "password"}` on the same site ->
+    `access_token`; keep only that) or, if the app allows it, an anonymous view on read-only routes **outside** the
+    restricted `/<snap>/api` (`/<snap>/public/v1`) that never read a token - the app reads scopes without checking
+    signatures, so on an unrestricted path a made-up token could claim any scope. 401 later -> the login again.
+    **Measured on the X7 and X3 (ctrlX OS 4.6, 2026-11-13):**
+    * A wrong password or unknown user: **HTTP 400, not 401** (the REST spec says 401): `{"type":"BadRequest","title":
+      "HTTP client error","detail":"Bad request (400)","mainDiagnosisCode":"080E0200","detailedDiagnosisCode":
+      "0C7A0202","dynamicDescription":"Invalid credentials"}` - the same status and codes as "Too many sessions" (#110),
+      so only `dynamicDescription` tells them apart. A good login: 201 `{"access_token","token_type"}`, no `Location`;
+      the JWT has `name`, `id`, `scope` (list), `iat`, `exp` = `iat` + 28800 (`tokenValidity`, both devices,
+      `maxSessionsPerUser` 100). `DELETE /auth/token` -> 204 and the reverse proxy refuses that token at once (401).
+    * `restricted: ["/<snap>/api"]` matches **whole path segments**: `/<snap>/apix`, `/<snap>/apiv1/...` and
+      `/<snap>/Api/...` reach the app without a token check; `//api/...` and `%61pi` are decoded first and restricted.
+    * **The proxy does not normalize `.` and `..` before its check**: `/<snap>/./api/...` and `/<snap>/public/../api/...`
+      reach the app without a token check (`/<snap>/public/v1/...` too, as intended). Safe only because the kit's
+      `web_server.py` routes the raw (percent-decoded) path and never resolves dot segments: a router that normalized
+      them would hand a forged token to `auth.py`. Unit test: ctrlx-amr-fleet `test_dot_segments_never_reach_the_api`.
+    * A forged (unsigned) token on `/<snap>/api`: 401 from the proxy.
+    * Through a real IXON web view (the user, 2026-11-14): login screen and anonymous view work; a user without the
+      app's scopes gets "This user has no permission". The kit has it since template 0.7.0 (kit.js; `web_server.py`
+      `/public/v1` → 404; `tests/test_login.py`); rules for an anonymous view: `web-ui-and-reverse-proxy.md` "Login and
+      remote access".

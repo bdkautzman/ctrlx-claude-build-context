@@ -16,7 +16,12 @@ Roles (each includes the ones before it; the scopes are declared in the package 
 Every API route calls require(headers, <role>). Writes through the Data Layer itself are not
 affected: there the ctrlX user's Data Layer permissions apply.
 
-If you ever add a path outside <prefix>/api that returns data, add it to "restricted".
+If you ever add a path outside <prefix>/api that returns data, add it to "restricted". The one deliberate exception:
+an app may offer read-only routes below <prefix>/public/v1 (an anonymous view for remote access, opt-in per app
+through a setting; the template answers 404 there - web_server.py _public). They never call anything in this module:
+on an unrestricted path nobody checked the token's signature, so a made-up token could claim any scope - those routes
+always answer as the view role (or 404). Never remove <prefix>/api from "restricted", and never read scopes on an
+unrestricted path.
 """
 
 import base64
@@ -69,7 +74,7 @@ def _payload(headers):
         raise AuthError(401, "Malformed bearer token")
     exp = payload.get("exp")
     if isinstance(exp, (int, float)) and exp < time.time():
-        raise AuthError(401, "Token expired - reopen the app from the ctrlX menu")
+        raise AuthError(401, "Token expired - log in again")
     return payload
 
 

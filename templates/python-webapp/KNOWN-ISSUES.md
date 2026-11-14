@@ -36,6 +36,11 @@ measurements, error texts), what was tried and what is still open, so a later an
   kept, Data Layer and log clean, 33.2 MB; roles through the API with kit-view / kit-operate / kit-configure (settings and
   settings/meta 403/403/200, `PUT /values/values/setpoint` 403/200/200 - runtime only); `ui_check --device x3` as admin
   and the three test users OK. amd64 built, not installed (the COREvirtual had stopped).
+* 0.7.0 (2026-11-14, login screen and Log out from ctrlx-amr-fleet 1.1.0): the template itself only locally (unit
+  tests, `ui_check --role reader` with the identity manager simulated in the browser). The same kit.js / kit.css
+  were tested in AMR Fleet 1.1.0 on the X7 and X3 against the real identity manager (2026-11-13/14) and by the user
+  through a real IXON web view (2026-11-14). amd64 snap built (incremental) and checked (`check.sh --snap`), not
+  installed on a device; no arm64 build.
 * Info tooltips, Styling colors, light/dark mode, switches and tabs (2026-11-09): headless Chromium only (`tools/ui_check.py`), not
   through the ctrlX reverse proxy, not on a touch panel (tap on the "i" icon) and not in Firefox/Safari.
   `color-mix()` needs Chrome 111 / Firefox 113 / Safari 16.2 or newer - older browsers show the page without colors

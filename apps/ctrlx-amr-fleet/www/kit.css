@@ -202,6 +202,23 @@ input:disabled, select:disabled { background: var(--hover); color: var(--muted);
   border-left: 3px solid var(--accent); border-radius: 4px; background: var(--hover); }
 .about-ai .ic { width: 16px; height: 16px; margin-top: 1px; color: var(--accent); }
 
+/* ---- login (kit.js): a dialog; .login-required = no anonymous view: the page behind it stays covered ---------- */
+.login-dialog { width: min(380px, calc(100% - 32px)); }
+.login-dialog.login-required::backdrop { background: var(--bg, #eceef1); }
+.login-dialog .dialog-body { padding: 18px 20px 20px; }
+.login-brand { display: flex; align-items: center; gap: 10px; }
+.login-brand h2 { margin: 0; }
+.login-hint { margin: 4px 0 14px; font-size: 13px; }
+.login-notice { margin: 0 0 14px; padding: 8px 10px; font-size: 13px; border-left: 3px solid var(--warn);
+  border-radius: 4px; background: var(--hover); }
+.login-form { display: grid; gap: 12px; }
+.login-form .field label { margin-bottom: 4px; }
+.login-form .actions { margin-top: 4px; }
+.login-error { margin: 0; }
+#btn-logout .muted { margin-left: auto; padding-left: 12px; font-size: 12px; }
+.btn-login { white-space: nowrap; }
+@media (max-width: 600px) { .btn-login .login-view { display: none; } }
+
 /* ---- tutorial: card at the bottom of the window (top only when it would hide the control completely),
    ring over the control and under the card (z-index 24 < 25; above the drawer, 20) ---- */
 .tour { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 25;

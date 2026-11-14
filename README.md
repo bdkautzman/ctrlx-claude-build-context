@@ -58,7 +58,11 @@ Verified on ctrlX OS 4.6 - a ctrlX COREvirtual (amd64) and a real ctrlX CORE (ar
   through the VM's port forward and `/ui-feedback` handled them (2026-11-08 evening CST; test changes, reverted);
   the user checks a new or changed UI there before a snap is built (`docs/ctrlx/build-deploy-test.md` §1)
 * apps built with the kit, their versions and what they verified: `apps/README.md`
-* template `templates/python-webapp` 0.6.0 (2026-11-12): the kit hooks from moving the five apps onto kit.js; arm64 on
+* template `templates/python-webapp` 0.7.0 (2026-11-14): login screen, Log out, 401 → login and support for an
+  app's anonymous view in kit.js, `/public/v1` → 404, `run-local.sh --login` - from ctrlx-amr-fleet 1.1.0 (tested
+  there on the X7 and X3 and by the user through IXON); the template itself unit- and UI-tested locally,
+  amd64 snap built, not installed.
+  0.6.0 (2026-11-12): the kit hooks from moving the five apps onto kit.js; arm64 on
   the real CORE X3 (roles through the API, `ui_check --device x3` as the three test users), amd64 built, not installed.
   0.5.0 (2026-11-10, COREvirtual only - the real COREs were not reachable): info
   tooltips, Styling colors + light/dark mode, switches for true/false, pages as tabs, About dialog, MIT license
@@ -105,6 +109,10 @@ Open items:
   most time drawing AMRs + labels and rasterizing (0.3.1 fixed the list's share); per-value nodes cost
   ~0.24 ms per write on a CORE (gotchas #90) - a PLC write test (instead of REST from the build VM) is open;
   0.5.0 (map drop-down + upload) runs on the COREvirtual only - the 208 x 356 m map is not measured on a real CORE
+* The kit.js of template 0.7.0 (login screen, Log out, 401 -> login; from ctrlx-amr-fleet 1.1.0, IXON) is in AMR Fleet
+  only: the other four apps still show "reopen this app from the ctrlX menu" when opened without the menu. Taking it
+  over needs the server side too (`/public/v1` → 404, dev `/status`; `web-ui-and-reverse-proxy.md` "Login and remote
+  access"), a version each and a device test
 
 History: git log, the CHANGELOGs, `docs/ctrlx/gotchas.md`. Decisions and their reasons: `docs/ctrlx/decisions.md`.
 

@@ -61,7 +61,9 @@ Current state of the kit and open items: `README.md` → "Status"; apps: `apps/R
   `<snap>.web.all.rw` (configure); Data Layer root `<snap>/`; app-data dir `<snap>/`; widget tag `<snap>-widget`.
   Never keep identifiers from samples (`sdk-py-*`, `rexroth-python-webserver`).
 - **Web**: Unix socket only (`$SNAP_DATA/package-run/<snap>/web.sock`); all data endpoints under `/<snap>/api/` (restricted
-  in the manifest) with `auth.require(headers, <role>)`; static files hold no data; relative URLs; no CDNs.
+  in the manifest) with `auth.require(headers, <role>)`; static files hold no data; relative URLs; no CDNs. One
+  exception: an app's opt-in, read-only anonymous view below `/<snap>/public/v1` (never reads a token; rules in
+  `docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access").
 - **Roles** (user's request 2026-11-07): view < operate < configure. Every route and every UI control belongs to the
   lowest role that may use it: show = view, run the app (write runtime values, start/stop/trigger) = operate, change
   its setup (settings, uploads of configuration files) = configure. Settings are configure-only. Ask the user when an

@@ -1,7 +1,7 @@
 // AMR Fleet View web UI - plain JS, no build step, no CDN (devices are often offline).
 //
-// The kit's shared parts (token + API calls, roles, settings drawer, About, light/dark) are in kit.js - see the list
-// at its top. This page keeps its own help menu and tutorial (map-specific: an example AMR, the list panel, the card
+// The kit's shared parts (token + API calls, roles, settings drawer, About, light/dark, the login screen and the
+// anonymous view) are in kit.js - see the list at its top. This page keeps its own help menu and tutorial (map-specific: an example AMR, the list panel, the card
 // placed over the map). Roles (user's split 2026-11-10): maps, the AMR list and the settings = configure.
 //
 // Coordinates: "world" = map units, x right, y up - the units of the map file and of the AMR
@@ -16,17 +16,13 @@
 "use strict";
 
 (function () {
-  const PREFIX = Kit.PREFIX, API = Kit.API;
+  const PREFIX = Kit.PREFIX;
   const PREF_KEY = PREFIX.slice(1) + ".prefs";
   const { api, can } = Kit;
 
-  function authHeaders(extra) {
-    const headers = Object.assign({}, extra);
-    if (Kit.token) headers["Authorization"] = "Bearer " + Kit.token;
-    return headers;
-  }
+  // the map tiles: kit.js adds the token (or uses the public routes of the anonymous view) and handles a 401
   async function apiImage(path) {
-    const res = await fetch(API + path, { headers: authHeaders(), credentials: "same-origin" });
+    const res = await Kit.fetchApi(path);
     if (!res.ok) throw new Error("HTTP " + res.status);
     return createImageBitmap(await res.blob());
   }
@@ -52,7 +48,6 @@
     svg.append(use);
     return svg;
   }
-  function showBanner(msg) { const b = $("banner"); b.textContent = msg; b.hidden = !msg; }
   function setText(node, text) { if (node.textContent !== text) node.textContent = text; }  // no needless restyle
   function humanize(key) {   // "toGoal" -> "To goal"
     return key.replace(/([a-z0-9])([A-Z])/g, (m, a, b) => a + " " + b.toLowerCase()).replace(/[_-]+/g, " ")
@@ -973,7 +968,7 @@
       updateFleetPill("");
     } catch (e) {
       updateFleetPill(e.message);
-      delay = e.status === 401 ? 15000 : 2000;
+      delay = e.sessionLost ? 100 : 2000;   // 401: the next call waits in kit.js until the login is done
     }
     if (!firstFleetAnswer) { firstFleetAnswer = true; dirty = true; }
     if (document.hidden) delay = Math.max(delay, 2000);
@@ -1413,22 +1408,13 @@
     $("btn-map-upload").disabled = !mapFiles.canUpload;
     if (!mapFiles.canUpload) mapUploadMessage([], "App data storage is not available right now - uploads are not possible.");
   }
-  function putFile(path, file, onProgress) {   // XMLHttpRequest: fetch reports no upload progress
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("PUT", API + path);
-      for (const [k, v] of Object.entries(authHeaders({ "Accept": "application/json", "Content-Type": "text/plain" }))) xhr.setRequestHeader(k, v);
-      xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(ev.loaded / ev.total); };
-      xhr.onload = () => {
-        let data = null;
-        try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
-        if (xhr.status === 401) showBanner("Session expired or no token - please reopen this app from the ctrlX menu.");
-        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-        else reject(new Error((data && (data.detail || data.title)) || "HTTP " + xhr.status));
-      };
-      xhr.onerror = () => reject(new Error("the connection failed"));
-      xhr.send(file);
-    });
+  // the kit's upload (XMLHttpRequest with progress; a 401 shows the login); the message: the app's detail
+  async function putFile(path, file, onProgress) {
+    try {
+      return await Kit.upload("PUT", path, file, onProgress);
+    } catch (e) {
+      throw new Error((e.data && (e.data.detail || e.data.title)) || e.message);
+    }
   }
   async function uploadMap(file) {
     mapUploadMessage([]);
@@ -1575,13 +1561,16 @@
     { title: "Settings", when: () => can("configure"), target: () => $("btn-settings"),
       text: "Map file and units, the fleet data, colors, the path history and the simulation. Only users who " +
         "may change settings see this button." },
-    { title: "Your permission", when: () => !can("configure"), target: () => $("role"),
-      text: () => can("operate") ? "Operator: you see the fleet and may write its Data Layer values, but not change maps, " +
+    { title: "Your permission", when: () => !can("configure"), target: () => (Kit.anonymous ? $("btn-login") : $("role")),
+      text: () => Kit.anonymous ? "View only, without login: you see the fleet, but can't change anything. Log in " +
+        "with your ctrlX user for more."
+        : can("operate") ? "Operator: you see the fleet and may write its Data Layer values, but not change maps, " +
         "the AMR list or the settings." : "View only: you see the fleet, but can't change anything. Ask an administrator for more." },
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode (the map keeps its colors). Each browser keeps its own choice." },
     { title: "Help", target: () => helpBtn,
-      text: "Start this tour again, open the app's page on GitHub, or see About: version, author, license." },
+      text: () => "Start this tour again, open the app's page on GitHub, or see About: version, author, license." +
+        ($("btn-logout") ? " Log out ends your login on this page." : "") },
   ];
   const tourSteps = () => TOUR.filter((st) => !st.when || st.when());
   function pickTourAmr() {
@@ -1678,7 +1667,10 @@
     updateList();
     requestAnimationFrame(frame);
     pollFleet();
-    setInterval(() => { refreshStatus(); loadViewConfig(); }, 5000);   // picks up style changes of others
+    // picks up style changes of others; not while the login screen waits (the calls would queue up behind it)
+    setInterval(() => { if (Kit.hasSession) { refreshStatus(); loadViewConfig(); } }, 5000);
+    // logged in, logged out, anonymous view (kit.js): the role and with it the controls change at once
+    document.addEventListener("kit:session", () => { refreshStatus(); loadViewConfig(); updateList(); });
     if (location.hash === "#settings") settings.open();
   })();
 })();

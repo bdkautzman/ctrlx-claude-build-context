@@ -3,6 +3,36 @@
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 Every release needs a higher version than the previous one (ctrlX validation rule).
 
+## 0.7.0 - 2026-11-14
+
+Login and remote access from ctrlx-amr-fleet 1.1.0 (user's request 2026-11-13: the IXON portal's web view showed
+"Session expired or no token"; tested there on the X7 and X3 and by the user through IXON; ported 2026-11-14 on the
+user's go-ahead "after device test"). `kit.js` / `kit.css` are now the same files as in AMR Fleet 1.1.0.
+- **Token sources** (kit.js): the URL (`?token=`, the ctrlX menu) → the tab's kept token → the ctrlX UI's
+  `sessionStorage["idm_token"]`.
+- **Login screen** when there is none: GET `/public/v1/status` answers 404 → a dialog for a ctrlX user that posts to
+  the device's identity manager (`/identity-manager/api/v2/auth/token`) and keeps only the token. "Wrong user name or
+  password" (ctrlX OS 4.6 answers 400 "Invalid credentials", gotchas #113), "This user has no permission for <app>"
+  (403 from the app).
+- **401 → the login again** with "Session expired - please log in again" (was a banner "reopen this app from the
+  ctrlX menu"); auth.py: "Token expired - log in again".
+- **Log out** in the help menu (while there is a token): forgets it and ends a session the login screen started.
+- **Anonymous view** support in kit.js ("View only · Log in" button) for an app that offers read-only routes below
+  `/public/v1` behind a setting; the template offers none (`web_server.py` `_public`: 404; the rules in
+  `docs/ctrlx/web-ui-and-reverse-proxy.md`).
+- `Kit.api` / `download` / `upload` and the new `Kit.fetchApi` wait while there is no session; `Kit.poll` skips;
+  event `kit:session`; `Kit.API` / `Kit.token` are getters; `Kit.hasSession`, `Kit.anonymous`, `Kit.login()`,
+  `Kit.logout()`.
+- Fix: `applyRole()` hid `<body>` when the role was cleared (it carries `data-role` too) - a blank page after Log
+  out; found on the X7 with AMR Fleet 1.1.0.
+- `/api/v1/status` has `"anonymous": false` (`_status_body`); `app.js` reloads status and values on `kit:session`
+  and skips the status poll without a session; tutorial texts for the anonymous view and Log out.
+- Dev: `./run-local.sh --login` (`APP_DEV_LOGIN=1`, `src/app/dev_login.py`: kit-admin, kit-configure, kit-operate,
+  kit-view, kit-none; password = user name; `APP_DEV_TOKEN_SECONDS`). Without it the dev server answers
+  `/public/v1/status` with `"anonymous": false`, so the page needs no token.
+- Tests: `tests/test_login.py` (every `/public/v1` route 404 also with a forged admin token, dot segments never reach
+  the API, the manifest restricts `/api` only, the dev login); `ui_check --role reader` ends with the login screen.
+
 ## 0.6.0 - 2026-11-12
 
 From moving the five apps onto `kit.js` / `kit.css` (2026-11-10/11, user's request). Built for arm64 + amd64

@@ -21,7 +21,14 @@ Routes (role = the lowest role that may call it, auth.py: view < operate < confi
   POST /<snap>/api/v1/appdata/save   configure  Solutions save command
   POST /<snap>/api/v1/appdata/load   configure  Solutions load command
 All /api paths are "restricted" in the manifest -> the proxy validates the token.
-Dev only (run-local.sh, never in the snap): /<snap>/__dev/feedback[.js] for the UI feedback overlay, dev_feedback.py.
+  ANY  /<snap>/public/v1/...         404 (_public): a page opened without the ctrlX menu (an IXON web view, a bookmark)
+                                     has no token; kit.js asks GET /public/v1/status - 404: the login screen. An app may
+                                     offer read-only routes there (an anonymous view, opt-in by a setting): NOT restricted,
+                                     so never read the Authorization header there, always the view role (auth.py note;
+                                     docs/ctrlx/web-ui-and-reverse-proxy.md "Login and remote access")
+Dev only (run-local.sh, never in the snap): /<snap>/__dev/feedback[.js] for the UI feedback overlay, dev_feedback.py;
+GET /<snap>/public/v1/status with APP_DEV_NO_AUTH=1 (the page then needs no token); POST/DELETE
+/identity-manager/api/v2/auth/token, the stand-in for the device's login with APP_DEV_LOGIN=1, dev_login.py.
 
 Helpers for your own routes (Handler): _query() (query parameters), _send_bytes() (binary data and file
 downloads with a file name), _receive_file() (an upload streamed into the app data, never held in memory),
@@ -38,7 +45,7 @@ import threading
 import time
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from app import appdata_commands, auth, config, dev_feedback
+from app import appdata_commands, auth, config, dev_feedback, dev_login
 from app.datalayer_nodes import NodeWriteError
 from app.settings_store import SettingsError
 
@@ -162,6 +169,9 @@ class WebServer:
                      config.URL_PREFIX)
             if config.DEV_NO_AUTH:
                 log.warning("APP_DEV_NO_AUTH=1: all requests are treated as admin (dev only)")
+            if config.DEV_LOGIN:
+                log.warning("APP_DEV_LOGIN=1: the API needs a token; dev login users %s, the password is the user name "
+                            "(dev only)", ", ".join(dev_login.USERS))
             if dev_feedback.enabled():
                 log.info("UI feedback overlay on: Alt+click an element of the page -> %s (skill /ui-feedback)",
                          config.DEV_FEEDBACK_FILE)
@@ -274,6 +284,10 @@ def _make_handler(store, datalayer):
             try:
                 if path.startswith(config.API_PREFIX + "/") or path == config.API_PREFIX:
                     self._api(method, path[len(config.API_PREFIX):])
+                elif path.startswith(config.PUBLIC_PREFIX + "/") or path == config.PUBLIC_PREFIX:
+                    self._public(method, path[len(config.PUBLIC_PREFIX):])
+                elif path == dev_login.ROUTE and config.DEV_LOGIN:
+                    self._dev_login(method)
                 elif path == config.URL_PREFIX:
                     self.send_response(301)
                     self.send_header("Location", config.URL_PREFIX + "/")
@@ -341,6 +355,51 @@ def _make_handler(store, datalayer):
                 return self._send_json(204, None)
             self._problem(404, "Not found")
 
+        # -- dev only: stand-in for the identity manager's login (dev_login.py, APP_DEV_LOGIN=1) ---------------
+        def _dev_login(self, method):
+            if method == "POST":
+                try:
+                    body = self._read_json()
+                except ValueError:
+                    body = None
+                status, answer = dev_login.login(body)
+                return self._send_json(status, answer)
+            if method == "DELETE":
+                return self._send_json(204, None)
+            self._problem(405, "Method not allowed")
+
+        # -- status: GET /api/v1/status (the caller's role); an app's anonymous view: GET /public/v1/status ----
+        def _status_body(self, scopes):
+            """scopes None = anonymous (a public route): the view role, no user, no token read."""
+            anonymous = scopes is None
+            return {
+                "app": config.SNAP_NAME,
+                "title": config.APP_TITLE,
+                "version": config.app_version(),
+                "uptimeSeconds": int(time.monotonic() - _START_TIME),
+                "settings": store.status(),
+                "datalayer": datalayer.status(),
+                "user": "" if anonymous else auth.user_name(self.headers),
+                "role": auth.VIEW if anonymous else auth.role_of(scopes),   # view | operate | configure
+                "canOperate": not anonymous and auth.allows(scopes, auth.OPERATE),
+                "canConfigure": not anonymous and auth.allows(scopes, auth.CONFIGURE),
+                "anonymous": anonymous,                                     # kit.js: the "View only · Log in" button
+                "style": store.get().get("style"),      # page colors for every role (kit.js Kit.applyStyle)
+                "about": {"author": config.APP_AUTHOR, "url": config.APP_URL,       # help menu -> About
+                          "license": config.APP_LICENSE, "ai": config.APP_AI_NOTE},
+            }
+
+        # -- public routes (module docstring): none in the template - 404, so kit.js shows its login screen ------
+        def _public(self, method, route):
+            # Never read the Authorization header here: this path is not restricted, nobody checked the token.
+            if config.DEV_NO_AUTH and route == "/status" and method == "GET":
+                # dev only, no login at all (run-local.sh): the page finds out here that /api needs no token
+                return self._send_json(200, self._status_body({config.SCOPE_ADMIN}))
+            # An anonymous view (opt-in per app, ctrlx-amr-fleet 1.1.0 is the example): only while a configure-only
+            # setting allows it, read on every request; then GET /status -> self._status_body(None) and the app's
+            # read-only view routes, the same handlers as on /api/v1; everything else 404.
+            self._problem(404, "Not found")                         # as if the routes didn't exist
+
         # -- API ----------------------------------------------------------
         def _api(self, method, route):
             if route == "/appdata/save" and method == "POST":
@@ -354,21 +413,7 @@ def _make_handler(store, datalayer):
 
             if route == "/status" and method == "GET":
                 scopes = auth.require(self.headers, auth.VIEW)
-                return self._send_json(200, {
-                    "app": config.SNAP_NAME,
-                    "title": config.APP_TITLE,
-                    "version": config.app_version(),
-                    "uptimeSeconds": int(time.monotonic() - _START_TIME),
-                    "settings": store.status(),
-                    "datalayer": datalayer.status(),
-                    "user": auth.user_name(self.headers),
-                    "role": auth.role_of(scopes),           # view | operate | configure
-                    "canOperate": auth.allows(scopes, auth.OPERATE),
-                    "canConfigure": auth.allows(scopes, auth.CONFIGURE),
-                    "style": store.get().get("style"),      # page colors for every role (kit.js Kit.applyStyle)
-                    "about": {"author": config.APP_AUTHOR, "url": config.APP_URL,       # help menu -> About
-                              "license": config.APP_LICENSE, "ai": config.APP_AI_NOTE},
-                })
+                return self._send_json(200, self._status_body(scopes))
 
             # settings: only for users who may change them (view/operate users don't see them at all; when the
             # page needs a setting to show its data, give it to them through a view route of its own)

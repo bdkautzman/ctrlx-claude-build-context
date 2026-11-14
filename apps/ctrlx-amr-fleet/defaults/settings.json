@@ -48,5 +48,8 @@
     "enabled": false,
     "amrCount": 4,
     "speedMps": 0.8
+  },
+  "access": {
+    "anonymousView": false
   }
 }

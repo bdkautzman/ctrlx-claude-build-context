@@ -117,8 +117,10 @@
       text: "Opens the settings. They are stored in the ctrlX app data, so they are saved and loaded with " +
         "configurations. Only users who may change settings see this button.",
       act: () => settings.open() },
-    { title: "Your permission", when: () => !can("configure"), target: () => $("role"),
-      text: () => can("operate") ? "Operator: you may change values and run the app, but not change its settings."
+    { title: "Your permission", when: () => !can("configure"), target: () => (Kit.anonymous ? $("btn-login") : $("role")),
+      text: () => Kit.anonymous ? "View only, without login: you see the app's data, but can't change anything. Log " +
+        "in with your ctrlX user for more."
+        : can("operate") ? "Operator: you may change values and run the app, but not change its settings."
         : "View only: you see the app's data, but can't change anything. Ask an administrator for more." },
     { title: "Data Layer", target: () => $("conn"),
       text: "The connection of this app to the ctrlX Data Layer." },
@@ -129,7 +131,8 @@
       text: "The app also brings a widget for the ctrlX home screen: add “Template App” from the widget list " +
         "of the home screen's edit mode." },
     { title: "Help", target: () => $("btn-help"),
-      text: "Start this tour again, open the app's page, or see About: version, author, license." },
+      text: () => "Start this tour again, open the app's page, or see About: version, author, license." +
+        ($("btn-logout") ? " Log out ends your login on this page." : "") },
   ]);
 
   (async function init() {
@@ -137,7 +140,9 @@
     await refreshValues();
     Kit.ready();                                   // for tools/ui_check.py (screenshots wait for it)
     if (location.hash === "#settings") settings.open();
-    setInterval(refreshStatus, 5000);
+    setInterval(() => { if (Kit.hasSession) refreshStatus(); }, 5000);   // not while the login screen waits
     Kit.poll(refreshValues, 2000);
+    // logged in, logged out, anonymous view (kit.js): the role and with it the controls change at once
+    document.addEventListener("kit:session", () => { refreshStatus(); refreshValues(); });
   })();
 })();

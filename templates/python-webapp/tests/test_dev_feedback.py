@@ -26,11 +26,11 @@ NOTE = {"note": "Make the title bigger", "selector": "#app-title", "path": "body
 
 
 class ConfigGateTest(unittest.TestCase):
-    """config.DEV_FEEDBACK_JS: only with APP_DEV_NO_AUTH=1 outside the snap, "0" = off."""
+    """config.DEV_FEEDBACK_JS: only with APP_DEV_NO_AUTH=1 or APP_DEV_LOGIN=1 outside the snap, "0" = off."""
 
     def feedback_js(self, **env):
         clean = {k: v for k, v in os.environ.items()
-                 if k not in ("SNAP", "SNAP_DATA", "SNAP_COMMON", "APP_DEV_NO_AUTH", "APP_DEV_FEEDBACK")}
+                 if k not in ("SNAP", "SNAP_DATA", "SNAP_COMMON", "APP_DEV_NO_AUTH", "APP_DEV_LOGIN", "APP_DEV_FEEDBACK")}
         clean.update(env, PYTHONPATH=SRC)
         out = subprocess.run([sys.executable, "-c", "from app import config; print(repr(config.DEV_FEEDBACK_JS))"],
                              env=clean, capture_output=True, text=True, check=True)
@@ -41,6 +41,7 @@ class ConfigGateTest(unittest.TestCase):
         self.assertEqual(self.feedback_js(APP_DEV_FEEDBACK="/k/overlay.js"), "''")       # auth on
         self.assertEqual(self.feedback_js(APP_DEV_NO_AUTH="1", APP_DEV_FEEDBACK="/k/overlay.js"), "'/k/overlay.js'")
         self.assertEqual(self.feedback_js(APP_DEV_NO_AUTH="1", APP_DEV_FEEDBACK="0"), "''")
+        self.assertEqual(self.feedback_js(APP_DEV_LOGIN="1", APP_DEV_FEEDBACK="/k/overlay.js"), "'/k/overlay.js'")
         with tempfile.TemporaryDirectory() as snap:                                       # inside the snap: never
             self.assertEqual(self.feedback_js(SNAP=snap, SNAP_DATA=snap, SNAP_COMMON=snap, APP_DEV_NO_AUTH="1",
                                               APP_DEV_FEEDBACK="/k/overlay.js"), "''")
