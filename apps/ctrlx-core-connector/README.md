@@ -82,6 +82,14 @@ Connector" only to people who may change these devices; use connection users wit
 The top bar of both pages has a light/dark button; the help menu has the tutorial and **About** (name, version,
 author, license, AI note).
 
+Opened without the ctrlX menu (an IXON web view, a bookmark: `https://<core>/ctrlx-core-connector/`) or the Data Layer
+browser's address, the page shows a login screen for a ctrlX user (or takes the ctrlX UI's login of the same tab). With
+**Settings → Access → Allow anonymous view access** on (default off), it shows the cores and the Data Layer of this
+device and of every connected core (read with the logins stored for them) without a login instead, view only - to anyone
+who reaches the device's web server (the plant network, IXON users); the user button in the top bar logs in. Logged in,
+the user button shows who it is and has **Log out**. An expired login brings the login screen back. Since 0.4.0, kit.js
+of template 0.8.0; `docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access".
+
 ## Configuration (app data)
 
 `settings.json` in the app data (`Settings → Manage app data → ctrlx-core-connector/`), saved and
@@ -151,6 +159,8 @@ python3 -m unittest discover -s tests -t .     # tests, any PC (fake Data Layer 
 ./run-local.sh                                  # http://127.0.0.1:8080/ctrlx-core-connector/ (no Data Layer)
 #   there: Alt+click an element -> note in .dev/feedback.json; skill /ui-feedback fixes the notes (dev only)
 APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh        # the same, reachable through the VM's port forwarding
+./run-local.sh --login                          # like a page opened without the ctrlX menu: the login screen
+#   users kit-admin, kit-configure, kit-operate, kit-view, kit-none (no permission); password = user name
 ../../tools/check.sh .
 python3 ../../tools/ui_check.py . [--device]    # start page, settings drawer, add dialog, widget, help + tutorial, browser
 ./build-snap-amd64.sh && ../../tools/ctrlx.py install ./*_amd64.snap --service
@@ -167,7 +177,8 @@ from its local settings (an empty list deletes them).
 | `src/app/dltypes.py` | Data Layer type names, value conversion for writes and initial values |
 | `src/app/datalayer_service.py` | provider glue + `ClientAdapter` (read, browse, metadata, bulk, JSON read/write, remotes) |
 | `src/app/migrate.py` | one-time import of Core Monitor's settings |
-| `src/app/web_server.py` | routes |
+| `src/app/web_server.py` | routes (`self._require(role)`); `/public/v1`: the anonymous view while `access.anonymousView` is on, else 404 (the page then shows its login screen) |
+| `src/app/dev_login.py` | dev only (`run-local.sh --login`): stand-in for the ctrlX login with fixed dev users |
 | `www/` | `index.html`/`app.js` tiles + settings drawer, `browse.html`/`browse.js` browser, `widgets.js` home screen widget, `common.js` token/API helpers, help menu + tutorial (each page passes its steps) |
 | `tests/` | unit tests; `ui_scenario.py` for `tools/ui_check.py` |
 

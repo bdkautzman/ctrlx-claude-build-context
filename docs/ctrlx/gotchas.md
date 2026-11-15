@@ -24,7 +24,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   #33 slow checks after a build · #36 arm64 cross-build · #47 builds take ~20 min · #48 `.app` format · #49 one `.app`
   for two architectures · #63 new top-level folder not in the snap · #70 JavaScript library without Node.js · #94 Ubuntu
   packages with Python modules · #95 auto mode blocks downloaded wheels · #96 OpenCV size · #98 numpy 2.4 on the
-  COREvirtual · #99 arm64 snap with amd64 packages
+  COREvirtual · #99 arm64 snap with amd64 packages · #114 two builds of one app at once
 - **Device, install, `tools/ctrlx.py`**: #21 build VM proxy, device time-outs · #22 install needs SERVICE · #23 HTTP 502
   right after an install · #26 Logbook text search answers 204 · #27 package version field · #37 real CORE vs
   COREvirtual · #38 every URL shows the ctrlX UI (no proxy route) · #45 the COREvirtual from the LAN · #46 install
@@ -47,10 +47,10 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   wildcard provider node · #90 write cost · #111 PLC types: exact node type needed
 - **Sandbox, interfaces, network, USB**: #61 what the `network` plug allows · #62 neighbor table · #64 scan from the
   COREvirtual · #67 installer connects `system-observe`, `removable-media` · #74 cgroup v2 vs v1, no PSI · #76 USB
-  stick · #104 network limits in the sandbox
+  stick, SD card · #104 network limits in the sandbox
 - **CPU, memory, performance**: #58 CORE vs COREvirtual speed · #59 RSS stays up after a load · #60 measuring page
   speed · #66 network scan cost · #68 reading /proc · #69 `array` rings allocate at once · #71 memory growth from
-  short-lived processes · #72 what a slow leak looks like · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
+  short-lived processes · #72 what a slow leak looks like · #115 allocator keeps freed memory for minutes · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
   #92 Python ints in big sets · #105 large images (malloc, resize) · #112 the template's 35 MB, part by part
 - **GigE Vision cameras (Aravis)**: #93 through COREvirtual port forwarding · #100 no frame on a software trigger ·
   #101 packet loss, pacing · #103 X3 vs X7 · #104 sandbox network limits · #106 stream port cleared · #109 closing a
@@ -515,6 +515,8 @@ Real ctrlX CORE (arm64, rexroth-arch01, ctrlX OS 4.6.5/4.6.6), ctrlx-system-anal
     `os.path.ismount("/media/sda1")` is true inside a strict snap with `removable-media`, and
     `os.statvfs` gives size/free. Appending CSV rows once a minute (ctrlx-system-analyzer, 58 files)
     worked; FAT32 rounds every file up to its cluster size (`du` 1.3 MB for 0.6 MB written).
+    An SD card in the X3 (FAT32, 29.7 GB, 2026-11-14) is the same: `/media/mmcblk1p1`, writable for the
+    snap; 5.3 h of minute rows (67 files, 13 MB) written and read back after an app update.
 
 
 App `ctrlx-core-connector` 0.2.0 (formerly `ctrlx-core-monitor`: Data Layer browser, KVD nodes, widget), 2026-10-31:
@@ -814,3 +816,22 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
       app's scopes gets "This user has no permission". The kit has it since template 0.7.0 (kit.js; `web_server.py`
       `/public/v1` → 404; `tests/test_login.py`); rules for an anonymous view: `web-ui-and-reverse-proxy.md` "Login and
       remote access".
+114. **`python3 -m venv .../parts/app/install` fails with `[Errno 13] Permission denied: .../install/bin/python3`**
+    (build VM, ctrlx-system-analyzer 0.2.1, 2026-11-14) → two build chains ran in the same app folder at the same time:
+    a shell command ending in `... && build-a && build-b &` puts the WHOLE `&&` chain into the background, the tool's
+    shell exits, the chain keeps running, and the next build started for the same app shares `parts/`, `stage/` and
+    `prime/` with it (5 snapcraft runs in 15 min, one arm64 build failed, the amd64 snap came out 6.5 MB instead of
+    ~9 MB). Fix: one build per app folder at a time - before a build `pgrep -af "snapcraft pack"` must be empty; start
+    long builds with the tool's background option, not a trailing `&`; throw away every snap of a run that overlapped
+    and rebuild with `--clean`. After such a run even `--clean` failed: `snapcraft internal error: TypeError('state data
+    is not a dictionary')` (an empty `parts/app/state/build`) - delete the app's `parts/ stage/ prime/` (build output
+    only, git-ignored), then build.
+115. **A steady leak looks like "possible" because the allocator keeps freed memory for minutes** (COREvirtual, amd64,
+    ctrlx-system-analyzer 0.2.0, 2026-11-14): a test process grew 3 MB/h and held a 4 MB buffer for 2.5 of every 5
+    minutes. On the X3 (arm64) RssAnon dropped back after every buffer, a clean saw tooth (fit 0.99 from 40 min on);
+    on the COREvirtual glibc sometimes kept the freed buffer for another 5-10 min, so the bottoms of the teeth stayed
+    high for one or two periods. A lower envelope over a window shorter than those plateaus (1/12 of a 1 h range = 5
+    min) follows them: fit 0.25-0.76, "possible" until the range reached ~2.5 h. Fix (0.2.1): the rolling window spans
+    at least 10 min - the same 1-hour data: 3.01 MB/h, fit 0.98. Lesson: RSS/RssAnon of a C-heap process is not
+    "what it uses now"; when a series has flat steps, look at more than a few minutes before calling it growth.
+

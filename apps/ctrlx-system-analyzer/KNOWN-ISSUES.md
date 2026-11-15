@@ -13,11 +13,18 @@ this document. **"Not recorded" means the records don't say** - it may have been
 
 | Device | Facts as recorded |
 |---|---|
-| **Real ctrlX CORE** | 0.1.1, 2026-10-30; 0.2.0 since 2026-11-12 (roles and UI only, "Not tested yet"). arm64, rexroth-arch01, ctrlX OS 4.6.5/4.6.6 (automationcore 4.6.5), 4 cores with apps on 0-1 [#73], cgroup v2, no `/proc/pressure` [#74], NTP inactive, clock 7 days behind [#75]. 213-215 processes, 425-437 threads. USB stick (FAT32) at `/media/sda1` [#76] |
-| **ctrlX COREvirtual** | 0.1.0, 2026-10-27; 0.2.0 since 2026-11-12 (roles and UI only, "Not tested yet"). amd64, 4 cores, ctrlX OS 4.6, snapd 2.72, cgroup v1 hybrid. 176-180 processes, 744-1100 threads. It "runs 4 h at a time" |
+| **Real ctrlX CORE** | 0.1.1, 2026-10-30; 0.2.0 since 2026-11-12; multi-hour leak test with 0.2.0 and 0.2.1 since 2026-11-14 13:33 CST. arm64, rexroth-arch01, ctrlX OS 4.6.5/4.6.6 (automationcore 4.6.5), 4 cores with apps on 0-1 [#73], cgroup v2, no `/proc/pressure` [#74], NTP inactive, clock 7 days behind [#75]. 213-215 processes, 425-437 threads. USB stick (FAT32) at `/media/sda1` [#76]; SD card (FAT32, 29.7 GB) at `/media/mmcblk1p1` (2026-11-14) |
+| **ctrlX COREvirtual** | 0.1.0, 2026-10-27; 0.2.0 since 2026-11-12 (multi-hour leak test 2026-11-14, 0.2.0; 0.2.1 not installed: it was off at the end). amd64, 4 cores, ctrlX OS 4.6, snapd 2.72, cgroup v1 hybrid. 176-180 processes, 744-1100 threads. It "runs 4 h at a time" |
 | **Build VM** | emulated CPU [#47], 154 processes, 300 threads, 250-500 ms CPU per sample. Local runs and the unit tests |
 
-Last recorded state. The state today was not checked.
+Last recorded state (2026-11-14, after the multi-hour test):
+
+* X3: 0.2.1, recording switched off again after the test. **67 test files (14 MB) are left on the user's SD card**
+  (`/media/mmcblk1p1/ctrlx-system-analyzer/2026-11-14/`); the test leak process is stopped and its script removed.
+* COREvirtual: still 0.2.0 (it shut down after its 4 h before 0.2.1 could be installed); the test leak process ended
+  with it. Its saved settings still have the history budget of 40 MB.
+
+Older state notes:
 
 * Real CORE: recording switched off after the test. **60 test files (2.3 MB) are left on the user's USB stick.**
 * COREvirtual: last recorded version 0.1.0. Its saved settings still have the old history budget of 40 MB. The probe
@@ -27,8 +34,8 @@ Last recorded state. The state today was not checked.
 
 | # | Issue | Status | Workaround / fix |
 |---|---|---|---|
-| 1 | Leak verdicts only from 30-60 min runs with a synthetic leak | **open** | see "Not tested yet" |
-| 2 | An SD card as medium is not tested (a USB stick was) | **open** | - |
+| 1 | Leak verdicts: 30-60 min fast leaks; 2026-11-14 slow leaks (2 and 3 MB/h) over 2.7-5.3 h on both devices | tested; days still open | see 1 and "Not tested yet" |
+| 2 | An SD card as medium | **tested 2026-11-14** (X3, 5.3 h, read back after an update) | see 17 |
 | 3 | The CORE's kernel has no pressure stall information | by design of the kernel [#74] | overview says so (0.1.1) |
 | 4 | Device clock days off: every preset range was empty | fixed in 0.1.1 [#75] | "now" from the device; remaining caveat below |
 | 5 | "CPU %" of the whole device understates how busy the CORE's app cores are | caveat [#73] | watch cores 0-1 |
@@ -47,6 +54,9 @@ Last recorded state. The state today was not checked.
 | 18 | `ctrlx-bmg-umc` 5.7.0 on the COREvirtual adds ~4 threads/min | finding in another app, follow-up not recorded | - |
 | 19 | uPlot was vendored by hand (no Node.js in the build VM) | maintenance caveat [#70] | see below |
 | 20 | Not tested yet (list below) | open | - |
+| 21 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.3.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
+| 22 | A 3 MB/h leak whose allocator kept a freed buffer for 5-10 min was only "possible" over 1 h | fixed in 0.2.1 [#115] | rolling window >= 10 min |
+| 23 | Anonymous view (setting `access.anonymousView`, 0.3.0): everyone who reaches the device's web server sees the overview, the apps with their processes, the charts, the leak table, the events and the CSV/JSON export without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 
 ## Details
 
@@ -60,6 +70,33 @@ test leak far above the threshold (1 MB/h):
 | COREvirtual, 0.1.0, 2026-10-27 | bash process, ~33 MB/h | "growing" after 30 min, process and app level, `analysis/growing` |
 | Real CORE, 0.1.1, 2026-10-30 | bash process, ~34 MB/h | "growing" (fit 0.98) after 30 min, process and app level, `analysis/growing` |
 | Real CORE, read back from the USB stick | the same leak | "possible" (fit 0.48), then "growing" (0.93) with the 0.1.1 filter |
+
+**Multi-hour test, 2026-11-14** (user's request: small leaks, especially on the X3). Test process: a bash array growing by
+one string every 10 s, capped at 12 MB, ending by itself after 6 h (X3) / 4 h (virtual), plus a 2 MB buffer held for 2.5 of
+every 5 minutes (garbage-collector-like teeth; bash copies it once, so ~4 MB in RssAnon). It lives in the SSH session, so
+it shows as process `bash` of the app "User sessions". A logger read status, overview and both leak tables every 15 min.
+
+| Device, version | Injected | Range | Verdict (process and app level) |
+|---|---|---|---|
+| X3 (arm64), 0.2.0 | 2.0 MB/h | 40 min | growing, 2.14 MB/h, fit 0.98 |
+| X3, 0.2.0 | 2.0 MB/h | 1.7 h / 3 h / 5.1 h | growing, 1.97 / 1.96 / 1.99 MB/h, fit 0.996 / 0.999 / 0.997 |
+| X3, 0.2.1, **read back from the SD card** after the update restarted the analyzer | 2.0 MB/h | 5.3 h | growing, 1.946 MB/h, fit 1.0 (RAM before the update: 1.947, 1.0) |
+| COREvirtual (amd64), 0.2.0 | 3.0 MB/h | 40 min / 1 h / 1.7 h | **possible**, fit 0.04 / 0.25 / 0.76 (see 22) |
+| COREvirtual, 0.2.0 | 3.0 MB/h | 2.7 h | growing, 2.91 MB/h, fit 0.994 |
+| COREvirtual data of 1 h, 0.2.1 rule offline | 3.0 MB/h | 1 h | growing, 3.01 MB/h, fit 0.98 |
+
+Every other app on the X3 was "stable" over the 5.3 h (e.g. `rexroth-automationcore` +0.16 MB/h fit 0.98, below the
+threshold; `rexroth-deviceadmin` +0.2 MB/h). The `analysis/growing` node listed only the test leak at the end. Not tested:
+a real app's leak, days.
+
+### 22. Allocator plateaus (fixed in 0.2.1) [#115]
+
+COREvirtual, 2026-11-14, the test leak above: glibc (amd64) sometimes kept the freed 4 MB buffer for 5-10 min instead of
+handing it back, so the bottom of the teeth stayed high for one or two periods (8:16-8:21, 8:56-9:01, 9:06-9:09 CST). The
+rolling window was 1/12 of the range - 5 min over 1 h - and followed those plateaus: fit 0.42, "possible", until the range
+reached ~2.5 h. On the X3 (arm64) the buffer came back every time (fit 0.99 from 40 min on). 0.2.1: the window spans at
+least 10 min (and at most a third of the points): the COREvirtual's 1-hour data then gives 3.01 MB/h, fit 0.98. Test
+`test_allocator_plateaus_longer_than_the_window_are_bridged` fails with the old rule.
 
 ### 3. Kernel differences [#74]
 
@@ -104,6 +141,8 @@ without its history.
 |---|---|---|
 | COREvirtual, 0.1.0 | 40 MB | 60 MB after 2 min, 68.5 MB from 40 min on (23.5 MB history, 906 series), flat for the last 25 min of the test |
 | Real CORE, 0.1.1 | not recorded (default 28 MB) | 52 MB after 2 min, 57 MB after 35 min |
+| X3, 0.2.0, 2026-11-14 | 28 MB (25.0-25.5 MB used, 0 refused) | 66 MB at 1 h, 70.2-70.6 MB from 1.7 h to 5.1 h: **flat for 3.5 h** |
+| COREvirtual, 0.2.0, 2026-11-14 | 40 MB (24.6-24.9 MB used) | 65.6 MB at 1 h, 70.6 MB at 3 h, still rising ~0.5 MB/h while its history stayed flat - shut down after 4 h, cause not found |
 
 The default budget is 28 MB so that ~45 + 28 = ~73 MB stays below the App Guide's 75 MB. That sum is an estimate: **no
 recorded test reached a full budget**. The COREvirtual's saved 40 MB would allow ~85 MB by the same sum, also not
@@ -158,12 +197,20 @@ Measured with threads: ~33 KB per minute, ~47 MB per day (extrapolated). FAT32 r
 for 0.6 MB written (58 files, #76). The notes give 60 files, 2.3 MB at the end of the test. All file kinds were written;
 after an app restart the range before it came back from the stick (charts, leak table, events).
 
+**SD card, X3, 2026-11-14** (FAT32, 29.7 GB, mounted by the user): appears as `/media/mmcblk1p1` (named after the
+block device, like the stick), seen by the app as writable. Recording with threads from 8:12 to 13:33 CST: 67 files,
+321 minutes in `system.csv`, 13 MB written (~2.4 MB per hour, ~58 MB per day with threads on this device), 14 MB on the
+card. The update to 0.2.1 restarted the analyzer; recording went on (the setting is in app data), and the whole run came
+back from the card (leak table above, events: `snapd.snap-repair` starts/stops, the analyzer's start). Not tested: a day
+rollover, a full card, pulling the card.
+
 The user's words for the path: `<medium root>/ctrlx-system-analyzer/`. Keep it.
 
 ### 18. `ctrlx-bmg-umc` 5.7.0 on the COREvirtual
 
 Found on the way, 2026-10-27: ~4 threads per minute (290 → 767 threads in 2 h). This is not a problem of the analyzer, it is
-something the analyzer showed. Whether it was followed up is not recorded.
+something the analyzer showed. Whether it was followed up is not recorded. **Still there on 2026-11-14** (COREvirtual,
+0.2.0 leak tables): +239 threads per hour, memory "growing" 10.5-19 MB/h over 1-2.7 h.
 
 ### 19. uPlot [#70]
 
@@ -178,6 +225,15 @@ update of uPlot means repeating that.
 
 ## Not tested yet
 
+* **The anonymous view and the user button** (template 0.8.0, 2026-11-15, in 0.3.0): unit tests (`AnonymousViewTest`)
+  and `ui_check` admin + `--role reader` locally only - not through the device's reverse proxy, where `/public/v1` is
+  unrestricted, and not through IXON.
+* **0.3.0 on a device** (login screen, *Log out*, 401 → login; kit.js of template 0.7.0, 2026-11-14): tested locally
+  only - unit tests (`tests/test_login.py`: `/public/v1` 404 when off, also with a forged admin token) and `ui_check
+  --role reader` with the identity manager simulated in the browser. Not built, not installed. The same kit.js / kit.css
+  were tested in AMR Fleet 1.1.0 on the X7 and X3 against the real identity manager and through a real IXON web view
+  (the user, 2026-11-14). Open here: the page through the reverse proxy without a token, the real identity manager, a
+  token expiring while the page is open, an export after a new login.
 * **0.2.0 on a device** (kit UI, three roles): **amd64 done on the COREvirtual 2026-11-12**: settings and plugs (system-observe, removable-media)
   unchanged by the update, Data Layer and log clean, 61.7 MB a few minutes after start; roles through the API with
   kit-view / kit-operate / kit-configure (settings 403/403/200, marker 403/200/200 through `/events` and through
@@ -189,11 +245,10 @@ update of uPlot means repeating that.
   and the three test users OK. `system-observe` and `removable-media` connected by the installer; 64.0 MB a few minutes after
   the start, 70.0 MB after about 50 min (history filling its budget, 7); markers per role through `/events` and
   `PUT /values/events/marker`.
-* **Multi-hour and multi-day ranges**: verdicts come from 30-60 min runs; the longest figure recorded is a thread count over
-  2 h on the COREvirtual. Not tested: the 1-minute and 10-minute tiers over their full lengths (24 h, 7 days), the 30-day
-  range, a verdict from them.
-* **A slow leak** near the threshold (1 MB/h), or a leak of a real app: the test leaks grew ~33-34 MB/h.
-* **An SD card** as medium.
+* **Multi-day ranges**: multi-hour tested 2026-11-14 (5.3 h on the X3, 2.7 h on the COREvirtual, 1-minute tier from 2 h on).
+  Not tested: the 1-minute and 10-minute tiers over their full lengths (24 h, 7 days), the 30-day range, a verdict from them.
+* **A leak of a real app** (the test leaks are synthetic; 2 MB/h is the slowest tested, twice the 1 MB/h threshold).
+* **0.2.1 on the COREvirtual** (it was off at the end of the test; the rule was checked offline on its data).
 * **Long recordings**: 60 files in a test. Day rollover (new date folder), a stick filling up, the ~47 MB per day: not
   measured over a day.
 * **A full history budget** on either device, so RSS at the default 28 MB (see 7).
@@ -225,11 +280,29 @@ tools/ctrlx.py --device x3 ssh 'nproc; nproc --all; grep Cpus_allowed_list /proc
 tools/ctrlx.py --device x3 ssh 'stat -fc %T /sys/fs/cgroup; ls /proc/pressure; timedatectl'    # cgroup2fs, PSI, clock [#74, #75]
 tools/ctrlx.py --device x3 ssh 'sudo cat /proc/<pid>/smaps'                          # where inside a leaking process memory grows
 tools/ctrlx.py --device x3 ssh 'du -sh /media/sda1/ctrlx-system-analyzer'            # recording on the stick [#76]
+tools/ctrlx.py --device x3 ssh 'du -sh /media/mmcblk1p1/ctrlx-system-analyzer'       # recording on the SD card
+tools/ctrlx.py --device x3 api GET '/ctrlx-system-analyzer/api/v1/analysis?level=processes&app=user&from=<epoch>&to=<epoch>'   # leak table of the test process
 ```
 
 Test leaks (the exact scripts are not recorded; run them on a test device only):
 
-* **Slow leak** [#72]: a bash loop appending 20 KB to a string every 10 s. Expect ~33 MB/h in RssAnon.
+* **Fast leak** [#72]: a bash loop appending 20 KB to a string every 10 s. Expect ~33 MB/h in RssAnon.
+* **Slow, capped leak** (2026-11-14, multi-hour test): copy to the device as `/tmp/sa-leaktest.sh`, start with
+  `nohup setsid bash -c 'exec -a sa-leaktest bash /tmp/sa-leaktest.sh 5600 12000000 6' >/dev/null 2>&1 < /dev/null &`
+  (5600 bytes per 10 s = 2 MB/h, cap 12 MB, ends after 6 h), stop with `kill <pid>` and delete the file:
+
+  ```bash
+  add=$1; cap=$2; end=$((SECONDS + $3 * 3600))
+  printf -v pad '%*s' "$add" ''
+  a=(); total=0; n=0
+  while [ $SECONDS -lt $end ]; do
+    if [ $total -lt $cap ]; then a+=("$pad"); total=$((total + add)); fi
+    n=$((n + 1))
+    if [ $((n % 30)) -eq 0 ]; then printf -v buf '%*s' 2000000 ''; fi
+    if [ $((n % 30)) -eq 15 ]; then unset buf; fi
+    sleep 10
+  done
+  ```
 * **Process churn** [#71]: a loop starting `sleep 10` every 10 s.
 
 Locally:

@@ -85,7 +85,8 @@
   }
   // fn every readMs, the next run planned when this one is done (a slow core never piles up reads)
   function every(fn) {
-    (function next() { setTimeout(async () => { try { await fn(); } finally { next(); } }, readMs); })();
+    // not while the login screen waits (kit.js): the calls would queue up behind it
+    (function next() { setTimeout(async () => { try { if (Kit.hasSession) await fn(); } finally { next(); } }, readMs); })();
   }
 
   async function loadKvd() {
@@ -632,7 +633,11 @@
         "Key Value Database app runs on it)." },
     { title: "Web UI", target: () => $("web-link"), text: "Opens the ctrlX web UI of this core in a new tab." },
     { title: "Back", target: () => $("btn-back"), text: "Back to the list of all cores." },
-    { title: "Help", target: () => $("btn-help"), text: "Start this tour again, or open the app's page on GitHub." },
+    { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),
+      text: () => Kit.anonymous ? "Log in with your ctrlX user to do more than look."
+        : "Shows who is logged in on this page and the permission; Log out ends the login here." },
+    { title: "Help", target: () => $("btn-help"),
+      text: "Start this tour again, or open the app's page on GitHub." },
   ]);
 
   (async function init() {
@@ -644,7 +649,14 @@
       if (start) await gotoPath(start);
     } finally { busy(-1); }
     if (help.handedOver) help.start();   // continued from the start page's tutorial
-    setInterval(() => { loadCore(); loadReadInterval(); }, 5000);
+    setInterval(() => { if (Kit.hasSession) { loadCore(); loadReadInterval(); } }, 5000);
+    // logged in, logged out (kit.js): the role changes Add node and the selected node's Write / Delete at once
+    document.addEventListener("kit:session", async () => {
+      await loadStatus();
+      loadCore();
+      loadKvd();
+      if (selected !== null) select(selected);
+    });
     every(refreshTreeValues);
     every(refreshDetail);
   })();

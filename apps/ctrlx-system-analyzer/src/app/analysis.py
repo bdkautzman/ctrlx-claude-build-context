@@ -3,7 +3,9 @@
 1. Baseline: the lower envelope of the series. Garbage collectors and caches make memory go up and
    down in a saw tooth; a leak lifts the bottom of the teeth, so the bottoms are what is fitted: the
    per-bucket MINIMUM (merged into at most BASELINE_POINTS equal time buckets, again by minimum), then
-   a rolling window over ENVELOPE_PARTS of the range (a 3 h range: 15 min - longer than most teeth):
+   a rolling window over ENVELOPE_PARTS of the range, at least ENVELOPE_MIN_S (a 3 h range: 15 min -
+   longer than most teeth; an allocator that keeps freed memory for a while makes plateaus of 5-10 min,
+   seen on the COREvirtual 2026-11-14: fit 0.42 with a 5 min window, 0.98 with 8 min or more):
    its minimum (regular saw teeth) and its 10th percentile (growth with single deep dips, e.g. a
    process that sometimes hands memory back - measured on the COREvirtual: R^2 0.74 with the minimum,
    0.97 with the percentile). The steadier of the two (higher R^2) is used. Before that, single dips
@@ -21,6 +23,8 @@
 
 BASELINE_POINTS = 240
 ENVELOPE_PARTS = 12
+ENVELOPE_MIN_S = 600.0      # the rolling window spans at least 10 min ...
+ENVELOPE_MAX_SHARE = 3      # ... but at most a third of the points (short ranges keep enough to fit)
 
 
 def baseline(times, mins, points=BASELINE_POINTS, t_from=None):
@@ -40,9 +44,19 @@ def baseline(times, mins, points=BASELINE_POINTS, t_from=None):
     return [buckets[k][0] for k in keys], [buckets[k][1] for k in keys]
 
 
+def window_points(ts, parts=ENVELOPE_PARTS):
+    """Points in the rolling window: len/parts, at least ENVELOPE_MIN_S of time, at most len/3."""
+    n = len(ts)
+    if n < 2:
+        return 1
+    step = (ts[-1] - ts[0]) / (n - 1) or 1.0
+    k = max(n // parts, int(ENVELOPE_MIN_S / step + 0.999))
+    return max(1, min(k, n // ENVELOPE_MAX_SHARE))
+
+
 def envelope(ts, vs, parts=ENVELOPE_PARTS, quantile=0.0):
-    """Trailing rolling minimum (quantile 0) or low percentile over len/parts points (complete windows)."""
-    k = max(1, len(vs) // parts)
+    """Trailing rolling minimum (quantile 0) or low percentile over window_points (complete windows)."""
+    k = window_points(ts, parts)
     if k == 1:
         return ts, vs
     if quantile <= 0:

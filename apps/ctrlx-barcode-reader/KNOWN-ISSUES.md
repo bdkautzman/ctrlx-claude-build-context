@@ -46,6 +46,8 @@ X3: 0.3.0 since 2026-11-12 (simulated; the real camera for one test); X7: 0.2.0,
 | 27 | One HTTP 502 during a Reconnect loop | not repeated | - |
 | 28 | Save and load with ctrlX configurations | tested on the X3, 2026-11-05 | - |
 | 29 | Camera cable pull: recovers by itself, but `camera/state` lags several seconds | recovery tested on the X7, 2026-11-05; lag **open** | check `result/ok` and `camera/error` |
+| 30 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.4.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
+| 31 | Anonymous view (setting `access.anonymousView`, 0.4.0): everyone who reaches the device's web server sees the reader state, the newest result and the history with their images (also the full-size PNG) and the mounted media without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 
 ## 1. Software trigger of the STC-MCS500POE produces no frame (open)
 
@@ -229,8 +231,17 @@ user first; candidate: extend `tools/foss_from_prime.py` with wheel license file
 
 ## 19. Not tested yet
 
-Updated 2026-11-05; results in 24, 28 and 29.
+Updated 2026-11-14; results in 24, 28 and 29.
 
+* **The anonymous view and the user button** (template 0.8.0, 2026-11-15, in 0.4.0): unit tests (`AnonymousViewTest`)
+  and `ui_check` admin + `--role reader` locally only - not through the device's reverse proxy, where `/public/v1` is
+  unrestricted, and not through IXON.
+* **0.4.0 on a device** (login screen, *Log out*, 401 → login; kit.js of template 0.7.0, 2026-11-14): tested locally
+  only - unit tests (`tests/test_login.py`: `/public/v1` 404 when off, also with a forged admin token) and `ui_check
+  --role reader` with the identity manager simulated in the browser. Not built, not installed. The same kit.js / kit.css
+  were tested in AMR Fleet 1.1.0 on the X7 and X3 against the real identity manager and through a real IXON web view
+  (the user, 2026-11-14). Open here: the page through the reverse proxy without a token, the real identity manager, a
+  token expiring while the page is open, the live picture and the image requests after a new login.
 * **0.3.0 on a device** (kit UI, three roles): **amd64 done on the COREvirtual 2026-11-12** (simulated camera): settings and plugs unchanged by the
   update, Data Layer and log clean, 73.8 MB a few minutes after start; roles through the API with kit-view / kit-operate /
   kit-configure (settings 403/403/200, Read 403/200/200 - both reads decoded 3 and 4 codes, Discover 403/403/200;

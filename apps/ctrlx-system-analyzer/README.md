@@ -56,8 +56,8 @@ budget): 60 MB RSS after 2 min, 68.5 MB from 40 min on (23.5 MB history, 906 ser
 last 25 min of the test.
 
 **External medium** (setting `recording.medium`, chosen in the app's settings drawer, *External medium*): ctrlX OS mounts
-USB sticks and SD cards under `/media/<name>` (*Settings → Storage*; a USB stick on the real CORE:
-`/media/sda1`, named after the device, not the stick's label). Every minute the app appends
+USB sticks and SD cards under `/media/<name>` (*Settings → Storage*; on the real CORE X3 a USB stick is `/media/sda1`,
+an SD card `/media/mmcblk1p1` - named after the block device, not the label). Every minute the app appends
 CSV rows (min/avg/max per metric) to
 
     <medium>/ctrlx-system-analyzer/<YYYY-MM-DD>/system.csv
@@ -76,7 +76,8 @@ Unmount the medium in *Settings → Storage* before pulling it out.
 
 For each app (or process) over the selected range: the lower envelope of the memory metric gets a
 least-squares line → growth in MB/h and the fit R² (1 = perfectly steady). The envelope: per-bucket
-minimum, then over a rolling window of 1/12 of the range either the minimum (the bottoms of
+minimum, then over a rolling window of 1/12 of the range (at least 10 min, so memory an allocator keeps for a while
+doesn't count) either the minimum (the bottoms of
 garbage-collector saw teeth) or the 10th percentile (growth with single deep dips, as a process that
 sometimes hands memory back) - whichever gives the steadier line. Single dips far below their
 neighbours are filled in first (Hampel filter), which matters at 1-minute resolution.
@@ -105,6 +106,14 @@ the help menu has the tutorial and **About** (name, version, author, license, AI
 and exports; **operate** (`.web.operate.x`) also adds event markers; **configure** (`.web.all.rw`, and the ctrlX admin)
 also changes the settings and the recording medium.
 
+Opened without the ctrlX menu (an IXON web view, a bookmark: `https://<core>/ctrlx-system-analyzer/`), the page shows a
+login screen for a ctrlX user (or takes the ctrlX UI's login of the same tab). With **Settings → Access → Allow
+anonymous view access** on (default off), it shows the overview, the apps with their processes, the charts, the leak
+table, the events and the CSV/JSON export without a login instead, view only - to anyone who reaches the device's web
+server (the plant network, IXON users); the user button in the top bar logs in. Logged in, the user button shows who it
+is and has **Log out**. An expired login brings the login screen back. Since 0.3.0, kit.js of template 0.8.0;
+`docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access".
+
 Range bar above all tabs: 15 min … 30 days, custom from/to, drag across a chart to zoom; presets
 follow "now" (refresh every 5 s for 15 min … every 4 min for 24 h). Export: apps, processes,
 threads or system for the range as CSV or JSON.
@@ -130,9 +139,9 @@ threads or system for the range as CSV or JSON.
 
 The app shows its own CPU per sample (*Sampling* pill, Data Layer `collector/sample-cpu-ms`). PSS is
 read only every 30 s because the kernel walks the page tables for it. With threads off
-(`collector.threads`) a sample reads only the processes. Recording on a USB stick (real CORE, with
-threads): ~33 KB per minute written, i.e. ~47 MB per day; on FAT32 every file also takes at least
-one cluster.
+(`collector.threads`) a sample reads only the processes. Recording on the real CORE X3 with
+threads: ~33 KB per minute on a USB stick (2026-10-30), ~40 KB per minute on an SD card over 5.3 h
+(2026-11-14), i.e. ~50-60 MB per day; on FAT32 every file also takes at least one cluster.
 
 **Device clock**: samples are stamped with the device's clock. A CORE without NTP can be days off
 (the test CORE: 7 days behind); the page takes "now" from the device, says how far its clock is off,
@@ -143,6 +152,8 @@ and shows all times as the device's - also the date folders and `time` column on
     ./run-local.sh                      # http://127.0.0.1:8080/ctrlx-system-analyzer/ - analyzes this machine
     #   there: Alt+click an element -> note in .dev/feedback.json; skill /ui-feedback fixes the notes (dev only)
     APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh   # the same, reachable through the VM's port forwarding
+    ./run-local.sh --login              # like a page opened without the ctrlX menu: the login screen
+    #   users kit-admin, kit-configure, kit-operate, kit-view, kit-none (no permission); password = user name
     APP_DEV_MEDIA_ROOT=/tmp/media ./run-local.sh   # folders in /tmp/media count as media
     ../../tools/check.sh .
     python3 ../../tools/ui_check.py . --narrow

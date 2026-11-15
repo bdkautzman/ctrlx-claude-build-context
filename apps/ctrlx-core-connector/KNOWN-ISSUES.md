@@ -60,6 +60,8 @@ go-ahead at ~14:45 CDT (SERVICE, uninstall task, back to OPERATING; Core Connect
 | 22 | Not tested yet (list below) | open | - |
 | 23 | A remote core that drops keeps its last values on the tile | caveat (0.3.0, seen on the COREvirtual) | the "error" mark and "not connected" show it; no time of the last read |
 | 24 | Browser texts after the role split: the write hint names "Manage Core Connector", "Editable" shows to users who can't add nodes | **open** (0.3.0) | the hint should name "Operate Core Connector"; nothing is allowed that shouldn't be |
+| 25 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.4.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
+| 26 | Anonymous view (setting `access.anonymousView`, 0.4.0): everyone who reaches the device's web server sees the cores and the Data Layer of this device and of every connected core (read with the logins stored for them) without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 
 ## Details
 
@@ -225,6 +227,15 @@ check, then 0.3.1.
 
 ## Not tested yet
 
+* **The anonymous view and the user button** (template 0.8.0, 2026-11-15, in 0.4.0): unit tests (`AnonymousViewTest`)
+  and `ui_check` admin + `--role reader` locally only - not through the device's reverse proxy, where `/public/v1` is
+  unrestricted, and not through IXON.
+* **0.4.0 on a device** (login screen, *Log out*, 401 → login; kit.js of template 0.7.0, 2026-11-14): tested locally
+  only - unit tests (`tests/test_login.py`: `/public/v1` 404 when off, also with a forged admin token) and `ui_check
+  --role reader` with the identity manager simulated in the browser. Not built, not installed. The same kit.js / kit.css
+  were tested in AMR Fleet 1.1.0 on the X7 and X3 against the real identity manager and through a real IXON web view
+  (the user, 2026-11-14). Open here: the page through the reverse proxy without a token, the real identity manager, a
+  token expiring while the page is open, the Data Layer browser page opened without the menu.
 * **0.3.0 on a device** (kit UI, three roles): **amd64 done on the COREvirtual 2026-11-12**: settings and plugs unchanged by the update, Data
   Layer and log clean, 36.1 MB a few minutes after start; roles through the API with kit-view / kit-operate / kit-configure
   (settings 403/403/200, value write on a core 403/404/404 and KVD delete 403/403/404 - a core name that does not
