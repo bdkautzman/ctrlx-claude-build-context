@@ -3,6 +3,26 @@
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 Every release needs a higher version than the previous one (ctrlX validation rule).
 
+## 0.8.0 - 2026-11-15
+
+- **Top bar** (the user's UI note on AMR Fleet, 2026-11-15): the status pills | the buttons, with a thin divider
+  between the two groups (kit.js inserts it; hidden while the top bar wraps on a narrow screen). **"View only"** in the
+  anonymous view is the role pill now - a status like the others, not a button (was "View only · Log in").
+- **User button** `#btn-user` (a user icon, the size of light/dark and help, between them; kit.js creates it): in the
+  anonymous view it opens the login; logged in, a dialog with who is logged in, the permission and **Log out** (moved
+  out of the help menu); hidden while the login screen covers the page and on the dev server without login.
+- **Anonymous view in every app** (the user's request 2026-11-15; ctrlx-amr-fleet 1.1.0 had the first): new setting
+  `access.anonymousView` "Allow anonymous view access" (default off, configure role). While it is on, every GET route
+  of the view role (and POST routes listed in `PUBLIC_READ_POSTS`, reads with a body) answers below `/public/v1` too -
+  the same handlers, always as the view role: `_public` drops the `Authorization` header, and every route asks
+  `Handler._require(role)` (instead of `auth.require`), which gives the view role there and 404 for anything more.
+  Off: 404 everywhere, as before. `GET /values` there has `canWrite: false`.
+- Tests: `tests/test_login.py` `AnonymousViewTest` (status, values like a viewer's without writes, everything else 404
+  also with a forged admin token, a listed POST still view only, dot segments, switching off, only `_require` calls
+  `auth.require`); `ui_scenario.py` `login` (`--role reader`): the account dialog, the anonymous view (+ narrow), the
+  login offered there, switched off while viewing. Tutorial: a step for the user button.
+- Not built, not on a device yet.
+
 ## 0.7.0 - 2026-11-14
 
 Login and remote access from ctrlx-amr-fleet 1.1.0 (user's request 2026-11-13: the IXON portal's web view showed

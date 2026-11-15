@@ -199,15 +199,16 @@ only said "Session expired or no token - please reopen this app from the ctrlX m
 1. takes a token from the URL, else the one this browser tab kept, else the ctrlX UI's own login on the same site
    (`sessionStorage["idm_token"]`, as the widget does);
 2. without one asks `GET /ctrlx-amr-fleet/public/v1/status`: with **Allow anonymous view access** on, it shows the map
-   and the fleet **view only, without login**, with a **View only · Log in** button in the top bar; with it off (the
-   default) it shows its **login screen**;
+   and the fleet **view only, without login** ("View only" in the top bar; the **user button** next to the help button
+   logs in); with it off (the default) it shows its **login screen**;
 3. the login screen takes a ctrlX user and password and gets a token from the Core's identity manager on the same
    site (`POST /identity-manager/api/v2/auth/token`, which IXON forwards with the rest of the Core's site). The page
    keeps only the token (sessionStorage, this tab), never the password. A wrong password says so; a user with none of
    the app's three permissions gets "This user has no permission for AMR Fleet View";
 4. a token that expires (identity manager setting `tokenValidity`, 8 h on the X3) brings the login back ("Session
-   expired - please log in again"), and **Log out** in the help menu forgets the token (it ends the identity
-   manager session the login screen started; the ctrlX UI's own login stays).
+   expired - please log in again"); the **user button** (between light/dark and help) shows who is logged in and has
+   **Log out** (since 1.2.0; before in the help menu), which forgets the token (it ends the identity manager session
+   the login screen started; the ctrlX UI's own login stays).
 
 **Security.** The anonymous view gives everyone who can reach the Core's web server - the plant network, every IXON
 user with access to that web view - the map, the AMR list and their positions, without a password. It shows nothing

@@ -8,7 +8,7 @@
 //                                     requests, gotchas #102); errors: Error with .status and .data (Problem JSON)
 //   Kit.fetchApi(path, init)          the same for the app's own fetch (images): a Response, not limited to 4
 //   Kit.API, Kit.token, Kit.anonymous, Kit.hasSession   the API base now, the token, anonymous view, session ready
-//   Kit.login(), Kit.logout()         the login dialog / forget the token (help menu "Log out" does it too)
+//   Kit.login(), Kit.logout()         the login dialog / forget the token (the user button: "Log out")
 //   event "kit:session" on document   the session changed (logged in, logged out, anonymous view): detail {mode}
 //   Kit.download(path, fallbackName)  file download from the API (an <a href> can't send the token)
 //   Kit.upload(method, path, file, onProgress)   file upload with progress (server: _receive_file)
@@ -49,11 +49,12 @@
 //   3. sessionStorage["idm_token"]: the ctrlX UI's own login on this site in this tab (the widget uses it as well)
 // It goes as "Authorization: Bearer" to /<snap>/api/v1; the reverse proxy validates it there ("/<snap>/api" is
 // restricted in the package manifest). No token (an IXON web view or a bookmark opens /<snap>/ itself):
-// GET /<snap>/public/v1/status - 200: anonymous view (the app's setting allows it: read-only routes below /public/v1,
-// view role, a "View only · Log in" button); 404: the login screen. The login posts name + password to the identity
-// manager of the same site (POST /identity-manager/api/v2/auth/token) and keeps only the token, never the password.
-// A 401 later (token expired) clears the token and shows the login again; "Log out" (help menu) forgets the token
-// (the ctrlX UI's idm_token stays, but this tab no longer uses it) and ends a session the login screen started.
+// GET /<snap>/public/v1/status - 200: anonymous view (setting access.anonymousView: read-only routes below /public/v1,
+// view role, the role pill says "View only", the user button logs in); 404: the login screen. The login posts name +
+// password to the identity manager of the same site (POST /identity-manager/api/v2/auth/token) and keeps only the
+// token, never the password. A 401 later (token expired) clears the token and shows the login again; "Log out" (the
+// user button between light/dark and help opens it, with who is logged in) forgets the token (the ctrlX UI's
+// idm_token stays, but this tab no longer uses it) and ends a session the login screen started.
 "use strict";
 
 window.Kit = (function () {
@@ -127,6 +128,7 @@ window.Kit = (function () {
     refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>',
     login: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>',
     logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 17l5-5-5-5M20 12H9"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   };
   (function addIconSymbols() {
@@ -313,15 +315,21 @@ window.Kit = (function () {
   function applyRole() {
     // not <body>: it carries data-role too (below) - with no role (logged out) it would hide the whole page
     for (const node of document.querySelectorAll("[data-role]:not(body)")) node.hidden = !can(node.dataset.role);
-    const pill = $("role");
-    if (pill) {                      // shown when the user may not do everything (anonymous: the "Log in" button says it)
-      pill.hidden = role === null || role === "configure" || mode === "anonymous";
-      pill.textContent = role === "view" ? "View only" : "Operator";
-      pill.title = role === "view" ? "You may look, but not change anything (permission: view)"
-        : "You may operate the app, but not change its settings (permission: operate)";
-    }
+    rolePill();
     document.body.dataset.role = role || "";
     if (tabs) tabs.refresh();          // a tab this role may not see: back to the first page
+  }
+  // The role pill: a status like the others, not a button. Shown when the user may not do everything - also in the
+  // anonymous view ("View only"; the user button next to the help button logs in).
+  function rolePill() {
+    const pill = $("role");
+    if (!pill) return;
+    const anonymous = mode === "anonymous";
+    pill.hidden = !anonymous && (role === null || role === "configure");
+    pill.textContent = anonymous || role === "view" ? "View only" : "Operator";
+    pill.title = anonymous ? "You see this app without logging in: view only. The user button logs you in."
+      : role === "view" ? "You may look, but not change anything (permission: view)"
+      : "You may operate the app, but not change its settings (permission: operate)";
   }
   // one request at a time: callers while it runs (e.g. waiting for the login) get the same answer
   let statusPending = null;
@@ -418,33 +426,52 @@ window.Kit = (function () {
       keepalive: true }).catch(() => { /* it times out on the device anyway */ });
   }
 
-  // Top bar: "View only · Log in" next to the role pill (anonymous view); help menu (#help-menu): "Log out <user>".
+  // Top bar (user's note 2026-11-15): the status pills | the buttons (settings, light/dark, user, help), a thin
+  // divider between the two groups (inserted before the first button of .topbar-right, so no markup is needed).
+  (function topbarDivider() {
+    const bar = document.querySelector(".topbar-right");
+    if (!bar || bar.querySelector(".topbar-sep")) return;
+    const first = [...bar.children].find((c) => c.matches("button, .btn, .menu-wrap"));
+    if (!first) return;
+    const sep = el("span", { class: "topbar-sep", "aria-hidden": "true" });
+    first.before(sep);
+    // only between a pill and a button on the same line: a narrow window wraps the top bar (phone, HMI)
+    const shown = (n) => n && n !== sep && n.offsetParent !== null && n.getBoundingClientRect().width > 0;
+    const mid = (n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; };
+    function place() {
+      const kids = [...bar.children], i = kids.indexOf(sep);
+      const prev = kids.slice(0, i).reverse().find(shown), next = kids.slice(i + 1).find(shown);
+      sep.style.visibility = prev && next && Math.abs(mid(prev) - mid(next)) < 6 ? "" : "hidden";
+    }
+    if (window.ResizeObserver) new ResizeObserver(place).observe(bar);
+  })();
+  // The user button (#btn-user, between light/dark and help, created here): in the anonymous view it opens the login,
+  // logged in the account dialog (who, the permission, Log out). Hidden while there is nobody to log in or out (the
+  // login screen covers the page; the dev server without login).
+  function userButton() {
+    let btn = $("btn-user");
+    const bar = document.querySelector(".topbar-right");
+    if (!btn && bar) {
+      btn = el("button", { type: "button", id: "btn-user", class: "btn btn-small btn-user", "aria-haspopup": "dialog" },
+        icon("user"));
+      btn.onclick = () => (mode === "anonymous" ? openLogin({}) : openAccount());
+      const theme = $("btn-theme"), help = bar.querySelector(".menu-wrap");
+      if (theme && theme.parentNode === bar) theme.after(btn); else if (help) help.before(btn); else bar.append(btn);
+    }
+    return btn;
+  }
   function updateAuthControls() {
-    const anonymous = mode === "anonymous";
-    let btn = $("btn-login");
-    if (anonymous && !btn) {
-      btn = el("button", { type: "button", id: "btn-login", class: "btn btn-small btn-with-icon btn-login",
-        title: "You see this app without logging in (view only). Log in to do more.", "aria-label": "View only - log in" },
-      icon("login"), el("span", { class: "login-view", text: "View only ·" }), el("span", { text: "Log in" }));
-      btn.onclick = () => openLogin({});
-      const pill = $("role"), bar = document.querySelector(".topbar-right");
-      if (pill) pill.after(btn); else if (bar) bar.prepend(btn);
+    rolePill();
+    const anonymous = mode === "anonymous", loggedIn = mode === "api" && !!token;
+    const btn = anonymous || loggedIn ? userButton() : $("btn-user");
+    if (btn) {
+      btn.hidden = !(anonymous || loggedIn);
+      const user = lastStatus && lastStatus.user;
+      const label = anonymous ? "Log in" : user ? "Logged in as " + user : "Logged in";
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
     }
-    if (btn) btn.hidden = !anonymous;
-    if (role !== null && $("role")) $("role").hidden = role === "configure" || anonymous;
-    const menu = $("help-menu");
-    let out = $("btn-logout");
-    if (menu && mode === "api" && token) {
-      if (!out) {
-        out = el("button", { type: "button", role: "menuitem", id: "btn-logout" }, icon("logout"),
-          el("span", { text: "Log out" }), el("span", { class: "muted", id: "logout-user" }));
-        out.onclick = logout;
-        menu.append(out);
-      }
-      $("logout-user").textContent = lastStatus && lastStatus.user ? lastStatus.user : "";
-    } else if (out) {
-      out.remove();
-    }
+    if (loginDlg && loginDlg.open && loginDlg.classList.contains("account") && !loggedIn) loginDlg.close();
   }
 
   // ---- login screen: a dialog of the kit; required = there is nothing to see without it (no anonymous view) ------
@@ -469,10 +496,20 @@ window.Kit = (function () {
         el("h2", { id: "login-title" })),
       el("p", { id: "login-hint", class: "muted login-hint", text: "Log in with your ctrlX user." }),
       el("p", { id: "login-notice", class: "login-notice", hidden: true }),
-      form));
+      form,
+      // logged in (the user button): who, the permission, Log out - instead of the form
+      el("div", { id: "login-account", class: "login-account", hidden: true },
+        el("p", { id: "account-user", class: "account-user" }),
+        el("p", { id: "account-role", class: "muted account-role" }),
+        el("div", { class: "actions" },
+          el("button", { type: "button", id: "btn-logout", class: "btn btn-primary btn-with-icon" }, icon("logout"),
+            el("span", { text: "Log out" })),
+          el("button", { type: "button", id: "account-close", class: "btn", text: "Close" })))));
     document.body.append(loginDlg);
     form.onsubmit = submitLogin;
     $("login-cancel").onclick = () => loginDlg.close();
+    $("account-close").onclick = () => loginDlg.close();
+    $("btn-logout").onclick = () => { loginDlg.close(); logout(); };
     // Esc: only when the page has something to show without a login; a dialog that closes anyway comes back
     loginDlg.addEventListener("cancel", (ev) => { if (loginRequired) ev.preventDefault(); });
     loginDlg.addEventListener("close", () => { if (loginRequired) loginDlg.showModal(); });
@@ -481,8 +518,29 @@ window.Kit = (function () {
   function loginMessage(text) { const p = $("login-error"); p.textContent = text || ""; p.hidden = !text; }
   // required: -> a Promise that resolves after a successful login (the session waits for it); else an offer that can be
   // cancelled (anonymous view)
+  function dialogPart(account) {   // the login form, or the account part (logged in)
+    $("login-form").hidden = account;
+    $("login-hint").hidden = account;
+    $("login-account").hidden = !account;
+    if (account) $("login-notice").hidden = true;
+    loginDlg.classList.toggle("account", account);
+  }
+  const ROLE_TEXT = { view: "You may look, but not change anything.",
+    operate: "You may operate the app, but not change its settings.",
+    configure: "You may operate the app and change its settings." };
+  function openAccount() {
+    const dlg = loginDialog();
+    dialogPart(true);
+    $("login-title").textContent = appTitle();
+    const user = lastStatus && lastStatus.user;
+    $("account-user").replaceChildren(...(user ? ["Logged in as ", el("strong", { text: user })] : ["Logged in"]));
+    $("account-role").textContent = ROLE_TEXT[role] || "";
+    if (!dlg.open) dlg.showModal();
+    $("btn-logout").focus();
+  }
   function openLogin(opts) {
     const dlg = loginDialog();
+    dialogPart(false);
     loginRequired = loginRequired || !!opts.required;
     dlg.classList.toggle("login-required", loginRequired);
     $("login-cancel").hidden = loginRequired;

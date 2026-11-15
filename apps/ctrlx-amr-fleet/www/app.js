@@ -1561,16 +1561,18 @@
     { title: "Settings", when: () => can("configure"), target: () => $("btn-settings"),
       text: "Map file and units, the fleet data, colors, the path history and the simulation. Only users who " +
         "may change settings see this button." },
-    { title: "Your permission", when: () => !can("configure"), target: () => (Kit.anonymous ? $("btn-login") : $("role")),
-      text: () => Kit.anonymous ? "View only, without login: you see the fleet, but can't change anything. Log in " +
-        "with your ctrlX user for more."
+    { title: "Your permission", when: () => !can("configure"), target: () => $("role"),
+      text: () => Kit.anonymous ? "View only, without login: you see the fleet, but can't change anything. The user " +
+        "button logs you in with your ctrlX user for more."
         : can("operate") ? "Operator: you see the fleet and may write its Data Layer values, but not change maps, " +
         "the AMR list or the settings." : "View only: you see the fleet, but can't change anything. Ask an administrator for more." },
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode (the map keeps its colors). Each browser keeps its own choice." },
+    { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),
+      text: () => Kit.anonymous ? "Log in with your ctrlX user to do more than look."
+        : "Shows who is logged in on this page and the permission; Log out ends the login here." },
     { title: "Help", target: () => helpBtn,
-      text: () => "Start this tour again, open the app's page on GitHub, or see About: version, author, license." +
-        ($("btn-logout") ? " Log out ends your login on this page." : "") },
+      text: "Start this tour again, open the app's page on GitHub, or see About: version, author, license." },
   ];
   const tourSteps = () => TOUR.filter((st) => !st.when || st.when());
   function pickTourAmr() {

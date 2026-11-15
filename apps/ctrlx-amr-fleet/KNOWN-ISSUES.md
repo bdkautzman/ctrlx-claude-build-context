@@ -69,6 +69,7 @@ still run 0.3.0"): their changes reached the devices with the next installed ver
 | 30 | Anonymous view: everyone who reaches the Core's web server sees map, AMRs and positions without a password | caveat, by design (user's request 2026-11-13) | off by default; configure role only; view routes only |
 | 31 | 1.1.0 on a device: identity manager login, proxy and public routes verified on the X7 and X3; the real IXON web view and a user without the app's scopes: OK (the user, 2026-11-14); open: the widget on a real home screen | partly open | see below |
 | 32 | First 1.1.0 build: after *Log out* with the anonymous view off the page stayed blank (`<body>` hidden by `applyRole`) | fixed in 1.1.0 before hand-over (X7, 2026-11-13) | kit.js `[data-role]:not(body)` |
+| 33 | 1.2.0 (top bar: user button with Log out, "View only" pill, divider; the user's UI note 2026-11-15) tested locally only | open | see "Not tested yet" |
 
 ## Details
 
@@ -310,6 +311,9 @@ permissions on a device - "This user has no permission ..." as expected.
 
 ## Not tested yet
 
+* **1.2.0** (2026-11-15, kit.js / kit.css of template 0.8.0: the user button with Log out, the "View only" pill, the
+  top bar divider): `check.sh`, `ui_check` admin + `--role reader` (login, account dialog, anonymous view, 390 px)
+  locally and the user's look through the dev proxy - not built, not on a device, not through IXON.
 * **A real PLC or fleet manager** writing any of the nodes, incl. the per-AMR nodes and PLC number types (REST only).
 * **0.5.0 on the real CORE**: map drop-down, upload through the reverse proxy, the 208 x 356 m map (load, tiles, RSS,
   simulation). Bigger than recorded: nothing near the 64 MB upload limit or 100 million cells.

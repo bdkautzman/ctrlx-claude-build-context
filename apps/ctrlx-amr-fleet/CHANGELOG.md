@@ -2,6 +2,18 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 1.2.0
+
+- **Top bar** (the user's UI note 2026-11-15, kit.js / kit.css of template 0.8.0): **"View only"** in the anonymous
+  view is the role pill now, a status like "Simulation" and "5 AMRs · live" (was the clickable "View only · Log in");
+  a new **user button** (user icon, the size of light/dark and help, between them) opens the login, or - logged in - a
+  dialog with who is logged in, the permission and **Log out** (moved out of the help menu); a thin divider between the
+  status pills and the buttons (hidden while the top bar wraps on a narrow screen).
+- Tutorial: "Your permission" points at the role pill, a new step "Your login" for the user button, Help no longer
+  mentions Log out. `tests/ui_scenario.py` `remote_access`: the account dialog, the user button in the anonymous view.
+- Server side unchanged (its own anonymous view routes since 1.1.0).
+- Not built, not on a device yet (KNOWN-ISSUES 33).
+
 ## 1.1.0
 
 - **Remote access through IXON etc.** (user's request 2026-11-13): opened through an IXON portal's web view (or a

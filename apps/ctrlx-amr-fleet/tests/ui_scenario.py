@@ -13,8 +13,9 @@ styling (unsaved preview of other colors), inputs (input mode + AMR list after a
 as on the device).
 Remote access (--role reader only: locally the API checks tokens only without APP_DEV_NO_AUTH, i.e. with --role):
 the page opened without a token like an IXON web view - login (the login screen), login-wrong, login-no-permission,
-login-dark, session-expired (a 401 shows the login again), anonymous / anonymous-narrow (setting access.anonymousView: view only,
-"Log in" button), anonymous-login (the login offered there), anonymous-off (switched off while viewing).
+login-dark, account (the user button's dialog: who, Log out), session-expired (a 401 shows the login again), anonymous /
+anonymous-narrow (setting access.anonymousView: the "View only" pill, the user button logs in), anonymous-login (the
+login offered there), anonymous-off (switched off while viewing).
 """
 
 import base64
@@ -431,6 +432,15 @@ def wait_text(page, element_id, text, timeout=15000):
                            arg=[element_id, text], timeout=timeout)
 
 
+def open_account(page, user):
+    """The user button (between light/dark and help) -> the account part of the login dialog: who, Log out."""
+    assert page.get_attribute("#btn-user", "title") == "Logged in as " + user
+    page.click("#btn-user")
+    page.locator("#login-account:not([hidden])").wait_for()
+    assert page.inner_text("#account-user") == "Logged in as " + user
+    assert page.locator("#login-form").is_hidden() and page.locator("#login-cancel").is_hidden()
+
+
 def remote_access(ui):
     """Opened without the ctrlX menu (IXON web view, a bookmark): no token. The login screen (wrong password, a user
     without permission, login), a 401 -> login again, log out, and the anonymous view of setting access.anonymousView
@@ -470,15 +480,19 @@ def remote_access(ui):
         log_in(page, "kit-view", "secret-kit-view")
         dialog.wait_for(state="detached")
         page.wait_for_selector('body[data-ui-ready="true"]')
-        assert page.inner_text("#role") == "View only" and page.locator("#btn-login").count() == 0
+        assert page.inner_text("#role") == "View only"
         storage = page.evaluate("JSON.stringify([Object.entries(sessionStorage), Object.entries(localStorage)])")
         assert "secret-" not in storage, "the password must never be stored"
         assert page.evaluate("sessionStorage.getItem('{}Source')".format(TOKEN_KEY)) == "login"
         page.click("#btn-help")
-        assert "kit-view" in page.inner_text("#btn-logout")
+        assert page.locator("#help-menu #btn-logout").count() == 0, "Log out is in the user button's dialog (1.2.0)"
+        page.keyboard.press("Escape")
+        open_account(page, "kit-view")
+        assert "not change anything" in page.inner_text("#account-role")
+        page_shot(ui, page, "account")
         page.click("#btn-logout")                          # no anonymous view: the login screen again, visible
         page.locator("#login-user").wait_for()             # (1.1.0 before the fix: <body> hidden, X7 2026-11-13)
-        assert page.locator("#login-cancel").is_hidden() and page.locator("#btn-logout").count() == 0
+        assert page.locator("#login-cancel").is_hidden() and page.locator("#btn-user").is_hidden()
         assert page.evaluate("sessionStorage.getItem({})".format(json.dumps(TOKEN_KEY))) is None
         log_in(page, "kit-view", "secret-kit-view")
         dialog.wait_for(state="detached")
@@ -496,7 +510,7 @@ def remote_access(ui):
         page.wait_for_function("document.getElementById('role').textContent === 'Operator'")
         page.close()
 
-        # ---- setting on: the anonymous view (public routes only), "View only · Log in"
+        # ---- setting on: the anonymous view (public routes only): "View only" pill, the user button logs in
         settings = json.loads(json.dumps(original))
         settings["access"]["anonymousView"] = True
         ui.api("PUT", "/settings", settings, as_admin=True)
@@ -506,38 +520,42 @@ def remote_access(ui):
         page.goto(ui.app.base + "/", wait_until="load")
         page.wait_for_selector('body[data-ui-ready="true"]')
         page.wait_for_function(r"/^\(\d+\)$/.test(document.getElementById('amr-count').textContent)")
-        assert page.locator("#btn-login").is_visible() and page.locator("#role").is_hidden()
+        assert page.inner_text("#role") == "View only" and page.locator("#role").is_visible()
+        assert page.locator("#btn-user").is_visible() and page.get_attribute("#btn-user", "title") == "Log in"
         assert page.locator("#btn-settings").is_hidden() and page.locator("#login-dialog[open]").count() == 0
         assert page.evaluate("Kit.anonymous") is True
-        page.click("#btn-help")
-        assert page.locator("#btn-logout").count() == 0, "nobody to log out"
-        page.keyboard.press("Escape")
+        order = page.evaluate("[...document.querySelector('.topbar-right').children].filter(n => !n.hidden)"
+                              ".map(n => n.id || n.className)")
+        assert order[-4:] == ["topbar-sep", "btn-theme", "btn-user", "menu-wrap"], order
         assert not api_calls, "the anonymous view uses /public/v1 only: " + ", ".join(api_calls[:3])
         page_shot(ui, page, "anonymous")
         size = page.viewport_size
         page.set_viewport_size({"width": 390, "height": 844})
         page.wait_for_timeout(300)
-        assert page.locator("#btn-login").is_visible()
+        assert page.locator("#btn-user").is_visible()
         page_shot(ui, page, "anonymous-narrow")
         page.set_viewport_size(size)
-        page.click("#btn-login")                           # the login as an offer: Cancel / Esc keep the view
+        page.click("#btn-user")                            # the login as an offer: Cancel / Esc keep the view
         dialog = page.locator("#login-dialog[open]")
         dialog.wait_for()
-        assert page.locator("#login-cancel").is_visible()
+        assert page.locator("#login-cancel").is_visible() and page.locator("#login-account").is_hidden()
         assert "login-required" not in dialog.get_attribute("class")
         page_shot(ui, page, "anonymous-login")
         page.keyboard.press("Escape")
         dialog.wait_for(state="detached")
-        assert page.locator("#btn-login").is_visible()
-        page.click("#btn-login")
+        page.click("#btn-user")
         log_in(page, "kit-operate", "secret-kit-operate")
         dialog.wait_for(state="detached")
         page.wait_for_function("document.getElementById('role').textContent === 'Operator'")
-        assert page.locator("#btn-login").is_hidden() and page.evaluate("Kit.anonymous") is False
-        page.click("#btn-help")
+        assert page.evaluate("Kit.anonymous") is False
+        page.wait_for_function("document.getElementById('btn-user').title === 'Logged in as kit-operate'")
+        open_account(page, "kit-operate")
+        page.click("#account-close")
+        dialog.wait_for(state="detached")
+        open_account(page, "kit-operate")
         page.click("#btn-logout")                          # back to the anonymous view
-        page.locator("#btn-login").wait_for()
-        assert page.locator("#role").is_hidden() and page.evaluate("Kit.anonymous") is True
+        page.wait_for_function("Kit.anonymous === true && document.getElementById('btn-user').title === 'Log in'")
+        page.wait_for_function("document.getElementById('role').textContent === 'View only'")
         assert page.evaluate("sessionStorage.getItem({})".format(json.dumps(TOKEN_KEY))) is None
         # ---- switched off while someone views: the next status poll (5 s) -> the login screen
         settings["access"]["anonymousView"] = False

@@ -57,6 +57,8 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
 .brand-mark { width: 10px; height: 18px; background: var(--accent); border-radius: 2px; align-self: center; flex: none; }
 .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .topbar-right .pill, .topbar-right .btn { height: 26px; display: inline-flex; align-items: center; }
+/* status pills | buttons (kit.js inserts it before the first button) */
+.topbar-sep { width: 1px; height: 18px; margin: 0 4px; flex: none; background: color-mix(in srgb, var(--muted) 50%, transparent); }
 
 .pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
@@ -178,8 +180,8 @@ input:disabled, select:disabled { background: var(--hover); color: var(--muted);
 
 /* ---- help menu -------------------------------------------------------------------------------- */
 .menu-wrap { position: relative; display: flex; }
-.topbar-right .btn-help, .topbar-right .btn-theme { width: 30px; justify-content: center; padding: 0; }
-.btn-help .ic, .btn-theme .ic { width: 16px; height: 16px; }
+.topbar-right .btn-help, .topbar-right .btn-theme, .topbar-right .btn-user { width: 30px; justify-content: center; padding: 0; }
+.btn-help .ic, .btn-theme .ic, .btn-user .ic { width: 16px; height: 16px; }
 .btn-help[aria-expanded="true"] { background: var(--hover); }
 .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 200px; padding: 4px;
   display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line);
@@ -215,9 +217,9 @@ input:disabled, select:disabled { background: var(--hover); color: var(--muted);
 .login-form .field label { margin-bottom: 4px; }
 .login-form .actions { margin-top: 4px; }
 .login-error { margin: 0; }
-#btn-logout .muted { margin-left: auto; padding-left: 12px; font-size: 12px; }
-.btn-login { white-space: nowrap; }
-@media (max-width: 600px) { .btn-login .login-view { display: none; } }
+/* logged in (the user button): who, the permission, Log out */
+.account-user { margin: 6px 0 4px; }
+.account-role { margin: 0; font-size: 13px; }
 
 /* ---- tutorial: card at the bottom of the window (top only when it would hide the control completely),
    ring over the control and under the card (z-index 24 < 25; above the drawer, 20) ---- */

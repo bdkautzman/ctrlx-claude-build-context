@@ -30,7 +30,7 @@ ctrlX OS 4.6 app (snap, `core24`) written in Python:
 | `src/app/datalayer_nodes.py` | **the nodes this app provides** (`build_node_specs`) |
 | `src/app/datalayer_service.py` | ctrlxdatalayer provider glue (reconnects automatically); `on_client` for a client |
 | `src/app/datalayer_client.py` | `DataLayerClient`: read / write / browse / metadata of other nodes (PLC variables) |
-| `src/app/web_server.py` | HTTP routes (static UI + `/api/v1/...`) with their roles; helpers for downloads and uploads; `/public/v1` = 404 (the page then shows its login screen) |
+| `src/app/web_server.py` | HTTP routes (static UI + `/api/v1/...`) with their roles (`self._require(role)`); helpers for downloads and uploads; `/public/v1`: the anonymous view while the setting `access.anonymousView` is on (the view role's GET routes), else 404 (the page then shows its login screen) |
 | `src/app/auth.py` | roles view / operate / configure from the token's scopes |
 | `src/app/dev_login.py` | dev only (`run-local.sh --login`): stand-in for the ctrlX login with fixed dev users |
 | `src/app/settings_store.py` | load/validate/persist/watch settings in app data |
@@ -60,8 +60,10 @@ python3 ../../tools/ui_check.py . --role operator   # the page in headless Chrom
 
 * Open: sidebar → **Template App** (opens a new tab with the token in the URL).
 * Opened without the menu (an IXON web view, a bookmark: `https://<core>/ctrlx-acme-template/`): the page shows a
-  login screen for a ctrlX user (or takes the ctrlX UI's login of the same tab); help menu → **Log out**. An expired
-  login brings the login screen back. Details: `docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access".
+  login screen for a ctrlX user (or takes the ctrlX UI's login of the same tab). With **Settings → Access → Allow
+  anonymous view access** on, it shows the app view only without a login instead ("View only"); the user button in
+  the top bar logs in. Logged in, the user button shows who it is and has **Log out**. An expired login brings the
+  login screen back. Details: `docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access".
 * Settings file: `Settings → Manage app data → ctrlx-acme-template/settings.json`.
 * Data Layer: `Settings → Data Layer → ctrlx-acme-template/`.
 * Logs: Diagnostics → Logbook, filter on the app (`snap.ctrlx-acme-template.service`).

@@ -41,6 +41,9 @@ measurements, error texts), what was tried and what is still open, so a later an
   were tested in AMR Fleet 1.1.0 on the X7 and X3 against the real identity manager (2026-11-13/14) and by the user
   through a real IXON web view (2026-11-14). amd64 snap built (incremental) and checked (`check.sh --snap`), not
   installed on a device; no arm64 build.
+* 0.8.0 (2026-11-15, the user button with Log out, the top bar divider, the anonymous view on the server side): only
+  locally (unit tests, `ui_check` admin + `--role reader` with the identity manager simulated, a 390 px window). Not
+  built; not through the reverse proxy: on a device, the anonymous view's routes go through `/public/v1` unrestricted.
 * Info tooltips, Styling colors, light/dark mode, switches and tabs (2026-11-09): headless Chromium only (`tools/ui_check.py`), not
   through the ctrlX reverse proxy, not on a touch panel (tap on the "i" icon) and not in Firefox/Safari.
   `color-mix()` needs Chrome 111 / Firefox 113 / Safari 16.2 or newer - older browsers show the page without colors

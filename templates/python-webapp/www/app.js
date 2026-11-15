@@ -117,9 +117,9 @@
       text: "Opens the settings. They are stored in the ctrlX app data, so they are saved and loaded with " +
         "configurations. Only users who may change settings see this button.",
       act: () => settings.open() },
-    { title: "Your permission", when: () => !can("configure"), target: () => (Kit.anonymous ? $("btn-login") : $("role")),
-      text: () => Kit.anonymous ? "View only, without login: you see the app's data, but can't change anything. Log " +
-        "in with your ctrlX user for more."
+    { title: "Your permission", when: () => !can("configure"), target: () => $("role"),
+      text: () => Kit.anonymous ? "View only, without login: you see the app's data, but can't change anything. The " +
+        "user button logs you in with your ctrlX user for more."
         : can("operate") ? "Operator: you may change values and run the app, but not change its settings."
         : "View only: you see the app's data, but can't change anything. Ask an administrator for more." },
     { title: "Data Layer", target: () => $("conn"),
@@ -127,12 +127,14 @@
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode. Each browser keeps its own choice. The colors of both " +
         "modes are set in Settings → Styling (by users who may change settings)." },
+    { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),
+      text: () => Kit.anonymous ? "Log in with your ctrlX user to do more than look."
+        : "Shows who is logged in on this page and the permission; Log out ends the login here." },
     { title: "Home screen widget",
       text: "The app also brings a widget for the ctrlX home screen: add “Template App” from the widget list " +
         "of the home screen's edit mode." },
     { title: "Help", target: () => $("btn-help"),
-      text: () => "Start this tour again, open the app's page, or see About: version, author, license." +
-        ($("btn-logout") ? " Log out ends your login on this page." : "") },
+      text: "Start this tour again, open the app's page, or see About: version, author, license." },
   ]);
 
   (async function init() {

@@ -1,10 +1,12 @@
 """Login and remote access (kit.js login screen; first in ctrlx-amr-fleet 1.1.0, user's request 2026-11-13): the
-public prefix /public/v1 that kit.js asks without a token, and the dev-only login stand-in (no ctrlX needed)."""
+public prefix /public/v1 that kit.js asks without a token - 404 everywhere, or, while the setting access.anonymousView
+is on, the anonymous view (view role, read-only; kit-wide since 2026-11-15) - and the dev-only login stand-in."""
 
 import base64
 import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,7 +14,7 @@ import time
 import unittest
 from unittest import mock
 
-from app import config, dev_login
+from app import config, dev_login, web_server
 from app.datalayer_service import DataLayerService
 from app.settings_rules import RULES
 from app.settings_store import SettingsStore
@@ -77,8 +79,9 @@ class PublicPrefixTest(_AppServer):
               ("GET", "/../api/v1/settings", None), ("GET", "/%2e%2e/api/v1/settings", None)]
 
     def test_every_public_route_is_404(self):
-        """No anonymous view in the template: every /public/v1 path answers 404 like a path that doesn't exist, so
-        kit.js shows its login screen - with and without a (made-up) admin token."""
+        """Setting access.anonymousView off (the default): every /public/v1 path answers 404 like a path that doesn't
+        exist, so kit.js shows its login screen - with and without a (made-up) admin token."""
+        self.assertIs(self.store.get()["access"]["anonymousView"], False)
         _, unknown = self.req("GET", config.URL_PREFIX + "/no-such-route")
         before = self.store.get()
         for method, path, body in self.ROUTES:
@@ -120,6 +123,72 @@ class PublicPrefixTest(_AppServer):
             self.assertEqual(self.req("GET", PUB + "/values")[0], 404)
         self.assertEqual((status, s["anonymous"], s["role"]), (200, False, "configure"))
         self.assertEqual(self.req("GET", PUB + "/status")[0], 404)
+
+
+class AnonymousViewTest(_AppServer):
+    """Setting access.anonymousView on: the view role's read routes below /public/v1, never more (web_server.py)."""
+    VIEWER = {"Authorization": "Bearer " + forged_token([config.SCOPE_VIEW], "anna")}
+    READS = [("GET", "/status"), ("GET", "/values")]       # every GET route of the view role
+
+    def setUp(self):
+        self.store.update({"access": {"anonymousView": True}})
+        self.addCleanup(self.store.update, {"access": {"anonymousView": False}})
+
+    def test_status_is_the_anonymous_view(self):
+        for headers in (None, ADMIN):                      # a made-up admin token changes nothing
+            status, s = self.req("GET", PUB + "/status", headers=headers)
+            self.assertEqual((status, s["anonymous"], s["role"], s["user"], s["canOperate"], s["canConfigure"]),
+                             (200, True, "view", "", False, False), headers)
+
+    def test_read_routes_answer_like_for_a_viewer_without_writes(self):
+        for method, route in self.READS:
+            status, anon = self.req(method, PUB + route, headers=ADMIN)
+            self.assertEqual(status, 200, route)
+            if route == "/values":
+                _, viewer = self.req("GET", config.API_PREFIX + "/values", headers=self.VIEWER)
+                self.assertEqual(sorted(anon), sorted(viewer))          # the nodes a view user sees
+                self.assertTrue(all(entry["canWrite"] is False for entry in anon.values()), anon)
+
+    def test_everything_else_is_404_and_changes_nothing(self):
+        before = self.store.get()
+        for method, path, body in PublicPrefixTest.ROUTES:
+            if (method, path) in self.READS:
+                continue
+            for headers in (None, ADMIN):
+                status, answer = self.req(method, PUB + path, body, headers)
+                self.assertEqual(status, 404, (method, path, headers, answer))
+        self.assertEqual(self.store.get(), before)
+
+    def test_a_read_post_still_gets_only_the_view_role(self):
+        """PUBLIC_READ_POSTS opens a POST for the anonymous view - with the view role: a configure route stays 404."""
+        before = self.store.get()
+        with mock.patch.object(web_server, "PUBLIC_READ_POSTS", (re.compile(r"/settings/reset"),)):
+            self.assertTrue(web_server.public_route_allowed("POST", "/settings/reset"))
+            self.assertEqual(self.req("POST", PUB + "/settings/reset", None, ADMIN)[0], 404)
+        self.assertFalse(web_server.public_route_allowed("POST", "/settings/reset"))
+        self.assertEqual(self.store.get(), before)
+
+    def test_dot_segments_never_reach_the_api(self):
+        before = self.store.get()
+        for path in ("/public/../api/v1/settings", "/public/v1/../../api/v1/settings",
+                     "/public/%2e%2e/api/v1/settings", "/public/v1/%2e%2e/%2e%2e/api/v1/settings",
+                     "/public/v1/../v1/settings"):
+            for method, body in (("GET", None), ("PUT", {"example": {"label": "forged"}})):
+                self.assertEqual(self.req(method, config.URL_PREFIX + path, body, ADMIN)[0], 404, (method, path))
+        self.assertEqual(self.store.get(), before)
+
+    def test_switching_it_off_closes_the_routes_at_once(self):
+        self.assertEqual(self.req("GET", PUB + "/values")[0], 200)
+        self.store.update({"access": {"anonymousView": False}})
+        for route in ("/status", "/values"):
+            self.assertEqual(self.req("GET", PUB + route)[0], 404, route)
+
+    def test_every_api_route_asks_require(self):
+        """Handler._require is the only caller of auth.require: a route that read the token itself would let a
+        made-up one count in the anonymous view (it drops the header, but the rule keeps it simple to check)."""
+        with open(web_server.__file__, encoding="utf-8") as f:
+            source = f.read()
+        self.assertEqual(source.count("auth.require("), 1, "use self._require(role) in the routes")
 
 
 class DevLoginTest(_AppServer):
