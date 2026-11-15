@@ -63,7 +63,13 @@ made on). Then ask Claude Code for
 it off. From a browser outside the VM (port forwarding of the App Build Environment):
 `APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh`, then `http://localhost:<forwarded port>/<name>/`. QEMU reads its port
 forwards only when the VM starts: a forward added while it runs needs a full power-off and start (a reboot inside the
-VM is not enough). The five apps got it on 2026-11-09; an app made from an older template needs
+VM is not enough). **Several apps through one forwarded port** (the user forwards 8080 only, 2026-11-15):
+`python3 tools/dev_proxy.py [--login] apps/<a> apps/<b> ...` starts each app's `run-local.sh` on 127.0.0.1:8081,
+8082, ... and serves them all on port 8080 by path, like the ctrlX reverse proxy: `http://localhost:8080/<snap>/`
+(`/` lists them; `SNAP=PORT` adds a dev server that already runs). The login screen's `POST
+/identity-manager/...` goes to the dev login of the app whose page sent it (Referer), so the token has that app's
+scopes. One origin for all, as on a device: the theme choice is shared, each app keeps its own login. Ctrl+C or
+stopping the task ends the dev servers it started. The five apps got it on 2026-11-09; an app made from an older template needs
 `src/app/dev_feedback.py`, the hooks in `web_server.py` and `config.py`, `tests/test_dev_feedback.py` and the
 `run-local.sh` lines copied from the template.
 
@@ -71,7 +77,8 @@ VM is not enough). The five apps got it on 2026-11-09; an app made from an older
 1. Claude: unit tests, `check.sh`, `ui_check.py` (+ `--narrow`, `--role ...`) and a look at the screenshots, so the
    user doesn't get a broken page.
 2. Claude starts `APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh` in the background and tells the user the URL
-   (`http://localhost:<forwarded port>/<snap>/` from their PC) and what is new on the page.
+   (`http://localhost:<forwarded port>/<snap>/` from their PC) and what is new on the page. Several apps at once:
+   `python3 tools/dev_proxy.py [--login] apps/<a> apps/<b> ...`, all on port 8080 (above).
 3. The user looks, leaves notes with the overlay (or says it in words); Claude runs `/ui-feedback`, which fixes the
    notes and re-runs `ui_check.py`; the user reloads. Repeat until the user says the UI is OK.
 4. Only then §2: the snap build. A build needed earlier for something that isn't the UI (a Data Layer or interface
