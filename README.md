@@ -63,7 +63,7 @@ Verified on ctrlX OS 4.6 - a ctrlX COREvirtual (amd64) and a real ctrlX CORE (ar
 * apps built with the kit, their versions and what they verified: `apps/README.md`
 * template `templates/python-webapp` 0.8.0 (2026-11-15): the user button with Log out, the top bar divider (the
   user's UI note) and the anonymous view (setting `access.anonymousView`) for every app - tested locally (unit tests,
-  `ui_check` admin + reader), not built.
+  `ui_check` admin + reader); clean amd64 + arm64 snaps built (2026-11-15), not on a device yet.
   0.7.0 (2026-11-14): login screen, Log out, 401 → login and support for an
   app's anonymous view in kit.js, `/public/v1` → 404, `run-local.sh --login` - from ctrlx-amr-fleet 1.1.0 (tested
   there on the X7 and X3 and by the user through IXON); the template itself unit- and UI-tested locally,
@@ -119,8 +119,9 @@ Open items:
   ctrlx-amr-fleet 1.1.0 and the user's UI note) and the anonymous view (setting `access.anonymousView`, everything a
   view user sees) are in all five apps since 2026-11-15: AMR Fleet 1.2.0 (its own server side since 1.1.0), Barcode
   Reader 0.4.0, Core Connector 0.4.0, Network Scanner 0.3.0 and System Analyzer 0.3.0 (the template's: `_public`,
-  `_require`) - tested locally only (unit tests, `ui_check` admin + reader); the user's UI check OK (2026-11-15); the
-  builds and a device test of each are open
+  `_require`) - tested locally only (unit tests, `ui_check` admin + reader); the user's UI check OK (2026-11-15).
+  Built: AMR Fleet 1.2.0 and the template 0.8.0 (clean amd64 + arm64, 2026-11-15); the other four get built after
+  their next changes (the user, 2026-11-15); a device test of each is open
 
 History: git log, the CHANGELOGs, `docs/ctrlx/gotchas.md`. Decisions and their reasons: `docs/ctrlx/decisions.md`.
 

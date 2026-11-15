@@ -12,7 +12,8 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 - Tutorial: "Your permission" points at the role pill, a new step "Your login" for the user button, Help no longer
   mentions Log out. `tests/ui_scenario.py` `remote_access`: the account dialog, the user button in the anonymous view.
 - Server side unchanged (its own anonymous view routes since 1.1.0).
-- Not built, not on a device yet (KNOWN-ISSUES 33).
+- Clean amd64 + arm64 snaps built 2026-11-15 (`ctrlx_check --snap`: 0 errors, 0 warnings; 9.2 / 8.6 MB); not on a
+  device yet (KNOWN-ISSUES 33).
 
 ## 1.1.0
 

@@ -21,7 +21,8 @@ Every release needs a higher version than the previous one (ctrlX validation rul
   also with a forged admin token, a listed POST still view only, dot segments, switching off, only `_require` calls
   `auth.require`); `ui_scenario.py` `login` (`--role reader`): the account dialog, the anonymous view (+ narrow), the
   login offered there, switched off while viewing. Tutorial: a step for the user button.
-- Not built, not on a device yet.
+- Clean amd64 + arm64 snaps built 2026-11-15 (`ctrlx_check --snap`: 0 errors, 0 warnings; 9.1 / 8.5 MB); not on a
+  device yet.
 
 ## 0.7.0 - 2026-11-14
 
