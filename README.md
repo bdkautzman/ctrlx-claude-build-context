@@ -121,7 +121,8 @@ Open items:
   Reader 0.4.0, Core Connector 0.4.0, Network Scanner 0.3.0 and System Analyzer 0.3.0 (the template's: `_public`,
   `_require`) - tested locally only (unit tests, `ui_check` admin + reader); the user's UI check OK (2026-11-15).
   Built: AMR Fleet 1.2.0 and the template 0.8.0 (clean amd64 + arm64, 2026-11-15); the other four get built after
-  their next changes (the user, 2026-11-15); a device test of each is open
+  their next changes (the user, 2026-11-15). AMR Fleet 1.2.0 tested on the X7 and X3 (2026-11-15); a device test of
+  the template and the four others is open
 
 History: git log, the CHANGELOGs, `docs/ctrlx/gotchas.md`. Decisions and their reasons: `docs/ctrlx/decisions.md`.
 
