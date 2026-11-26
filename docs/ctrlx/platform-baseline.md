@@ -7,7 +7,7 @@
 | SDK | ctrlX AUTOMATION SDK **4.6.0** (git tag `4.6.0`) | github.com/boschrexroth/ctrlx-automation-sdk |
 | snapcraft | **8.x** (`snap install snapcraft --channel=8.x/stable --classic`) | SDK `scripts/install-snapcraft.sh` |
 | Build env vars | `SNAPCRAFT_BUILD_ENVIRONMENT=host`, `SNAPCRAFT_ENABLE_EXPERIMENTAL_TARGET_ARCH=1`, `SNAPCRAFT_BUILD_INFO=1` (set in /etc/environment by the SDK script) | same |
-| Python Data Layer package | `ctrlx-datalayer<=3.6` + `ctrlx-fbs` (PyPI); native lib via apt package `ctrlx-datalayer` (.deb from the SDK release zip) | SDK samples `pyproject.toml` |
+| Python Data Layer package | `ctrlx-datalayer<=3.6` + `ctrlx-fbs` (PyPI); native lib via apt package `ctrlx-datalayer` (.deb from the SDK release zip). 3.5.0 / 3.6.0 leak a native Variant per provider read: the template's `frees_request()` works around it - when the pin is raised, check whether the new release fixes it (`upstream-issues/ctrlxdatalayer-provider-read-leak.md`, gotchas #121) | SDK samples `pyproject.toml` |
 | Data Layer API docs | 3.6.0 → `reference/ctrlxdatalayer-api-3.6.0/` | SDK `doc/api/python` |
 | UI test browser (optional) | Playwright **1.64.1** (PyPI) with its chrome-headless-shell 156.0.8078.4, venv `~/.cache/ctrlx-kit/uivenv`; Ubuntu 24.04 libs + `fonts-liberation` via apt | `tools/setup-ui-test.sh` |
 | PDF check (optional) | pypdfium2 **5.14.0** (PyPI, bundles PDFium) in the same venv, for `tools/pdf_check.py`; dev only, never in a snap | `tools/setup-ui-test.sh` |

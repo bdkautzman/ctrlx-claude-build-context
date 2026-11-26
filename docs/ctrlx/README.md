@@ -20,6 +20,7 @@ disagree, the upstream file wins, and the disagreement belongs in `gotchas.md`.
 | `gotchas.md` | **before** debugging anything: known problems and fixes - grep the error text, or read the topic index at its top and then only the entries it names |
 | `decisions.md` | want to change an architectural choice: what was decided and why |
 | `sources.md` | need provenance (repos, commits, URLs) |
+| `upstream-issues/` | hit a bug in a Bosch Rexroth library: issue texts for upstream, and the kit workarounds to remove once it is fixed |
 
 Upstream SDK docs worth opening directly (in `upstream-sdk-4.6.0/`):
 `appdevguide.md` (all rules), `appdevguide_basechecks.md` (what validation checks),

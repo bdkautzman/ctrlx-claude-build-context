@@ -46,7 +46,8 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   write changed the value · #65 command node that rejects a value · #77 remote after a clock change · #78 result
   names differ per API · #79 client: JSON, metadata, bulk · #80 KVD restarts on `nodes.json` changes · #81 WebDAV
   ignores `If-Match` · #83 `array-of-<type>` · #86 ctrlX OS 3.6 without `system/info` · #87 empty KVD value · #88
-  wildcard provider node · #90 write cost · #111 PLC types: exact node type needed
+  wildcard provider node · #90 write cost · #111 PLC types: exact node type needed · #121 every
+  provider read leaked a native variant (`frees_request`)
 - **ADS / TwinCAT (pyads)**: #115 ADS from the build VM (NAT, XAE's route) · #116 pyads routes and Net ID per process · #117 TwinCAT CONFIG: port 851 missing
 - **Sandbox, interfaces, network, USB**: #61 what the `network` plug allows · #62 neighbor table · #64 scan from the
   COREvirtual · #67 installer connects `system-observe`, `removable-media` · #74 cgroup v2 vs v1, no PSI · #76 USB
@@ -54,7 +55,8 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
 - **CPU, memory, performance**: #58 CORE vs COREvirtual speed · #59 RSS stays up after a load · #60 measuring page
   speed · #66 network scan cost · #68 reading /proc · #69 `array` rings allocate at once · #71 memory growth from
   short-lived processes · #72 what a slow leak looks like · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
-  #92 Python ints in big sets · #105 large images (malloc, resize) · #112 the template's 35 MB, part by part
+  #92 Python ints in big sets · #105 large images (malloc, resize) · #112 the template's 35 MB, part by part ·
+  #121 native leak per Data Layer read, how to find a native leak
 - **GigE Vision cameras (Aravis)**: #93 through COREvirtual port forwarding · #100 no frame on a software trigger ·
   #101 packet loss, pacing · #103 X3 vs X7 · #104 sandbox network limits · #106 stream port cleared · #109 closing a
   lost camera blocks
@@ -865,3 +867,22 @@ Setting up a new App Build Environment VM (Ubuntu 24.04.5, amd64), 2026-11-23:
     `curl -I http://security.ubuntu.com/ubuntu/` 22.4 s, `curl http://security.ubuntu.com/ubuntu/` 0.19 s
     (archive.ubuntu.com: 5.7 s vs 0.13 s), so a 15 s timeout reported a reachable mirror as down. Reachability
     checks from the VM use `GET` and read one byte; version checks use `snap list`.
+121. **Every Data Layer read of a Python provider node leaked ~70 B of native memory** (ctrlx-ads-connector 0.2.0
+    on the X7, 2026-11-25: anon 18.6 -> 39.6 MB in 5 h = +4.4 MB/h while WebIQ polled one node about 10 times a
+    second; the System Analyzer's `analysis/growing` flagged it). Cause in `ctrlxdatalayer` (3.5.0 in the snap, the
+    same code in `reference/ctrlxdatalayer-api-3.6.0/provider_node.py`): `ProviderNode` wraps the request data of
+    on_create / on_read / on_write as `VariantRef(c_data)`; a read has no data, c_data is NULL (ctypes: None), so
+    `Variant.__init__` calls `DLR_variantCreate()`, and `VariantRef.__del__` / `__exit__` do nothing - one native
+    variant per read is never deleted. **Fix:** close the request data after the callback
+    (`datalayer_service.frees_request()` in the template since 2026-11-25): `close()` frees that variant and does
+    nothing for a client's real request data (`__closed` is already True). How it was found, for the next leak:
+    growth stopped with the controller disabled (a read then answers an error before any value - but the leak was the
+    request variant, so it was the *reader* that mattered, not the answer) and did not change with the poll interval
+    (20 vs 100 ms: same MB/h) -> a rate set by someone else; tracemalloc in the app (stop the service, run
+    `$SNAP/bin/python3` with a wrapper via `sudo snap run --shell <snap>.service -c ...`, file in `$SNAP_COMMON`)
+    showed a flat Python heap -> native; `datalayer/statistics/provider/<id>/packets/backend-in/read` counts the
+    reads of an app's provider (it said 5 - it does not count every read path, don't trust a low number). Local
+    reproduction without a CORE: `System("").start(True)` runs a broker in the process, provider + client
+    `"ipc://"` (needs the `ctrlx-datalayer` .deb and the snap's `prime/.../site-packages`): 66 B/read with the
+    wrapper, 1 B/read with a provider node made with ctypes directly or in C, 3 B/read with `frees_request`.
+    Upstream issue text + removal steps of the workaround: `upstream-issues/ctrlxdatalayer-provider-read-leak.md`.

@@ -5,6 +5,14 @@ Every release needs a higher version than the previous one (ctrlX validation rul
 
 ## Unreleased
 
+- **Memory leak fixed in the Data Layer provider: every read of an app's node leaked ~70 B of native memory**
+  (ctrlxdatalayer 3.5.0 / 3.6.0: `ProviderNode` wraps the request data in `VariantRef`, a read has none, so a new
+  native variant is created and never deleted; found in ctrlx-ads-connector on the X7 2026-11-25: +4.4 MB/h with
+  WebIQ polling one node). `datalayer_service.frees_request()` wraps on_create / on_read / on_write and closes the
+  request data afterwards (gotchas #121). Every app built from 0.6.0 or earlier has the leak: copy
+  `frees_request` and the two `ProviderNodeCallbacks(...)` lines (plus the fake `VariantRef` for its tests).
+  A workaround for a library bug: remove it once ctrlx-datalayer is fixed (issue text and removal steps:
+  `docs/ctrlx/upstream-issues/ctrlxdatalayer-provider-read-leak.md`).
 - `Kit.setupSortable(table, sort, render)`: table columns sorted by a click on their title (`<th data-sort>`,
   `data-text` for text columns): high → low, low → high, unsorted; arrow and bold title on the sorted column (from
   the System Analyzer; first used by ctrlx-ads-connector's node list, 2026-11-25). Styles in `kit.css`. Apps keep

@@ -46,6 +46,9 @@ Client (reading/writing other nodes): the template's `DataLayerClient` (template
   `on_create(userdata, address, data, cb)`, `on_remove/on_browse/on_metadata(userdata, address, cb)`.
 * Call `cb(Result, Variant_or_None)` **exactly once**, also on errors. Runs in a Data Layer
   thread → protect shared state with a lock, return quickly (no blocking I/O).
+* **Close the request `data` of on_create / on_read / on_write after the callback** (template:
+  `ProviderNodeCallbacks(frees_request(self._on_read), ...)` in `datalayer_service.py`). The library hands it over as
+  `VariantRef`; for a read (no data) that creates a native variant nobody deletes: ~70 B per read otherwise, gotchas #121.
 * `on_write`: check `data.get_type()` against the node type (→ `Result.TYPE_MISMATCH`),
   validate range (→ `Result.INVALID_VALUE`), read-only → `Result.PERMISSION_DENIED`.
 * Template: `NodeSpec(on_write=fn)` runs **before** the value is stored (template ≥ 0.1.5); raise

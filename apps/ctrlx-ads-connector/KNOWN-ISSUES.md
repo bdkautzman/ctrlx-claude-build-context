@@ -41,6 +41,7 @@ measurements, error texts), what was tried and what is still open, so a later an
 | 14 | Read speed: the fastest poll interval is 20 ms (settings limit); every node of a controller is read in one ADS sum read per cycle | **measured** (0.1.1, X7 + X3, 2026-11-25): 20 ms holds on both, also with 98 nodes; see "Read speed" | slower interval / fewer nodes on an X3 with many nodes; every PLC value (10 ms task) only with ADS notifications or a buffer in the PLC (not in v0.1) |
 | 15 | PLC browser: a struct / array / namespace whose members were nodes showed "Not in the Data Layer" and "Add its N values" (adding failed: address already used) | fixed (2026-11-25, found while working through the user's UI notes): its details list the nodes below it, with "Remove", no "Add" | - |
 | 16 | Data Layer folder of the PLC variables renamed `plc/` -> `connections/` | changed in 0.2.0 (user's choice 2026-11-25); device results of 0.1.x below name the old addresses | clients of the old addresses: use `connections/...` |
+| 17 | **Memory grew 4.4 MB/h** (X7, 0.2.0, 2026-11-25) while WebIQ polled `connections/.../iCounter`: every Data Layer read of an app node leaked ~70 B of native memory (ctrlxdatalayer `VariantRef`) | fixed in 0.2.1 (`frees_request`, gotchas #121); see 17 | - |
 
 ## Details
 
@@ -88,6 +89,36 @@ the missing route in the error ("no ADS answer (timeout) - probably no route on 
 pyads' `Connection.close()` deletes the route of its Net ID for all connections (gotchas #116); the app keeps one
 route + AMS port per entry and refuses two entries with the same AMS Net ID (settings validator). Two entries with an
 empty Net ID for the same controller are not caught: they would share AdsLib's route - avoid it.
+
+### 17. Memory growth with a Data Layer reader (X7, 2026-11-25)
+
+Found by the user: the System Analyzer on the X7 showed the app growing (`analysis/growing`: 4.389 MB/h, fit 1.0);
+anon 18.6 -> 39.6 MB, RSS 39.0 -> 60.0 MB in 5 h of 0.2.0 (controller CX-39A650, 3 nodes, 100 ms). The user's WebIQ
+app polls `connections/CX-39A650/POU_Counter/iCounter` (about 10 reads/s, estimated from the growth).
+
+| Test (2026-11-25) | Result |
+|---|---|
+| X7, app as installed, 100 ms | +4.38 MB/h |
+| X7, controller disabled (reads answer an error before any value) | flat (40.219 -> 40.227 MB in 7 min) |
+| X7, 20 ms | +4.51 MB/h (= not per poll cycle) |
+| X7, the app's ControllerManager + real pyads at 20 ms in a separate process, no Data Layer (12 000 cycles) | +136 KB once, then flat |
+| build VM: pyads/AdsLib against `pyads.testserver`, 20 000 sum reads | 0 KB |
+| build VM: the app with the fake PLC, no Data Layer, 6 min | flat |
+| X7: the app with tracemalloc (service stopped, `snap run --shell`) | Python heap flat -> native memory |
+| X7: 3000 REST reads each of `status/heartbeat` and `connections/.../iCounter` | ~100 B/read, both (incl. WebIQ's share) |
+| build VM: local broker + provider + client (`System("").start(True)`), ctrlxdatalayer 3.5.0, libcomm_datalayer 3.5.2 | 66 B/read with any answer (value, error, no metadata); 1 B/read: client reads of a broker node, a provider node in C or with ctypes directly; **3 B/read with `frees_request`** |
+
+Cause: `ctrlxdatalayer.provider_node.ProviderNode` wraps the request data as `VariantRef(c_data)`; c_data is NULL for a
+read, so `Variant.__init__` creates a native variant (`DLR_variantCreate`) that `VariantRef` never deletes. Fix (also in
+the template): `frees_request()` closes the request data after on_create / on_read / on_write. Unit tests: the fake
+`ctrlxdatalayer` hands over `VariantRef` like the real one and counts unfreed ones (`test_request_data_freed`).
+**0.2.1 on the devices (2026-11-25, clean builds):** X7: 3000 REST reads of `connections/.../iCounter` +0 KB
+(`status/heartbeat` +44 KB = 15 B/read, the first reads after the install); then 12 min at 100 ms with WebIQ reading:
+anon 16.625 -> 16.625 MB, **0.00 MB/h** (0.2.0: +4.4 MB/h), CPU 0.44 %. X3: iCounter 4 B/read, heartbeat 0 B/read in a
+second run (34 B/read in the first, right after the install). That WebIQ still read during the 12 min was not
+checked separately - the REST reads above are the direct evidence.
+Data Layer subscriptions on the X7 did not include the app's nodes (WebIQ reads directly); the provider's packet counter
+`datalayer/statistics/provider/<id>/packets/backend-in/read` showed only 5 reads - it does not count these reads.
 
 ## Device results
 
@@ -200,4 +231,9 @@ PYTHONPATH=src:.dev/pylib python3 -c "from app import ads_link; l = ads_link.Ads
 ../../tools/ctrlx.py --device x3 api GET /ctrlx-ads-connector/api/v1/controllers | python3 -c 'import json,sys; [print(c["name"], c["pollIntervalMs"], c["stats"]) for c in json.load(sys.stdin)]'
 # app CPU: two samples of utime + stime (ticks, CLK_TCK per s) over SSH
 ../../tools/ctrlx.py --device x3 ssh 'pid=$(systemctl show -p MainPID --value snap.ctrlx-ads-connector.service.service); cut -d" " -f14,15 /proc/$pid/stat; getconf CLK_TCK'
+# memory: growth per hour of every app (System Analyzer, gotchas #72) and the app's RssAnon
+../../tools/ctrlx.py --device x7 dl-read ctrlx-system-analyzer/analysis/growing
+../../tools/ctrlx.py --device x7 ssh 'grep RssAnon /proc/$(systemctl show -p MainPID --value snap.ctrlx-ads-connector.service.service)/status'
+# who subscribes to what (a Data Layer reader of the app's nodes; direct reads are not listed)
+../../tools/ctrlx.py --device x7 dl-browse datalayer/subscriptions/clients
 ```

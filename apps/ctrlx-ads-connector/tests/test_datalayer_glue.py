@@ -80,7 +80,10 @@ class GlueTest(unittest.TestCase):
 
     def call(self, name, address, *args):
         """A callback of the wildcard node, like the broker calls it for any address below connections/."""
+        from ctrlxdatalayer.variant import VariantRef
         node = self.provider.nodes[self.plc + "/**"]
+        if name in ("on_create", "on_read", "on_write"):     # request data as the real ProviderNode hands it over
+            args = (VariantRef(args[0]),) + args[1:]
         out = []
         getattr(node.cbs, name)(None, address, *args,
                                 lambda result, data: out.append((result, None if data is None else data.clone()[1])))
@@ -122,6 +125,22 @@ class GlueTest(unittest.TestCase):
         self.nodes.update("cx1", "text", error="symbol not found (0x710)")
         self.assertEqual(self.call("on_read", self.plc + "/cx1/text", None)[0], Result.RESOURCE_UNAVAILABLE)
         self.assertEqual(self.call("on_read", self.plc + "/cx1/MAIN", None)[0], Result.INVALID_ADDRESS)
+
+    def test_request_data_freed(self):
+        """Every read gets a VariantRef(None) whose native variant only close() frees (the real library leaks it
+        otherwise: X7 2026-11-25, +4.4 MB/h with WebIQ polling one node, gotchas #121); a writer's variant stays open."""
+        from ctrlxdatalayer import variant as fake_variant
+        from ctrlxdatalayer.variant import Result, Variant
+        fake_variant.UNFREED_REFS.clear()
+        for rel, expected in (("cx1/MAIN/nInt", Result.OK), ("cx2/t", Result.COMMUNICATION_ERROR),
+                              ("cx1/text", Result.OK), ("cx1/MAIN", Result.INVALID_ADDRESS)):
+            self.assertEqual(self.call("on_read", self.plc + "/" + rel, None)[0], expected, rel)
+        self.assertEqual(self.provider.read(self.root + "/status/heartbeat")[0], Result.OK)
+        mine = Variant()
+        mine.set_int16(3)
+        self.assertEqual(self.call("on_write", self.plc + "/cx1/MAIN/nInt", mine)[0], Result.OK)
+        self.assertEqual(fake_variant.UNFREED_REFS, set())
+        self.assertFalse(mine.closed)
 
     def test_plc_writes(self):
         """Exactly the node's type, read-only first, range, then the PLC's answer."""
