@@ -10,7 +10,8 @@ card) 21 of 21 API checks incl. Capture / Apply with the real PLC (accelerations
 cam-builder 2.2.1 in the dialog without a scroll bar at 1920 and 390 px, `ui_check.py --device x3` OK, 35.8 MB RSS;
 **X7** (no PLC program, USB stick) 19 of 19 incl. Apply -> 409 "Recipe not applied" with the missing variables and
 `lastApplied` unchanged, Capture / Apply disabled in the page with "Not in the PLC: ...", `ui_check.py --device x7`
-OK, 35.7 MB RSS, 0.8 % CPU. As the devices.toml admin (test users' logins still refused, KNOWN-ISSUES 17). The fix
+OK, 35.7 MB RSS, 0.8 % CPU. Then (KNOWN-ISSUES 17 solved) as the kit test users: every 403 refusal on both devices,
+`ui_check.py --device` as reader / operator / writer OK on the X3 and X7. The fix
 of 18 is unit-tested only: the X7's switch to OPERATING did not restart its Data Layer this time.
 
 - **No false "readable again" at a Data Layer restart** (KNOWN-ISSUES 18, gotchas #126): a bulk read with a

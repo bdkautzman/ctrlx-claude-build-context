@@ -41,7 +41,7 @@ measurements, error texts), what was tried and what is still open, so a later an
 | 14 | Apply writes the 7 values one after the other, not at once | caveat | see details |
 | 15 | Automatic recipe storage moves with the media (plugged in / pulled out) | changed 2026-12-01 (user): no Automatic - chosen once at the first use, then fixed | Settings → Recipe storage |
 | 16 | CSV: comma or semicolon, but only the decimal point | caveat | Excel "CSV UTF-8" with a point |
-| 17 | Role refusals (403) of the new routes not checked on a device: the kit test users' passwords are refused on the X3 and X7 (2026-12-01) | open | unit tests (`test_alarms`, `test_recipes`, `test_login`) |
+| 17 | Role refusals (403) of the new routes not checked on a device: the kit test users' passwords are refused on the X3 and X7 (2026-12-01) | fixed 2026-12-01: the password is the user name since 2026-11-24 (the user's choice, other build VM); this VM's old devices.toml passwords removed - 403s checked on the X3 and X7 | - |
 | 18 | A Data Layer restart: one read with "OK" but empty values -> a false "readable again" Logbook line and "–" for one read | fixed in 0.2.1: such a read counts as failed (unit test; no Data Layer restart on a device since) | - |
 | 19 | Apply while the PLC variables don't exist: "applied in part: 0 of 7 values written - unsupported type unknown" | fixed in 0.2.1: refused like Capture ("Recipe not applied"), buttons disabled - checked on the X7 | - |
 
@@ -256,6 +256,21 @@ users exist, `locked: false`, password policy without expiry (`expiresAfterDays`
 kit's tools (`devices.toml` unchanged since 2026-11-12). The 403 refusals of the new routes are unit-tested only; a
 reset of the three passwords needs the user's OK (CLAUDE.md "Test devices", build-deploy-test.md §4).
 
+**Cause and fix (2026-12-01)**: the user works on the kit from a second build VM too; there, on 2026-11-24, they
+chose "a test user's password is its user name" (`tools/ctrlx.py` `test_user_password`, build-deploy-test.md §4) and
+set it so on the X3 and X7. This VM's `devices.toml` still had `[x3|x7|virtual.test_users]` passwords of 2026-11-08..12,
+which override that rule. After GitHub's main was merged here and those three sections were removed (user's OK,
+backup in the session's scratchpad), all three test users log in on the X3 and X7. The X7's users got the app's
+scopes (`test-users grant ctrlx-simple-hmi`; the X3's had them since 2026-11-16). 0.2.1 then: device API test as
+the test users - every 403 refusal (POST /recipes as view and operate, CSV upload as operate, Apply as view,
+acknowledge as view) on the X3 (26 of 27; the one miss was the throwaway script reading only the first 300 bytes of
+`recipes.json`, where the user's own recipes now come first) and the X7 (22 of 22); `ui_check.py --device x3|x7
+--role reader|operator|writer`: all six OK. The COREvirtual was not running (its users not tried).
+Side effect on the X3 (the user had worked on it 36 min before, by the X3's clock 18:38-18:43): the test's CSV
+round trip re-imported the user's Test_Recipe_1 / _2 (same IDs and values; "changed by" now kit-configure, rev 1),
+and Capture -> Apply +1 -> Apply wrote the 7 recipe values back as captured; its alarms 1 and 3 came from the user's
+own mode changes before the test.
+
 ### 18. A false "readable again" at a Data Layer restart (X7, 2026-12-01)
 X7 (amd64, no PLC program), 0.2.0 installed (SERVICE -> install -> OPERATING). Logbook (X7 time = UTC):
 ```
@@ -305,8 +320,6 @@ Master.Par.Acceleration, Master.Par.Position, Master.Par.Velocity and 4 more", E
 
 ## Not tested yet
 
-* 0.2.0 and 0.2.1 on a device as the test users kit-view / kit-operate / kit-configure (issue 17): their passwords in
-  `devices.toml` are refused on the X3 and X7 since some day after 2026-11-16 - everything ran as the devices.toml admin.
 * 0.2.1's fix of issue 18 at a real Data Layer restart (unit test only: the 0.2.1 installs restarted none).
 * A medium pulled out while the recipes are written; a second medium (SD card and USB stick at once).
 * amd64 on a PLC: the X7 has no PLC program - 0.2.0 amd64 there (2026-12-01): install, USB stick `/media/sda1` chosen
