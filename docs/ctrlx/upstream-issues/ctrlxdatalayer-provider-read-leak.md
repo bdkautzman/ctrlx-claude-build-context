@@ -1,10 +1,9 @@
 # Upstream issue: ctrlxdatalayer - every read of a Python provider node leaks a native Variant
 
 Kit context (not part of the issue text): found 2026-11-25 in ctrlx-ads-connector 0.2.0 on the X7, gotchas #121;
-worked around with `frees_request()` in the template's `src/app/datalayer_service.py`. **Status: not reported yet**
-(the user reports it - where: the ctrlX SDK issue tracker on GitHub, `boschrexroth/ctrlx-automation-sdk`, or the ctrlX
-community forum). When it is reported, put the link here; when a fixed release exists, see "Removing the workaround"
-at the end.
+worked around with `frees_request()` in the template's `src/app/datalayer_service.py`. **Status: reported** as
+[boschrexroth/ctrlx-automation-sdk#258](https://github.com/boschrexroth/ctrlx-automation-sdk/issues/258) (by the user).
+When a fixed release exists, see "Removing the workaround" at the end.
 
 Everything between the two lines below is the issue text (Markdown, ready to paste).
 
