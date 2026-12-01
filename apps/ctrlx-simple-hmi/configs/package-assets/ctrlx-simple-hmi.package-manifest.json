@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.boschrexroth.com/ctrlx-automation/ctrlx-os/apps/package-manifest/package-manifest.v1.7.schema.json",
+  "version": "1.0.0",
+  "id": "ctrlx-simple-hmi",
+  "scopes-declaration": [
+    {
+      "identifier": "ctrlx-simple-hmi.web",
+      "name": "Simple HMI",
+      "description": "Permissions for the Simple HMI",
+      "scopes": [
+        {
+          "identifier": "ctrlx-simple-hmi.web.all.r",
+          "name": "View Simple HMI",
+          "description": "View: the master and slave axis of the PLC program - values, status lamps and charts, the alarms and the recipes"
+        },
+        {
+          "identifier": "ctrlx-simple-hmi.web.operate.x",
+          "name": "Operate Simple HMI",
+          "description": "View and operate: also Reset, Mode, Position, Velocity and Gear Ratio of the axes, acknowledge alarms, apply recipes to the PLC (no settings)"
+        },
+        {
+          "identifier": "ctrlx-simple-hmi.web.all.rw",
+          "name": "Configure Simple HMI",
+          "description": "View, operate and configure: also add, change, delete and capture recipes, and the settings of the Simple HMI (PLC variables, read interval, gear ratio range, cam builder page, alarm limit, recipe storage)"
+        }
+      ]
+    }
+  ],
+  "services": {
+    "proxyMapping": [
+      {
+        "name": "ctrlx-simple-hmi.web",
+        "url": "/ctrlx-simple-hmi",
+        "binding": "unix://{$SNAP_DATA}/package-run/ctrlx-simple-hmi/web.sock",
+        "restricted": [
+          "/ctrlx-simple-hmi/api"
+        ]
+      }
+    ]
+  },
+  "menus": {
+    "sidebar": [
+      {
+        "id": "ctrlx-simple-hmi",
+        "title": "Simple HMI",
+        "icon": "bosch-ic-components",
+        "link": "/ctrlx-simple-hmi/?token=${bearertoken}",
+        "target": "_blank",
+        "permissions": [
+          "ctrlx-simple-hmi.web.all.r",
+          "ctrlx-simple-hmi.web.operate.x",
+          "ctrlx-simple-hmi.web.all.rw"
+        ],
+        "items": []
+      }
+    ],
+    "overview": [
+      {
+        "id": "ctrlx-simple-hmi-overview",
+        "title": "Simple HMI",
+        "description": "Master and slave axis of the PLC program: commands, parameters, status, position charts, alarms and recipes",
+        "icon": "bosch-ic-components",
+        "link": "/ctrlx-simple-hmi/?token=${bearertoken}",
+        "target": "_blank",
+        "permissions": [
+          "ctrlx-simple-hmi.web.all.r",
+          "ctrlx-simple-hmi.web.operate.x",
+          "ctrlx-simple-hmi.web.all.rw"
+        ],
+        "items": []
+      }
+    ]
+  },
+  "commands": {
+    "activeConfiguration": {
+      "save": [
+        {
+          "id": "ctrlx-simple-hmi",
+          "subject": "Simple HMI settings",
+          "url": "/ctrlx-simple-hmi/api/v1/appdata/save"
+        }
+      ],
+      "load": [
+        {
+          "id": "ctrlx-simple-hmi",
+          "subject": "Simple HMI settings",
+          "url": "/ctrlx-simple-hmi/api/v1/appdata/load"
+        }
+      ]
+    }
+  },
+  "configuration": {
+    "appDirectories": [
+      {
+        "name": "ctrlx-simple-hmi",
+        "description": "Simple HMI",
+        "icon": "bosch-ic-components",
+        "copyOnLoad": true,
+        "writeProtected": false
+      }
+    ],
+    "appPrivateFiles": [
+      "^ctrlx-simple-hmi/.*\\.tmp$"
+    ]
+  },
+  "uiExtensions": {
+    "dashboard": [
+      {
+        "order": 100,
+        "src": "/ctrlx-simple-hmi/widgets.js",
+        "tag": "ctrlx-simple-hmi-widget",
+        "title": "Simple HMI",
+        "description": "Mode and state of the master and the slave axis",
+        "image": "/ctrlx-simple-hmi/widget.svg",
+        "initialSize": {
+          "cols": 3,
+          "rows": 3
+        },
+        "minSize": {
+          "cols": 3,
+          "rows": 2
+        },
+        "maxSize": {
+          "cols": 6,
+          "rows": 6
+        },
+        "noInitialCreation": true,
+        "permissions": [
+          "ctrlx-simple-hmi.web.all.r",
+          "ctrlx-simple-hmi.web.operate.x",
+          "ctrlx-simple-hmi.web.all.rw"
+        ],
+        "categories": [
+          "Apps"
+        ]
+      }
+    ]
+  }
+}
