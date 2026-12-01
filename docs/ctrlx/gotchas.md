@@ -24,7 +24,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   #33 slow checks after a build · #36 arm64 cross-build · #47 builds take ~20 min · #48 `.app` format · #49 one `.app`
   for two architectures · #63 new top-level folder not in the snap · #70 JavaScript library without Node.js · #94 Ubuntu
   packages with Python modules · #95 auto mode blocks downloaded wheels · #96 OpenCV size · #98 numpy 2.4 on the
-  COREvirtual · #99 arm64 snap with amd64 packages · #114 two builds of one app at once
+  COREvirtual · #99 arm64 snap with amd64 packages · #122 two builds of one app at once
 - **Device, install, `tools/ctrlx.py`**: #21 build VM proxy, device time-outs · #22 install needs SERVICE · #23 HTTP 502
   right after an install · #26 Logbook text search answers 204 · #27 package version field · #37 real CORE vs
   COREvirtual · #38 every URL shows the ctrlX UI (no proxy route) · #45 the COREvirtual from the LAN · #46 install
@@ -32,9 +32,9 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   `snap_<name>` · #85 uninstall keeps app data · #110 "Too many sessions"
 - **Web UI, reverse proxy, roles, widget**: #9 permission check · #35 "Set" wrote the old value back · #38 no proxy
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
-  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #113 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments
+  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments
 - **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab ·
-  #56 time-out during a build · #60 page speed in the VM · #117 page.route gets no body of an uploaded file
+  #56 time-out during a build · #60 page speed in the VM · #125 page.route gets no body of an uploaded file
 - **Settings, app data, Solutions**: #7 hard-coded solutions path · #18 app data mounted after the start · #24 load
   refused by Motion · #25 no abort after a refused query · #42 credentials in settings · #82 "Permission denied" at
   the first start · #85 app data kept after uninstall · #89 `PUT /settings` replaces all · #107 copy right after a
@@ -42,15 +42,15 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
 - **Data Layer**: #28 CLIENT_NOT_CONNECTED at the first start · #39 sharing = remote connection · #40 remote never comes
   up · #41 remote to the device itself · #43 read-only before type mismatch · #44 ctrlX OS 3.6 node layout · #50 rejected
   write changed the value · #65 command node that rejects a value · #77 remote after a clock change · #78 result
-  names differ per API · #79 client: JSON, metadata, bulk · #118 bulk read at a broker restart: "OK" with no value · #80 KVD restarts on `nodes.json` changes · #81 WebDAV
+  names differ per API · #79 client: JSON, metadata, bulk · #126 bulk read at a broker restart: "OK" with no value · #80 KVD restarts on `nodes.json` changes · #81 WebDAV
   ignores `If-Match` · #83 `array-of-<type>` · #86 ctrlX OS 3.6 without `system/info` · #87 empty KVD value · #88
-  wildcard provider node · #90 write cost · #111 PLC types: exact node type needed · #116 PLC variables as nodes: structs, types
+  wildcard provider node · #90 write cost · #111 PLC types: exact node type needed · #124 PLC variables as nodes: structs, types
 - **Sandbox, interfaces, network, USB**: #61 what the `network` plug allows · #62 neighbor table · #64 scan from the
   COREvirtual · #67 installer connects `system-observe`, `removable-media` · #74 cgroup v2 vs v1, no PSI · #76 USB
   stick, SD card · #104 network limits in the sandbox
 - **CPU, memory, performance**: #58 CORE vs COREvirtual speed · #59 RSS stays up after a load · #60 measuring page
   speed · #66 network scan cost · #68 reading /proc · #69 `array` rings allocate at once · #71 memory growth from
-  short-lived processes · #72 what a slow leak looks like · #115 allocator keeps freed memory for minutes · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
+  short-lived processes · #72 what a slow leak looks like · #123 allocator keeps freed memory for minutes · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
   #92 Python ints in big sets · #105 large images (malloc, resize) · #112 the template's 35 MB, part by part
 - **GigE Vision cameras (Aravis)**: #93 through COREvirtual port forwarding · #100 no frame on a software trigger ·
   #101 packet loss, pacing · #103 X3 vs X7 · #104 sandbox network limits · #106 stream port cleared · #109 closing a
@@ -154,7 +154,7 @@ First device test, 2026-10-20 (App Build Environment VM → ctrlX COREvirtual 4.
     interfaces are connected (by Device Admin) after the first start; snapd restarts the service
     and the provider comes up. Also on every SERVICE↔OPERATING switch the provider disconnects
     and reconnects within seconds (not seen on the X3 with ctrlX OS 4.6 on 2026-11-16: two switches, no disconnect
-    of ctrlx-simple-hmi, #116). Harmless as long as the app retries (template does). Since template 0.3.0 this is
+    of ctrlx-simple-hmi, #124). Harmless as long as the app retries (template does). Since template 0.3.0 this is
     logged as INFO; ERROR only when the Data Layer is still missing after 60 s (`DownTimeLog`) - before, every kit app
     put an error line into the Logbook at every boot.
 29. **`tools/tests` `test_template_passes` fails with `SRC-EXEC-BIT`, `tools/check.sh: Permission denied`**
@@ -787,7 +787,7 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
     at start); `MALLOC_ARENA_MAX=2` no change; the `DataLayerClient` +0.16 MB. Not tried: a dict instead of
     mimetypes (~0.5 MB), a plain class instead of dataclasses (<= 1 MB, if nothing else imports inspect). So ~31 MB
     is the price of Python + the Data Layer library; an app has ~40 MB RSS for its own work under the 75 MB target.
-113. **An app page opened without the ctrlX menu shows "Session expired or no token"** (ctrlx-amr-fleet 1.0.0, IXON
+121. **An app page opened without the ctrlX menu shows "Session expired or no token"** (ctrlx-amr-fleet 1.0.0, IXON
     portal web view, user's diagnosis 2026-11-13) → the kit's only token source was the URL: the menu link
     `/<snap>/?token=${bearertoken}` gets the user's token from the ctrlX UI. An IXON web view (also a bookmark, a typed
     URL) opens `https://<core>/<snap>/` itself - no token - and `sessionStorage` is per site **and tab**, so nothing kept
@@ -817,7 +817,7 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
       app's scopes gets "This user has no permission". The kit has it since template 0.7.0 (kit.js; `web_server.py`
       `/public/v1` → 404; `tests/test_login.py`); rules for an anonymous view: `web-ui-and-reverse-proxy.md` "Login and
       remote access".
-114. **`python3 -m venv .../parts/app/install` fails with `[Errno 13] Permission denied: .../install/bin/python3`**
+122. **`python3 -m venv .../parts/app/install` fails with `[Errno 13] Permission denied: .../install/bin/python3`**
     (build VM, ctrlx-system-analyzer 0.2.1, 2026-11-14) → two build chains ran in the same app folder at the same time:
     a shell command ending in `... && build-a && build-b &` puts the WHOLE `&&` chain into the background, the tool's
     shell exits, the chain keeps running, and the next build started for the same app shares `parts/`, `stage/` and
@@ -827,7 +827,7 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
     and rebuild with `--clean`. After such a run even `--clean` failed: `snapcraft internal error: TypeError('state data
     is not a dictionary')` (an empty `parts/app/state/build`) - delete the app's `parts/ stage/ prime/` (build output
     only, git-ignored), then build.
-115. **A steady leak looks like "possible" because the allocator keeps freed memory for minutes** (COREvirtual, amd64,
+123. **A steady leak looks like "possible" because the allocator keeps freed memory for minutes** (COREvirtual, amd64,
     ctrlx-system-analyzer 0.2.0, 2026-11-14): a test process grew 3 MB/h and held a 4 MB buffer for 2.5 of every 5
     minutes. On the X3 (arm64) RssAnon dropped back after every buffer, a clean saw tooth (fit 0.99 from 40 min on);
     on the COREvirtual glibc sometimes kept the freed buffer for another 5-10 min, so the bottoms of the teeth stayed
@@ -835,7 +835,7 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
     min) follows them: fit 0.25-0.76, "possible" until the range reached ~2.5 h. Fix (0.2.1): the rolling window spans
     at least 10 min - the same 1-hour data: 3.01 MB/h, fit 0.98. Lesson: RSS/RssAnon of a C-heap process is not
     "what it uses now"; when a series has flat steps, look at more than a few minutes before calling it growth.
-116. **What a ctrlX PLC program's variables look like in the Data Layer: a struct is a folder, each member a node**
+124. **What a ctrlX PLC program's variables look like in the Data Layer: a struct is a folder, each member a node**
     (X3, ctrlX OS 4.6, rexroth-plc 4.6.4, the user's PLC project, 2026-11-16, REST reads with `tools/ctrlx.py`; first
     PLC program on a kit test device). `plc/app/Application/sym/PLC_PRG` browses to the program's variables (`Master`,
     `Slave`), a struct variable browses to its members and nested structs (`Master/Cmd`, `Master/Diag`, `Master/Par`),
@@ -863,14 +863,14 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
 
 App `ctrlx-simple-hmi` 0.2.0 (Alarms + Recipes), 2026-11-30:
 
-117. **A `page.route` stand-in in `tests/ui_scenario.py` gets an empty body for a file upload** (Playwright 1.64.1,
+125. **A `page.route` stand-in in `tests/ui_scenario.py` gets an empty body for a file upload** (Playwright 1.64.1,
     headless Chromium, local `ui_check.py`, 2026-11-30): `Kit.upload("PUT", path, file)` sends the `File` by
     XMLHttpRequest; in the route handler `route.request.post_data_buffer` is `None` (Chromium's request interception
     passes no blob/file body), so the stand-in answered "the file is empty". JSON bodies (`Kit.api`) arrive. Fix in
     ctrlx-simple-hmi: the scenario hands the file's bytes to its stand-in before `set_input_files`, and a unit test
     sends the upload to the real web server over HTTP (`tests/test_hmi.py` `test_recipes_over_http`). A route that
     is not intercepted (the local app server itself) gets the body normally.
-118. **A bulk read while the broker goes down: one item `CLIENT_NOT_CONNECTED`, the others "OK" with an empty
+126. **A bulk read while the broker goes down: one item `CLIENT_NOT_CONNECTED`, the others "OK" with an empty
     variant** (X7, ctrlX OS 4.6, ctrlx-datalayer 3.6, ctrlx-simple-hmi 0.2.0, 2026-12-01; the switch SERVICE ->
     OPERATING after an install restarts the Data Layer). `Bulk.read` of 26 PLC addresses answered `Result.OK` for the
     bulk; per item: the first `CLIENT_NOT_CONNECTED`, the other 25 `OK` with a variant of type `UNKNON` (the

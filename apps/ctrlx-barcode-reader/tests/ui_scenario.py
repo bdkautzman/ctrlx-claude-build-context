@@ -225,7 +225,7 @@ def fake_token(name, scopes, seconds):
 
 
 def fake_identity_manager(route):
-    """POST/DELETE /identity-manager/api/v2/auth/token as on a device (gotchas #113: a wrong password -> 400)."""
+    """POST/DELETE /identity-manager/api/v2/auth/token as on a device (gotchas #121: a wrong password -> 400)."""
     req = route.request
     if req.method == "DELETE":
         return route.fulfill(status=204, body="")

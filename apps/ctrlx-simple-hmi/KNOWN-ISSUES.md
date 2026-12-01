@@ -130,7 +130,7 @@ Installing 0.1.0 restarted the X3's Data Layer (`provider disconnected` 15:56:30
 for 20 s, provider up 15:56:52). The PLC's variables came back ~15 s after the broker (15:57:07): meanwhile every read
 answered `INVALID_ADDRESS`, and the app logged **one WARNING per variable (24)**, then 24 INFO "readable again" lines.
 The same is expected at every boot and SERVICE <-> OPERATING switch. Proposed fix: one summary line per change, INFO
-while the Data Layer connection is younger than 60 s (like the template's `DownTimeLog`, gotchas #28, #116). The PLC
+while the Data Layer connection is younger than 60 s (like the template's `DownTimeLog`, gotchas #28, #124). The PLC
 program seemed to restart with the Data Layer: the master's error "AxIf Init: could not read cfg of vMaster" was gone
 and Power On FALSE before the first test write.
 
@@ -270,7 +270,7 @@ per-item results unchanged; `variant_value` makes an empty variant `("unknown", 
 those as readable: the INFO line above and value None for one read (the page shows "–" for 100 ms; the alarms
 ignore None, so nothing came or went). Fix idea (not built): a bulk read with any `CLIENT_NOT_CONNECTED` counts as
 a failed read (connected = False, values and log state unchanged) - in `hmi.py`, maybe also in the template's
-`DataLayerClient._bulk` (an OK item with an empty variant during a read is not a value). Generic: gotchas #118.
+`DataLayerClient._bulk` (an OK item with an empty variant during a read is not a value). Generic: gotchas #126.
 
 **Fixed in 0.2.1** (in the app; the template's `DataLayerClient` is unchanged): `hmi._broken_read` - a bulk read
 with a `CLIENT_NOT_CONNECTED` item, or an OK item of type `unknown` (no value), is a failed read as a whole:

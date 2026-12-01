@@ -44,7 +44,7 @@ Token lifetime is limited (8 h on the test devices); on 401 kit.js forgets the t
 ## Login and remote access (template 0.7.0 / 0.8.0; ctrlx-amr-fleet 1.1.0, user's request 2026-11-13)
 
 An IXON web view, a bookmark or a typed URL opens `https://<core>/<snap>/` itself: no `?token=`, and `sessionStorage`
-is per site and tab, so nothing kept either (gotchas #113). `kit.js` handles it, the app's code doesn't change:
+is per site and tab, so nothing kept either (gotchas #121). `kit.js` handles it, the app's code doesn't change:
 1. Token, the first one found: the URL → `sessionStorage["<snap>.token"]` (this tab, reload or an earlier login) →
    `sessionStorage["idm_token"]` (the ctrlX UI's own login in this tab).
 2. None: `GET /<snap>/public/v1/status`. **404** (setting `access.anonymousView` off) → the kit's **login screen** (a

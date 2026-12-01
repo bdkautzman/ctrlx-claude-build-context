@@ -55,7 +55,7 @@ Older state notes:
 | 19 | uPlot was vendored by hand (no Node.js in the build VM) | maintenance caveat [#70] | see below |
 | 20 | Not tested yet (list below) | open | - |
 | 21 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.3.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
-| 22 | A 3 MB/h leak whose allocator kept a freed buffer for 5-10 min was only "possible" over 1 h | fixed in 0.2.1 [#115] | rolling window >= 10 min |
+| 22 | A 3 MB/h leak whose allocator kept a freed buffer for 5-10 min was only "possible" over 1 h | fixed in 0.2.1 [#123] | rolling window >= 10 min |
 | 23 | Anonymous view (setting `access.anonymousView`, 0.3.0): everyone who reaches the device's web server sees the overview, the apps with their processes, the charts, the leak table, the events and the CSV/JSON export without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 
 ## Details
@@ -89,7 +89,7 @@ Every other app on the X3 was "stable" over the 5.3 h (e.g. `rexroth-automationc
 threshold; `rexroth-deviceadmin` +0.2 MB/h). The `analysis/growing` node listed only the test leak at the end. Not tested:
 a real app's leak, days.
 
-### 22. Allocator plateaus (fixed in 0.2.1) [#115]
+### 22. Allocator plateaus (fixed in 0.2.1) [#123]
 
 COREvirtual, 2026-11-14, the test leak above: glibc (amd64) sometimes kept the freed 4 MB buffer for 5-10 min instead of
 handing it back, so the bottom of the teeth stayed high for one or two periods (8:16-8:21, 8:56-9:01, 9:06-9:09 CST). The

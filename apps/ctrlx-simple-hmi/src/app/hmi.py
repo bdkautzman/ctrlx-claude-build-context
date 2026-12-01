@@ -40,7 +40,7 @@ WRITABLE = ("reset", "mode", "position", "velocity", "gearRatio")
 HISTORY_S = 600            # chart history: 10 minutes
 RESET_HOLD_S = 1.5         # momentary Reset: FALSE when the page stopped repeating "pressed" for this long
 # PLC variables missing right after connecting are expected: after a Data Layer restart (boot, SERVICE <-> OPERATING,
-# an app install) the PLC's symbols return ~15 s after the broker (X3, gotchas #116). INFO then, WARNING if it lasts.
+# an app install) the PLC's symbols return ~15 s after the broker (X3, gotchas #124). INFO then, WARNING if it lasts.
 CONNECT_GRACE_S = 60.0
 LOG_NAMES = 4              # variables named in a log line, the others counted
 
@@ -56,7 +56,7 @@ class HmiError(Exception):
 def _broken_read(answers):
     """Why a bulk read is no answer of the PLC, or None. While the broker goes down one item came back
     CLIENT_NOT_CONNECTED and the others "OK" with an empty variant ("unknown", no value) - for variables that don't
-    even exist (X7, 2026-12-01, gotchas #118, KNOWN-ISSUES 18). Such a read counts as failed as a whole."""
+    even exist (X7, 2026-12-01, gotchas #126, KNOWN-ISSUES 18). Such a read counts as failed as a whole."""
     for result, vtype, _ in answers:
         if result == "CLIENT_NOT_CONNECTED":
             return result
@@ -181,7 +181,7 @@ class HmiService:
                 self._connected, self._error = False, "Data Layer read failed: " + exc.result
             return
         broken = _broken_read(answers)
-        if broken:                                  # the broker going down: not an answer of the PLC (gotchas #118)
+        if broken:                                  # the broker going down: not an answer of the PLC (gotchas #126)
             with self._lock:
                 self._connected, self._error = False, "Data Layer read failed: " + broken
             return

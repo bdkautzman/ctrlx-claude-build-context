@@ -252,7 +252,7 @@ IXON portal web view link it showed "Session expired or no token - please reopen
 forwarding is fine: the app's only token source was the URL (`/ctrlx-amr-fleet/?token=${bearertoken}`, filled in by the
 ctrlX UI, moved into `sessionStorage` by `kit.js`). The IXON link opens `https://<core>/ctrlx-amr-fleet/` - no token, and
 `sessionStorage` is per site and tab, so nothing was kept either. Static files loaded (unrestricted), the first API call
-to the restricted `/ctrlx-amr-fleet/api/...` got 401 from the reverse proxy, and `kit.js` showed the banner. [#113]
+to the restricted `/ctrlx-amr-fleet/api/...` got 401 from the reverse proxy, and `kit.js` showed the banner. [#121]
 
 **Fix (1.1.0, the user's design):** setting `access.anonymousView` + public read-only routes below `/public/v1`; the page
 takes the ctrlX UI's `idm_token` as a third token source, shows the anonymous view or a login screen, logs in at the
@@ -274,7 +274,7 @@ The identity manager was simulated in the browser (`page.route`), with the reque
   "Login refused: Invalid credentials"; fixed in `kit.js` before the build (the dev stand-in and the UI scenario now
   answer the same way). `restricted` matches path segments (`/apix`, `/apiv1` not restricted); the proxy does not
   normalize `.`/`..` (`/./api/...`, `/public/../api/...` reach the app unchecked - the app routes them to 404; new unit
-  test `test_dot_segments_never_reach_the_api`). Forged token on `/api`: 401 from the proxy. [#113]
+  test `test_dot_segments_never_reach_the_api`). Forged token on `/api`: 401 from the proxy. [#121]
 * *API test with 1.1.0* (throwaway script, 61-62 checks per device, all OK on both; settings restored): off -> every
   `/public/v1` GET 404 (also with a forged admin token), `/api` without token 401; on -> the GET routes 200 without a
   token, `/status` view / anonymous / no user, a forged and the real admin token on `/public/v1` stay view; PUT/POST/

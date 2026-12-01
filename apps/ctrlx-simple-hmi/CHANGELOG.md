@@ -13,7 +13,7 @@ cam-builder 2.2.1 in the dialog without a scroll bar at 1920 and 390 px, `ui_che
 OK, 35.7 MB RSS, 0.8 % CPU. As the devices.toml admin (test users' logins still refused, KNOWN-ISSUES 17). The fix
 of 18 is unit-tested only: the X7's switch to OPERATING did not restart its Data Layer this time.
 
-- **No false "readable again" at a Data Layer restart** (KNOWN-ISSUES 18, gotchas #118): a bulk read with a
+- **No false "readable again" at a Data Layer restart** (KNOWN-ISSUES 18, gotchas #126): a bulk read with a
   `CLIENT_NOT_CONNECTED` item, or an "OK" item without a value, counts as a failed read as a whole - no Logbook line,
   values and chart kept, "Data Layer read failed" until the next good read. Capture refuses such a read too.
 - **Apply refuses PLC variables that don't exist** (KNOWN-ISSUES 19): 409 "Recipe not applied" with the variables

@@ -98,7 +98,7 @@ class PublicPrefixTest(_AppServer):
         self.assertEqual(self.req("GET", config.API_PREFIX + "/status")[0], 401)
 
     def test_dot_segments_never_reach_the_api(self):
-        """The reverse proxy checks "restricted" without normalizing . and .. (X7, X3, 2026-11-13, gotchas #113:
+        """The reverse proxy checks "restricted" without normalizing . and .. (X7, X3, 2026-11-13, gotchas #121:
         /<snap>/./api/... and /<snap>/public/../api/... arrive without a token check). The app must not normalize them
         into /api either: there a made-up token would count (auth.py reads scopes without checking signatures)."""
         before = self.store.get()

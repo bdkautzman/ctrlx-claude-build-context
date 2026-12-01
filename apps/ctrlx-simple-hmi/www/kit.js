@@ -575,7 +575,7 @@ window.Kit = (function () {
         return;
       }
       pw.value = "";                                 // the password is used once, never kept
-      // ctrlX OS 4.6 answers a wrong name or password with 400 "Invalid credentials" (X7, X3, 2026-11-13; gotchas #113)
+      // ctrlX OS 4.6 answers a wrong name or password with 400 "Invalid credentials" (X7, X3, 2026-11-13; gotchas #121)
       // - the same status and diagnosis code as "Too many sessions", so the text decides; 401 as in the REST spec
       const bad = res.status === 401 || (res.status === 400 && /invalid credentials/i.test((data && data.dynamicDescription) || ""));
       if (bad) { loginMessage("Wrong user name or password"); pw.focus(); return; }

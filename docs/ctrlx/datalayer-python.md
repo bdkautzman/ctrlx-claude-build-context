@@ -92,7 +92,7 @@ a place where values change on the way. The user ruled that out.
 | TIME, DATE, DT, TOD, STRUCT | not in the template | | a STRUCT as separate nodes or a JSON node (`json=True`); time values as int64 (ms or ns, say which in `unit`) |
 
 * The mapping is the one of `reference/example-apps/datalayer.ab` (CIP tags → Data Layer). **Confirmed for a ctrlX PLC's
-  own variables** (X3, 2026-11-16, gotchas #116): BOOL `bool8`, INT `int16`, DINT `int32`, REAL `float32` (REST reads
+  own variables** (X3, 2026-11-16, gotchas #124): BOOL `bool8`, INT `int16`, DINT `int32`, REAL `float32` (REST reads
   say `float`), STRING `string`; an app read and wrote them through `DataLayerClient` (ctrlx-simple-hmi). A PLC program
   writing into an app's node: still not tried. Verified on the X3 (template 0.4.0, 2026-11-08): the float32 array node
   `values/limits` takes REST writes as `arfloat32` and `arfloat` and refuses `arfloat64` / `ardouble`

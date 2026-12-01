@@ -40,7 +40,7 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
   - **Log out** in the help menu: forgets the token (and ends the identity manager session the login screen started,
     gotchas #110); the ctrlX UI's `idm_token` is left alone, but the tab doesn't take it again.
   - ctrlX OS 4.6 answers a wrong password with **HTTP 400** `"dynamicDescription": "Invalid credentials"`, not the 401
-    of its REST spec (X7, X3, 2026-11-13; gotchas #113): the page tells it from "Too many sessions" by that text.
+    of its REST spec (X7, X3, 2026-11-13; gotchas #121): the page tells it from "Too many sessions" by that text.
 - **Kit fix** (also in the template's `kit.js`, latent there): `applyRole()` hid every `[data-role]` element the role
   may not see - `<body>` carries `data-role` too, so with no role (after Log out) the whole page went blank behind the
   login dialog. Found on the X7 with the first 1.1.0 build; fixed before hand-over (`[data-role]:not(body)`).

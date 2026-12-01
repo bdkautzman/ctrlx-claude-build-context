@@ -33,7 +33,7 @@ user's go-ahead "after device test"). `kit.js` / `kit.css` are now the same file
   `sessionStorage["idm_token"]`.
 - **Login screen** when there is none: GET `/public/v1/status` answers 404 → a dialog for a ctrlX user that posts to
   the device's identity manager (`/identity-manager/api/v2/auth/token`) and keeps only the token. "Wrong user name or
-  password" (ctrlX OS 4.6 answers 400 "Invalid credentials", gotchas #113), "This user has no permission for <app>"
+  password" (ctrlX OS 4.6 answers 400 "Invalid credentials", gotchas #121), "This user has no permission for <app>"
   (403 from the app).
 - **401 → the login again** with "Session expired - please log in again" (was a banner "reopen this app from the
   ctrlX menu"); auth.py: "Token expired - log in again".

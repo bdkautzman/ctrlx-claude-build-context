@@ -111,7 +111,7 @@ class ReadTest(HmiTestCase):
         self.assertEqual(logs.output, ["INFO:hmi:PLC variables below {} readable again (1 of 26): Slave/Cmd/Mode".format(ROOT)])
 
     def test_broker_going_down_is_a_failed_read(self):
-        """X7 2026-12-01 (KNOWN-ISSUES 18, gotchas #118): no PLC program, then one bulk read while the broker went
+        """X7 2026-12-01 (KNOWN-ISSUES 18, gotchas #126): no PLC program, then one bulk read while the broker went
         down - the first item CLIENT_NOT_CONNECTED, the others "OK" with an empty variant. Not "readable again"."""
         self.plc.vars = {}
         with self.assertLogs("hmi", "WARNING"):
@@ -135,7 +135,7 @@ class ReadTest(HmiTestCase):
 
     def restart_data_layer(self, symbols_back_after_s):
         """Data Layer restart as on the X3 (app install, SERVICE <-> OPERATING): connection lost, back without the
-        PLC's symbols, which return ~15 s after the broker (gotchas #116). Returns the log lines."""
+        PLC's symbols, which return ~15 s after the broker (gotchas #124). Returns the log lines."""
         self.poll(step=CONNECT_GRACE_S * 2)
         plc_vars, self.plc.vars = self.plc.vars, {}
         with self.assertLogs("hmi", "INFO") as logs:
