@@ -1,7 +1,7 @@
 """UI smoke scenario for tools/ui_check.py (headless Chromium); helpers: templates/python-webapp/tests/ui_scenario.py.
 
     python3 ../../tools/ui_check.py . --narrow          # admin: simulation, details, lock, styling, widget
-    python3 ../../tools/ui_check.py . --role reader     # view: no settings (button, drawer, API)
+    python3 ../../tools/ui_check.py . --role reader     # view: no settings (button, drawer, API); + remote access
     python3 ../../tools/ui_check.py . --role operator   # operate: no settings either (they are configure)
     python3 ../../tools/ui_check.py . --device          # installed app: screenshots only, changes nothing
 
@@ -11,8 +11,14 @@ AMR), help (menu open), tutorial / tutorial-narrow (the "Focus" step after "Show
 styling (unsaved preview of other colors), inputs (input mode + AMR list after an upload, before Save), map-file
 (map drop-down after an upload, before Save), widget (the home screen widget on its own page, same origin
 as on the device).
+Remote access (--role reader only: locally the API checks tokens only without APP_DEV_NO_AUTH, i.e. with --role):
+the page opened without a token like an IXON web view - login (the login screen), login-wrong, login-no-permission,
+login-dark, account (the user button's dialog: who, Log out), session-expired (a 401 shows the login again), anonymous /
+anonymous-narrow (setting access.anonymousView: the "View only" pill, the user button logs in), anonymous-login (the
+login offered there), anonymous-off (switched off while viewing).
 """
 
+import base64
 import json
 import os
 import re
@@ -22,6 +28,12 @@ import urllib.error
 from urllib.parse import quote
 
 GITHUB_URL = "https://github.com/bdkautzman/ctrlx-claude-build-context/tree/main/apps/ctrlx-amr-fleet"
+TOKEN_KEY = "ctrlx-amr-fleet.token"
+IDM_PATH = "/identity-manager/api/v2/auth/token"
+# the identity manager, simulated in the browser (page.route): the device's test users plus one without a scope of
+# this app; the password is "secret-<user>" (a text that must never show up in the page's storage)
+IDM_USERS = {"kit-view": ["ctrlx-amr-fleet.web.all.r"], "kit-operate": ["ctrlx-amr-fleet.web.operate.x"],
+             "kit-none": ["rexroth-solutions.web.all.r"]}
 
 WIDGET_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;font:14px system-ui,sans-serif;background:#eef0f2;color:#1f2328">
@@ -56,6 +68,8 @@ def run(ui):
         inputs(ui)
         map_file(ui)
     widget(ui)
+    if ui.local and ui.role == "reader":   # last: it allows HTTP 401/403/404 for the rest of the run
+        remote_access(ui)
 
 
 def check_reader(ui):
@@ -375,3 +389,182 @@ def widget(ui):
     assert "error" not in status, "widget reports an error: " + json.dumps(page.evaluate(
         "document.querySelector('ctrlx-amr-fleet-widget').shadowRoot.querySelector('.msg').textContent"))
     page.close()
+
+
+def fake_token(name, scopes, seconds):
+    def b64(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
+    now = int(time.time())
+    return "{}.{}.unsigned".format(b64({"alg": "none", "typ": "JWT"}),
+                                   b64({"name": name, "scope": scopes, "iat": now, "exp": now + seconds}))
+
+
+def fake_identity_manager(route):
+    """POST/DELETE /identity-manager/api/v2/auth/token as on a device (format: reference/rest-api, tools/ctrlx.py)."""
+    req = route.request
+    if req.method == "DELETE":
+        return route.fulfill(status=204, body="")
+    body = req.post_data_json or {}
+    name = body.get("name")
+    if name in IDM_USERS and body.get("password") == "secret-" + name:
+        return route.fulfill(status=201, content_type="application/json",
+                             body=json.dumps({"access_token": fake_token(name, IDM_USERS[name], 3600), "token_type": "Bearer"}))
+    route.fulfill(status=400, content_type="application/json",     # as ctrlX OS 4.6 answers (X7, X3, 2026-11-13)
+                  body=json.dumps({"type": "BadRequest", "title": "HTTP client error", "status": 400,
+                                   "detail": "Bad request (400)", "mainDiagnosisCode": "080E0200",
+                                   "detailedDiagnosisCode": "0C7A0202", "dynamicDescription": "Invalid credentials"}))
+
+
+def page_shot(ui, page, name):
+    path = ui.out + "/{}-{}.png".format(ui.prefix, name)
+    page.screenshot(path=path)
+    ui.shots.append(path)
+
+
+def log_in(page, name, password):
+    page.fill("#login-user", name)
+    page.fill("#login-password", password)
+    page.click("#login-submit")
+
+
+def wait_text(page, element_id, text, timeout=15000):
+    page.wait_for_function("([id, t]) => (document.getElementById(id) || {}).textContent?.includes(t)",
+                           arg=[element_id, text], timeout=timeout)
+
+
+def open_account(page, user):
+    """The user button (between light/dark and help) -> the account part of the login dialog: who, Log out."""
+    assert page.get_attribute("#btn-user", "title") == "Logged in as " + user
+    page.click("#btn-user")
+    page.locator("#login-account:not([hidden])").wait_for()
+    assert page.inner_text("#account-user") == "Logged in as " + user
+    assert page.locator("#login-form").is_hidden() and page.locator("#login-cancel").is_hidden()
+
+
+def remote_access(ui):
+    """Opened without the ctrlX menu (IXON web view, a bookmark): no token. The login screen (wrong password, a user
+    without permission, login), a 401 -> login again, log out, and the anonymous view of setting access.anonymousView
+    (and switching it off while viewing). Each in a new tab: sessionStorage is per tab, so it has no token."""
+    original = ui.api("GET", "/settings", as_admin=True)
+    ui.allow_http(400, 401, 403, 404)
+    pages = []
+
+    def tab():
+        p = ui.new_page()
+        p.route("**" + IDM_PATH, fake_identity_manager)
+        pages.append(p)
+        return p
+    try:
+        # ---- setting off (default): the login screen, nothing to cancel to
+        page = tab()
+        page.goto(ui.app.base + "/", wait_until="load")
+        dialog = page.locator("#login-dialog[open]")
+        dialog.wait_for()
+        assert "login-required" in dialog.get_attribute("class"), "no anonymous view: the page stays covered"
+        assert page.locator("#login-cancel").is_hidden()
+        assert page.locator("#login-notice").is_hidden()
+        assert page.inner_text("#login-title") == "AMR Fleet View"
+        page.keyboard.press("Escape")
+        assert dialog.is_visible(), "Esc must not close a required login"
+        page_shot(ui, page, "login")
+        log_in(page, "kit-view", "wrong")
+        wait_text(page, "login-error", "Wrong user name or password")
+        assert page.input_value("#login-password") == "", "the password field is emptied"
+        page_shot(ui, page, "login-wrong")
+        log_in(page, "kit-none", "secret-kit-none")
+        wait_text(page, "login-error", "no permission for AMR Fleet View")
+        page_shot(ui, page, "login-no-permission")
+        page.evaluate("Kit.setTheme('dark', false)")
+        page_shot(ui, page, "login-dark")
+        page.evaluate("Kit.setTheme('light', false)")
+        log_in(page, "kit-view", "secret-kit-view")
+        dialog.wait_for(state="detached")
+        page.wait_for_selector('body[data-ui-ready="true"]')
+        assert page.inner_text("#role") == "View only"
+        storage = page.evaluate("JSON.stringify([Object.entries(sessionStorage), Object.entries(localStorage)])")
+        assert "secret-" not in storage, "the password must never be stored"
+        assert page.evaluate("sessionStorage.getItem('{}Source')".format(TOKEN_KEY)) == "login"
+        page.click("#btn-help")
+        assert page.locator("#help-menu #btn-logout").count() == 0, "Log out is in the user button's dialog (1.2.0)"
+        page.keyboard.press("Escape")
+        open_account(page, "kit-view")
+        assert "not change anything" in page.inner_text("#account-role")
+        page_shot(ui, page, "account")
+        page.click("#btn-logout")                          # no anonymous view: the login screen again, visible
+        page.locator("#login-user").wait_for()             # (1.1.0 before the fix: <body> hidden, X7 2026-11-13)
+        assert page.locator("#login-cancel").is_hidden() and page.locator("#btn-user").is_hidden()
+        assert page.evaluate("sessionStorage.getItem({})".format(json.dumps(TOKEN_KEY))) is None
+        log_in(page, "kit-view", "secret-kit-view")
+        dialog.wait_for(state="detached")
+        page.wait_for_selector("#role:not([hidden])")
+        # ---- the token expires: 401 -> the login again, with a notice
+        page.evaluate("sessionStorage.setItem({}, {})".format(json.dumps(TOKEN_KEY),
+                                                              json.dumps(fake_token("kit-view", IDM_USERS["kit-view"], -60))))
+        page.reload(wait_until="load")
+        dialog.wait_for()
+        wait_text(page, "login-notice", "Session expired")
+        assert page.evaluate("sessionStorage.getItem({})".format(json.dumps(TOKEN_KEY))) is None, "the expired token is gone"
+        page_shot(ui, page, "session-expired")
+        log_in(page, "kit-operate", "secret-kit-operate")
+        dialog.wait_for(state="detached")
+        page.wait_for_function("document.getElementById('role').textContent === 'Operator'")
+        page.close()
+
+        # ---- setting on: the anonymous view (public routes only): "View only" pill, the user button logs in
+        settings = json.loads(json.dumps(original))
+        settings["access"]["anonymousView"] = True
+        ui.api("PUT", "/settings", settings, as_admin=True)
+        page = tab()
+        api_calls = []
+        page.on("request", lambda r: api_calls.append(r.url) if "/api/v1/" in r.url else None)
+        page.goto(ui.app.base + "/", wait_until="load")
+        page.wait_for_selector('body[data-ui-ready="true"]')
+        page.wait_for_function(r"/^\(\d+\)$/.test(document.getElementById('amr-count').textContent)")
+        assert page.inner_text("#role") == "View only" and page.locator("#role").is_visible()
+        assert page.locator("#btn-user").is_visible() and page.get_attribute("#btn-user", "title") == "Log in"
+        assert page.locator("#btn-settings").is_hidden() and page.locator("#login-dialog[open]").count() == 0
+        assert page.evaluate("Kit.anonymous") is True
+        order = page.evaluate("[...document.querySelector('.topbar-right').children].filter(n => !n.hidden)"
+                              ".map(n => n.id || n.className)")
+        assert order[-4:] == ["topbar-sep", "btn-theme", "btn-user", "menu-wrap"], order
+        assert not api_calls, "the anonymous view uses /public/v1 only: " + ", ".join(api_calls[:3])
+        page_shot(ui, page, "anonymous")
+        size = page.viewport_size
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(300)
+        assert page.locator("#btn-user").is_visible()
+        page_shot(ui, page, "anonymous-narrow")
+        page.set_viewport_size(size)
+        page.click("#btn-user")                            # the login as an offer: Cancel / Esc keep the view
+        dialog = page.locator("#login-dialog[open]")
+        dialog.wait_for()
+        assert page.locator("#login-cancel").is_visible() and page.locator("#login-account").is_hidden()
+        assert "login-required" not in dialog.get_attribute("class")
+        page_shot(ui, page, "anonymous-login")
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="detached")
+        page.click("#btn-user")
+        log_in(page, "kit-operate", "secret-kit-operate")
+        dialog.wait_for(state="detached")
+        page.wait_for_function("document.getElementById('role').textContent === 'Operator'")
+        assert page.evaluate("Kit.anonymous") is False
+        page.wait_for_function("document.getElementById('btn-user').title === 'Logged in as kit-operate'")
+        open_account(page, "kit-operate")
+        page.click("#account-close")
+        dialog.wait_for(state="detached")
+        open_account(page, "kit-operate")
+        page.click("#btn-logout")                          # back to the anonymous view
+        page.wait_for_function("Kit.anonymous === true && document.getElementById('btn-user').title === 'Log in'")
+        page.wait_for_function("document.getElementById('role').textContent === 'View only'")
+        assert page.evaluate("sessionStorage.getItem({})".format(json.dumps(TOKEN_KEY))) is None
+        # ---- switched off while someone views: the next status poll (5 s) -> the login screen
+        settings["access"]["anonymousView"] = False
+        ui.api("PUT", "/settings", settings, as_admin=True)
+        page.locator("#login-dialog.login-required[open]").wait_for(timeout=20000)
+        wait_text(page, "login-notice", "switched off")
+        page_shot(ui, page, "anonymous-off")
+    finally:
+        ui.api("PUT", "/settings", original, as_admin=True)
+        for p in pages:
+            if not p.is_closed():
+                p.close()

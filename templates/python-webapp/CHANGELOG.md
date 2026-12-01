@@ -9,14 +9,65 @@ Every release needs a higher version than the previous one (ctrlX validation rul
   (ctrlxdatalayer 3.5.0 / 3.6.0: `ProviderNode` wraps the request data in `VariantRef`, a read has none, so a new
   native variant is created and never deleted; found in ctrlx-ads-connector on the X7 2026-11-25: +4.4 MB/h with
   WebIQ polling one node). `datalayer_service.frees_request()` wraps on_create / on_read / on_write and closes the
-  request data afterwards (gotchas #121). Every app built from 0.6.0 or earlier has the leak: copy
+  request data afterwards (gotchas #127). Every app built from 0.8.0 or earlier has the leak: copy
   `frees_request` and the two `ProviderNodeCallbacks(...)` lines (plus the fake `VariantRef` for its tests).
-  A workaround for a library bug: remove it once ctrlx-datalayer is fixed (issue text and removal steps:
-  `docs/ctrlx/upstream-issues/ctrlxdatalayer-provider-read-leak.md`).
+  A workaround for a library bug (reported: boschrexroth/ctrlx-automation-sdk#258): remove it once ctrlx-datalayer
+  is fixed (issue text and removal steps: `docs/ctrlx/upstream-issues/ctrlxdatalayer-provider-read-leak.md`).
 - `Kit.setupSortable(table, sort, render)`: table columns sorted by a click on their title (`<th data-sort>`,
   `data-text` for text columns): high → low, low → high, unsorted; arrow and bold title on the sorted column (from
   the System Analyzer; first used by ctrlx-ads-connector's node list, 2026-11-25). Styles in `kit.css`. Apps keep
   their copies of `kit.js` / `kit.css` until they need it.
+
+## 0.8.0 - 2026-11-15
+
+- **Top bar** (the user's UI note on AMR Fleet, 2026-11-15): the status pills | the buttons, with a thin divider
+  between the two groups (kit.js inserts it; hidden while the top bar wraps on a narrow screen). **"View only"** in the
+  anonymous view is the role pill now - a status like the others, not a button (was "View only · Log in").
+- **User button** `#btn-user` (a user icon, the size of light/dark and help, between them; kit.js creates it): in the
+  anonymous view it opens the login; logged in, a dialog with who is logged in, the permission and **Log out** (moved
+  out of the help menu); hidden while the login screen covers the page and on the dev server without login.
+- **Anonymous view in every app** (the user's request 2026-11-15; ctrlx-amr-fleet 1.1.0 had the first): new setting
+  `access.anonymousView` "Allow anonymous view access" (default off, configure role). While it is on, every GET route
+  of the view role (and POST routes listed in `PUBLIC_READ_POSTS`, reads with a body) answers below `/public/v1` too -
+  the same handlers, always as the view role: `_public` drops the `Authorization` header, and every route asks
+  `Handler._require(role)` (instead of `auth.require`), which gives the view role there and 404 for anything more.
+  Off: 404 everywhere, as before. `GET /values` there has `canWrite: false`.
+- Tests: `tests/test_login.py` `AnonymousViewTest` (status, values like a viewer's without writes, everything else 404
+  also with a forged admin token, a listed POST still view only, dot segments, switching off, only `_require` calls
+  `auth.require`); `ui_scenario.py` `login` (`--role reader`): the account dialog, the anonymous view (+ narrow), the
+  login offered there, switched off while viewing. Tutorial: a step for the user button.
+- Clean amd64 + arm64 snaps built 2026-11-15 (`ctrlx_check --snap`: 0 errors, 0 warnings; 9.1 / 8.5 MB); not on a
+  device yet.
+
+## 0.7.0 - 2026-11-14
+
+Login and remote access from ctrlx-amr-fleet 1.1.0 (user's request 2026-11-13: the IXON portal's web view showed
+"Session expired or no token"; tested there on the X7 and X3 and by the user through IXON; ported 2026-11-14 on the
+user's go-ahead "after device test"). `kit.js` / `kit.css` are now the same files as in AMR Fleet 1.1.0.
+- **Token sources** (kit.js): the URL (`?token=`, the ctrlX menu) → the tab's kept token → the ctrlX UI's
+  `sessionStorage["idm_token"]`.
+- **Login screen** when there is none: GET `/public/v1/status` answers 404 → a dialog for a ctrlX user that posts to
+  the device's identity manager (`/identity-manager/api/v2/auth/token`) and keeps only the token. "Wrong user name or
+  password" (ctrlX OS 4.6 answers 400 "Invalid credentials", gotchas #121), "This user has no permission for <app>"
+  (403 from the app).
+- **401 → the login again** with "Session expired - please log in again" (was a banner "reopen this app from the
+  ctrlX menu"); auth.py: "Token expired - log in again".
+- **Log out** in the help menu (while there is a token): forgets it and ends a session the login screen started.
+- **Anonymous view** support in kit.js ("View only · Log in" button) for an app that offers read-only routes below
+  `/public/v1` behind a setting; the template offers none (`web_server.py` `_public`: 404; the rules in
+  `docs/ctrlx/web-ui-and-reverse-proxy.md`).
+- `Kit.api` / `download` / `upload` and the new `Kit.fetchApi` wait while there is no session; `Kit.poll` skips;
+  event `kit:session`; `Kit.API` / `Kit.token` are getters; `Kit.hasSession`, `Kit.anonymous`, `Kit.login()`,
+  `Kit.logout()`.
+- Fix: `applyRole()` hid `<body>` when the role was cleared (it carries `data-role` too) - a blank page after Log
+  out; found on the X7 with AMR Fleet 1.1.0.
+- `/api/v1/status` has `"anonymous": false` (`_status_body`); `app.js` reloads status and values on `kit:session`
+  and skips the status poll without a session; tutorial texts for the anonymous view and Log out.
+- Dev: `./run-local.sh --login` (`APP_DEV_LOGIN=1`, `src/app/dev_login.py`: kit-admin, kit-configure, kit-operate,
+  kit-view, kit-none; password = user name; `APP_DEV_TOKEN_SECONDS`). Without it the dev server answers
+  `/public/v1/status` with `"anonymous": false`, so the page needs no token.
+- Tests: `tests/test_login.py` (every `/public/v1` route 404 also with a forged admin token, dot segments never reach
+  the API, the manifest restricts `/api` only, the dev login); `ui_check --role reader` ends with the login screen.
 
 ## 0.6.0 - 2026-11-12
 

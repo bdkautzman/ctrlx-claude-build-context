@@ -219,10 +219,15 @@
       text: "Core Connector also brings a widget for the ctrlX home screen, “Connected cores”: every core with " +
         "its operating state and a button that opens this app. Add it to the home screen from its widget list." },
     { title: "Your permission", when: () => !can("configure"), target: () => $("role"),
-      text: () => can("operate") ? "Operator: you may write values in the Data Layer browser, but not add or remove cores, " +
+      text: () => Kit.anonymous ? "View only, without login: you see the cores and their Data Layer, but can't change anything. The user button logs " +
+        "you in with your ctrlX user for more."
+        : can("operate") ? "Operator: you may write values in the Data Layer browser, but not add or remove cores, " +
         "change Key Value Database nodes or the settings." : "View only: you see the cores and their Data Layer, but can't change anything." },
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode. Each browser keeps its own choice." },
+    { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),
+      text: () => Kit.anonymous ? "Log in with your ctrlX user to do more than look."
+        : "Shows who is logged in on this page and the permission; Log out ends the login here." },
     { title: "Help", target: () => $("btn-help"),
       text: "Start this tour again, open the app's page on GitHub, or see About: version, author, license." },
     { title: "Data Layer browser", target: () => localTile() && localTile().querySelector(".browse-link"),
@@ -236,7 +241,9 @@
     await refreshCores();
     Kit.ready();
     if (location.hash === "#settings") settings.open();
-    setInterval(refreshStatus, 5000);
-    setInterval(() => { if (!document.hidden) refreshCores(); }, 2000);
+    setInterval(() => { if (Kit.hasSession) refreshStatus(); }, 5000);   // not while the login screen waits
+    Kit.poll(refreshCores, 2000);                                        // while visible and logged in
+    // logged in, logged out (kit.js): the role and with it the controls (Add core, Remove) change at once
+    document.addEventListener("kit:session", async () => { await refreshStatus(); refreshCores(); });
   })();
 })();

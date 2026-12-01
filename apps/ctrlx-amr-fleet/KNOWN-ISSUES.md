@@ -24,11 +24,15 @@ Last recorded state of the devices. The state today was not checked.
 | Device | App | Settings | Recorded |
 |---|---|---|---|
 | COREvirtual | 0.6.0 (amd64, installed 2026-11-11) | unchanged by the update: `Large_Warehouse_Map.txt`, `fleet.input` = `amr-fields`, simulation with 4 AMRs. Test users kit-view / kit-operate / kit-configure have the app's three scopes | 2026-11-11 |
-| Real CORE X3 (arm64) | 1.0.0 (from `ctrlx-amr-fleet_1.0.0.app`, over 0.6.0 2026-11-12; 0.6.0 installed fresh earlier that day - the X3 had none of the apps any more; 0.5.0 was on the COREvirtual only: the user's choice) | unchanged by the update (`settings.json` byte-identical): `HMI_Map.txt`, `fleet.input` = `fleet-json`, simulation off. `Warehouse_Map.txt` in the app data. `fleet/amrs` = `{"amrs": []}` (runtime, from the role test) | 2026-11-12 |
-| Real CORE X7 (amd64) | 1.0.0 (from the same `.app`, first install 2026-11-12) | defaults: `HMI_Map.txt`, `fleet-json`, simulation off. Test users created 2026-11-12 (user's request) with the app's three scopes. `fleet/amrs` = `{"amrs": []}` (runtime) | 2026-11-12 |
+| Real CORE X3 (arm64) | **1.2.0** (arm64 snap, 2026-11-15 ~18:30 CST, over 1.1.0, settings kept) - before: 1.1.0 (arm64 snap, 2026-11-14 ~00:30 CST, over 1.0.0); before that: 1.0.0 (from `ctrlx-amr-fleet_1.0.0.app`, over 0.6.0 2026-11-12; 0.6.0 installed fresh earlier that day - the X3 had none of the apps any more; 0.5.0 was on the COREvirtual only: the user's choice) | unchanged by the update (`settings.json` byte-identical): `HMI_Map.txt`, `fleet.input` = `fleet-json`, simulation off. `Warehouse_Map.txt` in the app data. `fleet/amrs` = `{"amrs": []}` (runtime, from the role test) | 2026-11-12 |
+| Real CORE X7 (amd64) | **1.2.0** (amd64 snap, 2026-11-15 ~18:28 CST, over 1.1.0, settings kept) - before: 1.1.0 (amd64 snap, 2026-11-14 ~00:15 CST, over 1.0.0); before that: 1.0.0 (from the same `.app`, first install 2026-11-12) | defaults: `HMI_Map.txt`, `fleet-json`, simulation off. Test users created 2026-11-12 (user's request) with the app's three scopes. `fleet/amrs` = `{"amrs": []}` (runtime) | 2026-11-12 |
 
 Versions on devices: 0.1.0, 0.2.0, 0.2.1 on the COREvirtual; 0.2.2, 0.2.3/0.2.4, 0.3.0, 0.4.0 on both; 0.5.0 on the
-COREvirtual, 0.6.0 on the COREvirtual and the X3, 1.0.0 (`.app`) on the X3 and the X7. **0.2.5 and 0.3.1 went to no device as such** (recorded as "built, not installed" and "built; devices
+COREvirtual, 0.6.0 on the COREvirtual and the X3, 1.0.0 (`.app`) on the X3 and the X7, 1.1.0 (snaps) on the X7 and the X3 - the same snaps are in
+`ctrlx-amr-fleet_1.1.0.app` (installed content compared with them 2026-11-14: equal; not installed from the file), 1.2.0
+(snaps) on the X7 and the X3 2026-11-15 - found `access.anonymousView` on on the X7 (not by a test) and off on the X3,
+left so.
+1.1.0 left `access.anonymousView` off on both (the tests switched it on and back). **0.2.5 and 0.3.1 went to no device as such** (recorded as "built, not installed" and "built; devices
 still run 0.3.0"): their changes reached the devices with the next installed version.
 
 ## Overview
@@ -63,6 +67,11 @@ still run 0.3.0"): their changes reached the devices with the next installed ver
 | 26 | Parts of the README performance section predate later versions | documentation caveat | see below |
 | 27 | Not tested yet (list below) | open | - |
 | 28 | Web API `GET /values` reports `fleet/amrs` as writable (`canWrite`) for operate also in the per-AMR modes, where a write is rejected | caveat (0.6.0, seen on the COREvirtual) | the write answers 400 "read-only in input mode ..."; nothing changes |
+| 29 | Opened through an IXON web view (or a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 1.1.0 (tested on the X7 and X3 from the LAN; through a real IXON web view by the user 2026-11-14) | login screen / anonymous view (README "Remote access") |
+| 30 | Anonymous view: everyone who reaches the Core's web server sees map, AMRs and positions without a password | caveat, by design (user's request 2026-11-13) | off by default; configure role only; view routes only |
+| 31 | 1.1.0 on a device: identity manager login, proxy and public routes verified on the X7 and X3; the real IXON web view and a user without the app's scopes: OK (the user, 2026-11-14); open: the widget on a real home screen | partly open | see below |
+| 32 | First 1.1.0 build: after *Log out* with the anonymous view off the page stayed blank (`<body>` hidden by `applyRole`) | fixed in 1.1.0 before hand-over (X7, 2026-11-13) | kit.js `[data-role]:not(body)` |
+| 33 | 1.2.0 (top bar: user button with Log out, "View only" pill, divider; the user's UI note 2026-11-15) on the X7 and X3 2026-11-15: API, browser and ui_check tests OK; open: IXON, 390 px title | partly open | see below |
 
 ## Details
 
@@ -236,6 +245,88 @@ the COREvirtual (`fleet.input` = `amr-fields`): kit-view gets 403 "Missing permi
 400 "fleet/amrs is read-only in input mode amr-fields - write fleet/amr/<id>"; the fleet stays as it was. The page
 has no value editor, so only API users see the flag. Open: let `canWrite` follow the input mode (not asked for).
 
+### 29-31. Remote access through IXON (2026-11-13, 1.1.0)
+
+**Problem (diagnosed by the user with Claude chat, 2026-11-13):** from the ctrlX menu the app works; opened through an
+IXON portal web view link it showed "Session expired or no token - please reopen this app from the ctrlX menu". The
+forwarding is fine: the app's only token source was the URL (`/ctrlx-amr-fleet/?token=${bearertoken}`, filled in by the
+ctrlX UI, moved into `sessionStorage` by `kit.js`). The IXON link opens `https://<core>/ctrlx-amr-fleet/` - no token, and
+`sessionStorage` is per site and tab, so nothing was kept either. Static files loaded (unrestricted), the first API call
+to the restricted `/ctrlx-amr-fleet/api/...` got 401 from the reverse proxy, and `kit.js` showed the banner. [#121]
+
+**Fix (1.1.0, the user's design):** setting `access.anonymousView` + public read-only routes below `/public/v1`; the page
+takes the ctrlX UI's `idm_token` as a third token source, shows the anonymous view or a login screen, logs in at the
+identity manager of the same site, and shows the login again on a 401. Details: README "Remote access", CHANGELOG 1.1.0.
+
+**Tested (2026-11-13, build VM, no device):** `tests/test_public_access.py` (13 tests: off → 404 for every route and
+method, also with a forged admin token; on → the GET routes without a token, the same answers as the view role on
+`/api/v1`; writes, settings, values, maps, AMR list, app data → 404; a forged admin token stays view; toggling works
+without a restart; `/api/v1` still 401 without a token; the dev login). `ui_check.py --role reader`: login screen, wrong
+password, a user without the app's scopes, login, a 401 bringing the login back, the anonymous view (only `/public/v1`
+requests), the login offered there, log in / log out, the setting switched off while viewing - screenshots looked at.
+The identity manager was simulated in the browser (`page.route`), with the request and answer format of
+`reference/rest-api/identitymanager.v2.10.0.openapi.json` and `tools/ctrlx.py`.
+
+**On the devices (2026-11-13/14, X7 amd64 and X3 arm64, ctrlX OS 4.6, from the build VM over the LAN):**
+* *Probe with 1.0.0 still installed* (read-only, logged out): `POST /identity-manager/api/v2/auth/token` - good login
+  201 `{"access_token", "token_type"}`, token `exp - iat` = 28800 s on both, `maxSessionsPerUser` 100; **a wrong password
+  or unknown user: 400 `"dynamicDescription": "Invalid credentials"`, not 401** - the first 1.1.0 code would have said
+  "Login refused: Invalid credentials"; fixed in `kit.js` before the build (the dev stand-in and the UI scenario now
+  answer the same way). `restricted` matches path segments (`/apix`, `/apiv1` not restricted); the proxy does not
+  normalize `.`/`..` (`/./api/...`, `/public/../api/...` reach the app unchecked - the app routes them to 404; new unit
+  test `test_dot_segments_never_reach_the_api`). Forged token on `/api`: 401 from the proxy. [#121]
+* *API test with 1.1.0* (throwaway script, 61-62 checks per device, all OK on both; settings restored): off -> every
+  `/public/v1` GET 404 (also with a forged admin token), `/api` without token 401; on -> the GET routes 200 without a
+  token, `/status` view / anonymous / no user, a forged and the real admin token on `/public/v1` stay view; PUT/POST/
+  settings/values/maps/AMR list/app data below `/public/v1` with a forged admin token 404; the dot-segment paths with a
+  forged admin token never reach the API; kit-view / kit-operate / kit-configure log in at the identity manager and get
+  their role on `/api/v1` and view on `/public/v1`; switched off -> 404 at once.
+* *Browser test with 1.1.0* (headless Chromium, the page opened without a token like an IXON web view, the real identity
+  manager; 16 checks per device, all OK on both, no page errors; screenshots looked at): login screen; wrong password
+  -> "Wrong user name or password"; kit-view -> View only, no password in storage, Log out ends the identity manager
+  session (its token refused afterwards); admin -> settings; a token in sessionStorage like the menu link (kit-operate)
+  and that session ended on the device -> the next status poll shows the login with "Session expired"; kit-configure;
+  anonymous view (only `/public/v1` requests), the login offered there, log in / log out, switched off while viewing ->
+  the login screen.
+* *Found by it (32)*: the first 1.1.0 build left the page blank after Log out with the setting off - `kit.js`
+  `applyRole()` hid every `[data-role]` element the role may not see, `<body>` has `data-role` too, and only Log out
+  sets the role back to none. Locally the anonymous fallback hid it (a role comes back at once). Fixed, rebuilt, the
+  local UI scenario now logs out with the setting off as well.
+* `ui_check.py --device x7` and `--device x3` (the menu link's `?token=`) as admin and kit-view / kit-operate /
+  kit-configure: all OK. Logs clean; RSS X7 39.1 MB, X3 37.6 MB (HMI_Map, no AMRs; 1.0.0: 38.6 / 36.8).
+* The X3's first install attempt failed at the tool's login ("timed out") - the second went through; nothing changed.
+
+**Done by the user (2026-11-14):** the real IXON web view (their setup) - OK; a user without any of the app's view
+permissions on a device - "This user has no permission ..." as expected.
+
+**Open (31):**
+* the home screen widget on a real home screen (code unchanged since 1.0.0);
+* a login token is an identity manager session: Log out ends the one the login screen started, but a tab closed
+  without logging out leaves it until it expires (8 h; `maxSessionsPerUser` 100 [#110]).
+
+### 33. 1.2.0 on the devices (2026-11-15, X7 amd64 and X3 arm64)
+
+Clean snaps installed over 1.1.0 with `ctrlx.py install --service` (~30 s each); settings before and after: equal. The
+throwaway scripts of the 1.1.0 test, adapted to the user button (Log out in its account dialog):
+* *API test* (61 checks per device, all OK on both; settings restored): as for 1.1.0 - the server side is unchanged.
+* *Browser test* (headless Chromium, the page opened without a token, the real identity manager; 23 checks per device,
+  22 OK on both, no page errors; screenshots looked at): login screen, wrong password; kit-view -> "View only" pill, no
+  Log out in the help menu, user button "Logged in as kit-view", account dialog (who, "not change anything"), Log out
+  -> the login screen without Cancel or user button, the identity manager session ended; admin -> Settings, no role
+  pill, account dialog; a menu-link token ended on the device -> "Session expired"; kit-configure; anonymous view ->
+  "View only" pill, user button "Log in", the divider, only `/public/v1` requests, the user button at 390 px, the login
+  offered with Cancel, log in / Log out back to the anonymous view, switched off while viewing -> the login screen.
+  The one failure was the script's: it expected the anonymous view's button order for admin too, where Settings sits
+  between the divider and light/dark (`topbar-sep, btn-settings, btn-theme, btn-user, menu-wrap` - as designed).
+* `ui_check.py --device x7` and `--device x3` as admin and kit-view / kit-operate / kit-configure: all OK; screenshots
+  looked at (divider, user button, help menu without Log out). RSS X7 38.7 MB (VmRSS), X3 37.4 MB (System Analyzer;
+  HMI_Map; 1.1.0: 39.1 / 37.6).
+* **Seen, open**: anonymous view at 390 px - the title shrinks to the brand mark and an "A" (the "View only" and fleet
+  pills, the divider and three buttons take the row). The same in the local run of the user's UI check (kit.css, so
+  likely every app); cosmetic.
+* The X3's clock is ~11.5 h behind (`date -u` there 12:55 while the build VM had ~00:30 UTC the next day): its log
+  times are off. A device setting - not changed.
+
 ### Other gotchas from this app
 
 * **Widget login** [#53, #57]: not in the SDK docs. The ctrlX UI (rexroth-deviceadmin 4.6) keeps the token in
@@ -245,6 +336,10 @@ has no value editor, so only API users see the flag. Open: let `canWrite` follow
 
 ## Not tested yet
 
+* **1.2.0** (2026-11-15, kit.js / kit.css of template 0.8.0: the user button with Log out, the "View only" pill, the
+  top bar divider): `check.sh`, `ui_check` admin + `--role reader` (login, account dialog, anonymous view, 390 px)
+  locally and the user's look through the dev proxy; on the X7 and X3 since 2026-11-15 (33) - not through IXON (the
+  server side is 1.1.0's, which the user tested through IXON).
 * **A real PLC or fleet manager** writing any of the nodes, incl. the per-AMR nodes and PLC number types (REST only).
 * **0.5.0 on the real CORE**: map drop-down, upload through the reverse proxy, the 208 x 356 m map (load, tiles, RSS,
   simulation). Bigger than recorded: nothing near the 64 MB upload limit or 100 million cells.
@@ -274,6 +369,9 @@ has no value editor, so only API users see the flag. Open: let `canWrite` follow
 * **Long runs** (hours/days): memory growth, the path history at its 200,000-point cap.
 * **Save/load of a ctrlX configuration** with the AMR list and large map files (size, time): not recorded.
 * **Wildcard node**: whether `/**` alone covers the parent address [#88].
+* ~~**1.1.0 through IXON** and with a user without the app's scopes on a device (issue 31)~~ - done by the user
+  2026-11-14 (both OK). Done on the X7 and X3 before: login screen against the real identity manager, anonymous view,
+  reverse proxy and `/public/v1`, menu link, roles.
 
 ## Diagnostics
 
@@ -302,6 +400,7 @@ tools/ctrlx.py dl-read ctrlx-amr-fleet/fleet/last-error
 tools/ctrlx.py dl-read ctrlx-amr-fleet/fleet/rejected
 tools/ctrlx.py dl-read ctrlx-amr-fleet/map/info
 tools/ctrlx.py api GET /ctrlx-amr-fleet/api/v1/map
+curl -sk --noproxy '*' -w ' %{http_code}\n' https://<core>/ctrlx-amr-fleet/public/v1/status   # 404 = anonymous view off
 ```
 
 Measuring notes: `tracemalloc` slows allocation-heavy code ~5-20x, so time without it [#59, #92]. `f.read(limit)` shows up

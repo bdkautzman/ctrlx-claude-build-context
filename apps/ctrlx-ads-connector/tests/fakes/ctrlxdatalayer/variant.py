@@ -101,7 +101,7 @@ UNFREED_REFS = set()   # test hook: VariantRef(None) whose native variant nobody
 class VariantRef:
     """Like the real one (ctrlxdatalayer 3.5.0 / 3.6.0): ProviderNode wraps a callback's request data in it. Without
     data (every read) the real Variant.__init__ creates a NEW native variant, and VariantRef never deletes it (its
-    __del__ and __exit__ do nothing) - only close() frees it (gotchas #121). With data it only refers to the
+    __del__ and __exit__ do nothing) - only close() frees it (gotchas #127). With data it only refers to the
     caller's variant: close() does nothing."""
 
     def __init__(self, ref=None):

@@ -1,13 +1,14 @@
 // Network Scanner web UI - this app's page. Plain JS, no build step, no CDN (devices are often offline).
 // The shared parts (token + API calls, downloads, roles, settings drawer, tabs, help menu + tutorial, About,
-// light/dark) are in kit.js - see the list at its top. Roles (user's split 2026-11-10): view = scans and reports,
+// light/dark, the login screen) are in kit.js - see the list at its top. Roles (user's split 2026-11-10): view = scans and reports,
 // operate = start / abort / delete scans, configure = profiles, whitelist / blacklist and settings.
 "use strict";
 
 (function () {
   const { $, el, api, can, showBanner } = Kit;
   async function download(path, fallbackName) {   // PDF / CSV / JSON with the token (kit.js)
-    try { await Kit.download(path, fallbackName); } catch (e) { alert("Download failed: " + e.message); }
+    try { await Kit.download(path, fallbackName); }
+    catch (e) { if (!e.sessionLost) alert("Download failed: " + e.message); }   // 401: kit.js shows the login
   }
   const SVG_NS = "http://www.w3.org/2000/svg";
   function svg(tag, attrs) {
@@ -813,10 +814,15 @@
       text: "General, scan size and history limits, colors. Stored in the ctrlX app data, so they are saved and loaded with " +
         "configurations.", act: () => settings.open() },
     { title: "Your permission", when: () => !can("configure"), target: () => $("role"),
-      text: () => can("operate") ? "Operator: you may start, abort and delete scans, but not change profiles, lists or settings."
+      text: () => Kit.anonymous ? "View only, without login: you see the scans and download reports, but can't start any. The user button logs " +
+        "you in with your ctrlX user for more."
+        : can("operate") ? "Operator: you may start, abort and delete scans, but not change profiles, lists or settings."
         : "View only: you see the scans and download reports, but can't start any. Ask an administrator for more." },
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode. Each browser keeps its own choice." },
+    { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),
+      text: () => Kit.anonymous ? "Log in with your ctrlX user to do more than look."
+        : "Shows who is logged in on this page and the permission; Log out ends the login here." },
     { title: "Help", target: () => $("btn-help"),
       text: "Start this tour again, open the app's page, or see About: version, author, license." },
   ]);
@@ -838,8 +844,10 @@
   function schedulePoll(ms) {
     clearTimeout(pollTimer);
     pollTimer = setTimeout(async () => {
-      await refreshStatus();
-      if (S.tab === "datalayer") refreshValues();
+      if (Kit.hasSession) {                        // not while the login screen waits (kit.js)
+        await refreshStatus();
+        if (S.tab === "datalayer") refreshValues();
+      }
       const running = S.status && S.status.scan && S.status.scan.running;
       schedulePoll(document.hidden ? 15000 : (running ? 2000 : 5000));
     }, ms);
@@ -858,5 +866,12 @@
     Kit.ready();                                   // for tools/ui_check.py (screenshots wait for it)
     schedulePoll(S.wasRunning ? 2000 : 5000);
     window.addEventListener("resize", () => { if (S.tab === "history") renderChart(); });
+    // logged in, logged out (kit.js): the role changes the run card, Delete, the profiles and lists at once
+    document.addEventListener("kit:session", async () => {
+      await refreshStatus();
+      await loadSettings();
+      await loadHistory();
+      if (S.resultId) loadScan(S.resultId);
+    });
   })();
 })();

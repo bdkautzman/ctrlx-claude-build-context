@@ -41,7 +41,7 @@ measurements, error texts), what was tried and what is still open, so a later an
 | 14 | Read speed: the fastest poll interval is 20 ms (settings limit); every node of a controller is read in one ADS sum read per cycle | **measured** (0.1.1, X7 + X3, 2026-11-25): 20 ms holds on both, also with 98 nodes; see "Read speed" | slower interval / fewer nodes on an X3 with many nodes; every PLC value (10 ms task) only with ADS notifications or a buffer in the PLC (not in v0.1) |
 | 15 | PLC browser: a struct / array / namespace whose members were nodes showed "Not in the Data Layer" and "Add its N values" (adding failed: address already used) | fixed (2026-11-25, found while working through the user's UI notes): its details list the nodes below it, with "Remove", no "Add" | - |
 | 16 | Data Layer folder of the PLC variables renamed `plc/` -> `connections/` | changed in 0.2.0 (user's choice 2026-11-25); device results of 0.1.x below name the old addresses | clients of the old addresses: use `connections/...` |
-| 17 | **Memory grew 4.4 MB/h** (X7, 0.2.0, 2026-11-25) while WebIQ polled `connections/.../iCounter`: every Data Layer read of an app node leaked ~70 B of native memory (ctrlxdatalayer `VariantRef`) | fixed in 0.2.1 (`frees_request`, gotchas #121); see 17 | - |
+| 17 | **Memory grew 4.4 MB/h** (X7, 0.2.0, 2026-11-25) while WebIQ polled `connections/.../iCounter`: every Data Layer read of an app node leaked ~70 B of native memory (ctrlxdatalayer `VariantRef`) | fixed in 0.2.1 (`frees_request`, gotchas #127); see 17 | - |
 
 ## Details
 

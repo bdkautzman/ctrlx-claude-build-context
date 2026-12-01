@@ -2,6 +2,68 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 1.2.0
+
+- **Top bar** (the user's UI note 2026-11-15, kit.js / kit.css of template 0.8.0): **"View only"** in the anonymous
+  view is the role pill now, a status like "Simulation" and "5 AMRs · live" (was the clickable "View only · Log in");
+  a new **user button** (user icon, the size of light/dark and help, between them) opens the login, or - logged in - a
+  dialog with who is logged in, the permission and **Log out** (moved out of the help menu); a thin divider between the
+  status pills and the buttons (hidden while the top bar wraps on a narrow screen).
+- Tutorial: "Your permission" points at the role pill, a new step "Your login" for the user button, Help no longer
+  mentions Log out. `tests/ui_scenario.py` `remote_access`: the account dialog, the user button in the anonymous view.
+- Server side unchanged (its own anonymous view routes since 1.1.0).
+- Clean amd64 + arm64 snaps built 2026-11-15 (`ctrlx_check --snap`: 0 errors, 0 warnings; 9.2 / 8.6 MB); installed
+  and tested on the X7 and X3 2026-11-15 (KNOWN-ISSUES 33).
+
+## 1.1.0
+
+- **Remote access through IXON etc.** (user's request 2026-11-13): opened through an IXON portal's web view (or a
+  bookmark) the page showed "Session expired or no token - please reopen this app from the ctrlX menu": such a link
+  opens `https://<core>/ctrlx-amr-fleet/` without the `?token=` of the ctrlX menu link, and the restricted `/api`
+  answered 401. Now (README "Remote access"):
+  - **New setting `access.anonymousView`** "Allow anonymous view access" (default off, configure role, app data:
+    saved and loaded with configurations; old configurations load with it off).
+  - **Public, read-only routes** `GET /ctrlx-amr-fleet/public/v1/status`, `/view-config`, `/fleet[?since=]`,
+    `/fleet/path?id=`, `/map`, `/map/tiles/...` - the handlers of the view routes. Only while the setting is on (read on
+    every request, no restart): otherwise 404 for every `/public/v1` path. Always the view role: the path is not
+    restricted, so an `Authorization` header is never read there (a made-up admin token gets nothing more). Nothing
+    else below `/public/v1` (no writes, `/values`, `/settings`, `/maps`, `/amr-list`, `/appdata`). The manifest is
+    unchanged: `/ctrlx-amr-fleet/api` stays restricted, `/public` is not added. `/status` answers `anonymous`.
+  - **Page** (`www/kit.js` / `kit.css`): token from the URL, else the tab's kept one, else the ctrlX UI's
+    `sessionStorage["idm_token"]`. Without a token: anonymous view (API base `/public/v1`, view-only controls, a
+    *View only · Log in* button) or a **login screen** in the kit's look, light and dark. It logs in at the
+    identity manager on the same site (`POST /identity-manager/api/v2/auth/token`) and keeps only the token: "Wrong
+    user name or password" for a 401 there, "This user has no permission for AMR Fleet View" when the app answers 403.
+  - **401 → login** instead of the "reopen from the ctrlX menu" banner (also for map uploads, now through
+    `Kit.upload`), with "Session expired - please log in again"; requests wait while the login screen is open.
+    Switching the setting off while someone views: the next status poll shows the login.
+  - **Log out** in the help menu: forgets the token (and ends the identity manager session the login screen started,
+    gotchas #110); the ctrlX UI's `idm_token` is left alone, but the tab doesn't take it again.
+  - ctrlX OS 4.6 answers a wrong password with **HTTP 400** `"dynamicDescription": "Invalid credentials"`, not the 401
+    of its REST spec (X7, X3, 2026-11-13; gotchas #121): the page tells it from "Too many sessions" by that text.
+- **Kit fix** (also in the template's `kit.js`, latent there): `applyRole()` hid every `[data-role]` element the role
+  may not see - `<body>` carries `data-role` too, so with no role (after Log out) the whole page went blank behind the
+  login dialog. Found on the X7 with the first 1.1.0 build; fixed before hand-over (`[data-role]:not(body)`).
+- Dev only: `./run-local.sh --login` (`APP_DEV_LOGIN=1`): the API needs a token like on a device and the dev server
+  stands in for the identity manager's login with fixed users (`src/app/dev_login.py`, never in the snap);
+  `APP_DEV_TOKEN_SECONDS` shortens the tokens. The UI feedback overlay works in both modes.
+- Tests: `tests/test_public_access.py` (setting off → 404 everywhere, also with a forged admin token; on → the GET
+  routes without a token, same answers as the view role; writes/settings/values → 404; forged token stays view; toggle
+  without restart; `/api` still needs a token; the dev login); `tests/ui_scenario.py` `--role reader`: login screen,
+  wrong password, no permission, 401 → login, anonymous view, log in / log out there, switched off while viewing.
+- Unchanged: the ctrlX menu link, the home screen widget, roles and scopes, the `/api/v1` routes.
+- **Tested on the real X7 (amd64) and X3 (arm64)** 2026-11-13/14 with clean builds of both snaps (`--service` installs,
+  previous state OPERATING restored): the identity manager and the reverse proxy probed, the public routes, the setting
+  and forged tokens through the API, the page without a token against the real identity manager in headless Chromium
+  (login, wrong password, log out, session ended on the device, anonymous view, switched off while viewing), and
+  `ui_check --device` (menu link) as admin and the three test users - all OK (`KNOWN-ISSUES.md` 29-32).
+- **Tested by the user 2026-11-14:** through a real IXON web view, and with a user that has none of the app's
+  permissions ("This user has no permission ...") - both OK. The UI checked on the `run-local.sh --login` page.
+- Handed over like 1.0.0 as **one file for both architectures** (user's go-ahead 2026-11-14):
+  `ctrlx-amr-fleet_1.1.0.app` (17.9 MB, unsigned, `tools/make-app.sh`) with exactly the two clean snaps tested above;
+  `check.sh --release` OK for both. The X7 and X3 run the same content (hashes of `www/`, the app code and
+  `snap.yaml` compared on the devices), so the file was not installed again. Tag `ctrlx-amr-fleet/v1.1.0`.
+
 ## 1.0.0
 
 - **First release** (user's request 2026-11-12): the app as of 0.6.0, no code changes - version 1.0.0.

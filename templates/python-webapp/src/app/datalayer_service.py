@@ -204,7 +204,7 @@ def frees_request(callback):
     ctrlxdatalayer 3.5.0 / 3.6.0 (ProviderNode) hands it over as VariantRef(c_data). A read has no data: c_data is NULL,
     so Variant.__init__ creates a NEW native variant, and VariantRef never deletes it (__del__ / __exit__ do nothing):
     ~70 B of native memory per read, invisible to tracemalloc (X7 2026-11-25: +4.4 MB/h with WebIQ polling one node,
-    gotchas #121). close() frees exactly that one; for request data of a client (writes) it does nothing.
+    gotchas #127). close() frees exactly that one; for request data of a client (writes) it does nothing.
 
     WORKAROUND FOR A LIBRARY BUG - remove it once a ctrlx-datalayer release fixes it: upstream issue text, test
     script and the removal steps in docs/ctrlx/upstream-issues/ctrlxdatalayer-provider-read-leak.md."""

@@ -130,4 +130,13 @@ RULES = {
     "simulation.amrCount": {"label": "Simulated AMRs", "min": 1, "max": 200,
                             "help": "Up to 200 (performance tests); they need room: a few per 100 m² of free floor."},
     "simulation.speedMps": {"label": "Simulation speed [m/s]", "min": 0.05, "max": 10.0},
+    # user's request 2026-11-13 (remote access through IXON): web_server.py _public, README "Remote access"
+    "access": {"label": "Access"},
+    "access.anonymousView": {
+        "label": "Allow anonymous view access",
+        "help": "On: anyone who can reach this ctrlX CORE's web server - the plant network, IXON or other remote "
+                "access users - can see the map and the fleet without logging in (view only: no settings, no "
+                "writes); the page offers a login for more. Off: a page opened without the ctrlX menu asks for a "
+                "ctrlX login. Takes effect at once.",
+    },
 }

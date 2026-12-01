@@ -1,7 +1,7 @@
 """Dev-only UI feedback notes: Alt+click an element of the page, type a note (never active in the snap).
 
-run-local.sh sets APP_DEV_FEEDBACK to the kit's tools/ui-feedback/overlay.js; together with APP_DEV_NO_AUTH=1
-(config.DEV_FEEDBACK_JS) the local dev web server then
+run-local.sh sets APP_DEV_FEEDBACK to the kit's tools/ui-feedback/overlay.js; together with APP_DEV_NO_AUTH=1 or
+APP_DEV_LOGIN=1 (config.DEV_FEEDBACK_JS) the local dev web server then
   - adds <script src="/<snap>/__dev/feedback.js" defer> to every HTML page it serves,
   - serves that script and keeps the notes in <project>/.dev/feedback.json (git-ignored):
       GET    /<snap>/__dev/feedback          {"version": 1, "items": [...]}
@@ -29,7 +29,7 @@ _lock = threading.Lock()
 
 
 def enabled():
-    return bool(config.DEV_NO_AUTH and config.DEV_FEEDBACK_JS)
+    return bool((config.DEV_NO_AUTH or config.DEV_LOGIN) and config.DEV_FEEDBACK_JS)
 
 
 def script_tag():

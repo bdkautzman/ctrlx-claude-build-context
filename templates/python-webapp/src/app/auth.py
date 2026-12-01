@@ -13,10 +13,15 @@ Roles (each includes the ones before it; the scopes are declared in the package 
   view       <snap>.web.all.r       status, values, results
   operate    <snap>.web.operate.x   + write runtime values, start/stop/trigger actions
   configure  <snap>.web.all.rw      + settings (and the ctrlX admin scope rexroth-device.all.rwx)
-Every API route calls require(headers, <role>). Writes through the Data Layer itself are not
-affected: there the ctrlX user's Data Layer permissions apply.
+Every API route calls Handler._require(<role>) (web_server.py), which calls require(headers, <role>) on /api.
+Writes through the Data Layer itself are not affected: there the ctrlX user's Data Layer permissions apply.
 
-If you ever add a path outside <prefix>/api that returns data, add it to "restricted".
+If you ever add a path outside <prefix>/api that returns data, add it to "restricted". The one deliberate exception:
+the anonymous view below <prefix>/public/v1 (remote access, only while the setting access.anonymousView is on -
+web_server.py _public). It never calls anything in this module: on an unrestricted path nobody checked the token's
+signature, so a made-up token could claim any scope - _public drops the Authorization header, and _require() answers
+as the view role there (a route that needs more: 404). Never remove <prefix>/api from "restricted", and never read
+scopes on an unrestricted path.
 """
 
 import base64
@@ -69,7 +74,7 @@ def _payload(headers):
         raise AuthError(401, "Malformed bearer token")
     exp = payload.get("exp")
     if isinstance(exp, (int, float)) and exp < time.time():
-        raise AuthError(401, "Token expired - reopen the app from the ctrlX menu")
+        raise AuthError(401, "Token expired - log in again")
     return payload
 
 

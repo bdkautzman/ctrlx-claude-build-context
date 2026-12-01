@@ -48,7 +48,7 @@ Client (reading/writing other nodes): the template's `DataLayerClient` (template
   thread → protect shared state with a lock, return quickly (no blocking I/O).
 * **Close the request `data` of on_create / on_read / on_write after the callback** (template:
   `ProviderNodeCallbacks(frees_request(self._on_read), ...)` in `datalayer_service.py`). The library hands it over as
-  `VariantRef`; for a read (no data) that creates a native variant nobody deletes: ~70 B per read otherwise, gotchas #121.
+  `VariantRef`; for a read (no data) that creates a native variant nobody deletes: ~70 B per read otherwise, gotchas #127.
 * `on_write`: check `data.get_type()` against the node type (→ `Result.TYPE_MISMATCH`),
   validate range (→ `Result.INVALID_VALUE`), read-only → `Result.PERMISSION_DENIED`.
 * Template: `NodeSpec(on_write=fn)` runs **before** the value is stored (template ≥ 0.1.5); raise
@@ -94,8 +94,10 @@ a place where values change on the way. The user ruled that out.
 | ARRAY [..] OF \<type\> | `array-of-<type>` | `ar<type>`, e.g. `arint16`; float32: `arfloat32` = `arfloat` (reads say `arfloat`) | `max_items`; `minimum`/`maximum`/`max_length` per element |
 | TIME, DATE, DT, TOD, STRUCT | not in the template | | a STRUCT as separate nodes or a JSON node (`json=True`); time values as int64 (ms or ns, say which in `unit`) |
 
-* The mapping is the one of `reference/example-apps/datalayer.ab` (CIP tags → Data Layer). **Not verified with a
-  ctrlX PLC yet** (no PLC app on the X3). Verified on the X3 (template 0.4.0, 2026-11-08): the float32 array node
+* The mapping is the one of `reference/example-apps/datalayer.ab` (CIP tags → Data Layer). **Confirmed for a ctrlX PLC's
+  own variables** (X3, 2026-11-16, gotchas #124): BOOL `bool8`, INT `int16`, DINT `int32`, REAL `float32` (REST reads
+  say `float`), STRING `string`; an app read and wrote them through `DataLayerClient` (ctrlx-simple-hmi). A PLC program
+  writing into an app's node: still not tried. Verified on the X3 (template 0.4.0, 2026-11-08): the float32 array node
   `values/limits` takes REST writes as `arfloat32` and `arfloat` and refuses `arfloat64` / `ardouble`
   (`DL_TYPE_MISMATCH`); through `DataLayerClient` float32 into a float64 node and int32 into float64 are refused too.
   A scalar float32 node was not on the device yet (REST spec: `float32`, reads `float`).

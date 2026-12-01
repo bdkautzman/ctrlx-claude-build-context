@@ -10,7 +10,7 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
   the app grew 4.4 MB/h (18.6 -> 39.6 MB anon in 5 h) while WebIQ polled `connections/.../iCounter`. Cause: the
   `ctrlxdatalayer` library (3.5.0 in the snap, same code in 3.6.0) wraps a provider callback's request data in a
   `VariantRef`; a read has none, so it creates a new native variant that it never deletes. The provider callbacks
-  now close that data after every create / read / write (`frees_request`, from the template; gotchas #121).
+  now close that data after every create / read / write (`frees_request`, from the template; gotchas #127).
   Verified with 0.2.1: X7 0.00 MB/h over 12 min with WebIQ reading, 0 B per REST read on the X7 and the X3.
 ## 0.2.0 - 2026-11-25 (clean builds for amd64 + arm64)
 

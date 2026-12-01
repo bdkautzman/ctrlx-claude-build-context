@@ -28,7 +28,7 @@ Browser ──HTTPS──► ctrlX reverse proxy (port 443) ──HTTP over Unix
 
 1. Menu link `"/<name>/?token=${bearertoken}"` → ctrlX inserts the user's JWT.
 2. `www/kit.js` (apps before template 0.2.0: `www/app.js`) moves the token from the URL to `sessionStorage` (removes it from history) and
-   sends `Authorization: Bearer <token>` with every API call.
+   sends `Authorization: Bearer <token>` with every API call. Opened without a token: "Login and remote access" below.
 3. Manifest `restricted: ["/<name>/api"]` → the proxy validates signature/expiry of the token
    for those paths and rejects invalid ones.
 4. The app reads the `scope` claim (list) from the JWT payload **without** signature
@@ -38,7 +38,59 @@ Browser ──HTTPS──► ctrlX reverse proxy (port 443) ──HTTP over Unix
 6. Static files are unrestricted (the page must load without a header) → **never put data or
    secrets into static files**; anything data-bearing goes under `/api`.
 
-Token lifetime is limited; on 401 the UI tells the user to reopen the app from the ctrlX menu.
+Token lifetime is limited (8 h on the test devices); on 401 kit.js forgets the token and shows its login screen
+(template 0.7.0; before: a banner "reopen the app from the ctrlX menu").
+
+## Login and remote access (template 0.7.0 / 0.8.0; ctrlx-amr-fleet 1.1.0, user's request 2026-11-13)
+
+An IXON web view, a bookmark or a typed URL opens `https://<core>/<snap>/` itself: no `?token=`, and `sessionStorage`
+is per site and tab, so nothing kept either (gotchas #121). `kit.js` handles it, the app's code doesn't change:
+1. Token, the first one found: the URL → `sessionStorage["<snap>.token"]` (this tab, reload or an earlier login) →
+   `sessionStorage["idm_token"]` (the ctrlX UI's own login in this tab).
+2. None: `GET /<snap>/public/v1/status`. **404** (setting `access.anonymousView` off) → the kit's **login screen** (a
+   `<dialog>`, the page stays covered): `POST /identity-manager/api/v2/auth/token` `{"name", "password"}` on the same
+   site → `access_token`; only the token is kept, never the password. A wrong password answers **400 "Invalid
+   credentials"** on ctrlX OS 4.6 (not 401) → "Wrong user name or password". Then `GET /api/v1/status` with the new
+   token: 403 → "This user has no permission for <app>" (and the session is ended again). **200** → the anonymous view
+   (below).
+3. A 401 later (expired, logged out elsewhere) → the token is forgotten, the login comes back with "Session expired -
+   please log in again". The **user button** (`#btn-user`, a user icon between light/dark and help; template 0.8.0,
+   the user's note 2026-11-15 - it was "Log out" in the help menu) opens a dialog with who is logged in, the
+   permission and **Log out** while there is a token; in the anonymous view it opens the login. Log out forgets the
+   token (the ctrlX UI's `idm_token` stays, but this tab no longer takes it) and ends a session the login screen
+   started (`DELETE /auth/token`, the identity manager limits sessions per user, #110).
+4. `Kit.api` / `download` / `upload` / `fetchApi` wait while there is no session; `Kit.poll` skips;
+   `document` gets the event `kit:session` after a login / log out (reload role-dependent parts there);
+   `Kit.hasSession`, `Kit.anonymous`, `Kit.login()`, `Kit.logout()`.
+5. Locally: `./run-local.sh --login` (`APP_DEV_LOGIN=1`) needs a token like the device and answers the login itself
+   (`src/app/dev_login.py`: kit-admin, kit-configure, kit-operate, kit-view, kit-none = no permission; the password is
+   the user name; `APP_DEV_TOKEN_SECONDS=60` for "Session expired"). Without `--login` (`APP_DEV_NO_AUTH=1`) the dev
+   server answers `GET /public/v1/status` with `"anonymous": false`, so the page uses `/api/v1` without a token.
+   UI test: `ui_check.py <app> --role reader` ends with the login screen (`tests/ui_scenario.py` `login`).
+
+**Anonymous view (every app since template 0.8.0, the user's request 2026-11-15; an exception to "data only below
+`/api`"):** read-only routes below `/<snap>/public/v1` for people without a login (a plant screen, IXON users without
+a ctrlX user) - what a view user sees. The template's `web_server.py`: `_public` → `_api` with `self._anonymous`;
+every route asks `self._require(role)` (never `auth.require` directly; `tests/test_login.py` checks it), which gives
+the view role there and 404 for a route that needs more; POSTs that only read go into `PUBLIC_READ_POSTS`. First in
+ctrlx-amr-fleet 1.1.0, which keeps its own `_view_route` list (`tests/test_public_access.py`). Rules:
+* Only behind a configure-only setting (default off), read on every request: off → 404 for every `/public/v1` path,
+  exactly like a path that doesn't exist.
+* `/public/v1` is **not** restricted, so the reverse proxy checks no token there: those routes **never read the
+  `Authorization` header** (auth.py reads scopes without checking signatures; a made-up token could claim admin).
+  Always the view role: `/status` answers `"anonymous": true`, user `""`, `canOperate` / `canConfigure` false.
+* GET routes of the view role (and the reads with a body in `PUBLIC_READ_POSTS`), through the same handlers as on
+  `/api/v1`; never settings, writes (also not `PUT /values`, which view users may get: `canWrite` is false there),
+  uploads or app data. A GET route must not change anything - the anonymous view may call it.
+* Never add `/public` to `restricted` (the login screen depends on the 404/200 there), never remove `/api` from it, and
+  never normalize `.` / `..` in the router (the proxy doesn't either: `/<snap>/public/../api/...` arrives unchecked).
+  Unit tests: every `/public/v1` route 404 when off (also with a forged admin token), a forged admin token stays view
+  when on, the dot-segment paths 404, the manifest restricts `/api` only.
+* In the page: the role pill says "View only" (a status, not a button), the user button offers the login; switching
+  the setting off while someone views brings up the login screen (the next status poll gets 404).
+* Top bar (template 0.8.0): the status pills | the buttons (settings, light/dark, user, help) - kit.js puts a thin
+  divider between the two groups and hides it while the bar wraps (narrow screens).
+Verified on the X7 and X3 (LAN) and through a real IXON web view (the user, 2026-11-14).
 
 ## Roles: view / operate / configure (template 0.2.0, user's request 2026-11-07)
 
@@ -122,7 +174,8 @@ request limit), `Kit.download` / `Kit.upload`, `Kit.refreshStatus` (title, versi
 `data-role` elements), the **settings drawer** (`Kit.setupSettings`: form generated from `GET /settings/meta`,
 slides in from the right, configure role only), the **help menu + tutorial** (`Kit.setupHelp(steps)`: a card that
 steps through the page's controls and rings each one, "Show me" actions, ← → keys; from ctrlx-amr-fleet and
-ctrlx-core-connector), `Kit.ready`, `Kit.poll` (skips while the tab is hidden), icons (`Kit.icon`, `<use href="#i-...">`).
+ctrlx-core-connector), `Kit.ready`, `Kit.poll` (skips while the tab is hidden), icons (`Kit.icon`, `<use href="#i-...">`),
+the login screen, log out and the anonymous view (template 0.7.0, "Login and remote access" above).
 The list of functions is at the top of `kit.js`.
 
 Since 2026-11-09 (user's request):
@@ -155,6 +208,17 @@ Since 2026-11-09 (user's request):
   0.3.0, Core Connector 0.3.0, Network Scanner 0.2.0, System Analyzer 0.2.0); a newer kit.js is copied into each
   `www/`. Core Connector's `www/common.js` only maps its old names to `Kit`; AMR Fleet keeps its own help menu
   entries and map tutorial.
+* kit.js of template 0.7.0 (login, log out, anonymous view; 2026-11-14) is in all five apps: AMR Fleet 1.1.0 (with its
+  anonymous view), Barcode Reader 0.4.0, Core Connector 0.4.0, Network Scanner 0.3.0, System Analyzer 0.3.0 (login
+  screen only, 2026-11-14). An app that takes it over also needs the server side: `/public/v1` → 404 (with the dev
+  `/status` answer for `APP_DEV_NO_AUTH`), and `Kit.API` / `Kit.token` are getters now (read them when needed, don't
+  copy them at load).
+* kit.js of template 0.8.0 (the user button with Log out, the top bar divider; 2026-11-15) is in all five apps, and
+  the anonymous view in all of them: AMR Fleet 1.2.0 with its own server side (since 1.1.0), Barcode Reader 0.4.0,
+  Core Connector 0.4.0, Network Scanner 0.3.0 and System Analyzer 0.3.0 with the template's (`_require`, setting
+  `access.anonymousView`; everything a view user sees, the user's choice 2026-11-15; Core Connector lists
+  `POST /cores/<id>/values`, Network Scanner `POST /estimate` in `PUBLIC_READ_POSTS`). A newer kit.js needs the app's
+  tutorial to point at `#role` / `#btn-user` instead of `#btn-login` / `#btn-logout`.
 
 ## Home screen widgets (`uiExtensions.dashboard`) - verified on ctrlX OS 4.6 (COREvirtual, 2026-10-23), see `apps/ctrlx-amr-fleet`
 

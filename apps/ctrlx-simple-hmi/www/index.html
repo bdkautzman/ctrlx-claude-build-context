@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simple HMI</title>
+  <!-- Relative URLs only: the page is served below /<snap-name>/ by the ctrlX reverse proxy.
+       kit.css / kit.js: the kit's shared UI parts (don't edit them in an app); style.css / app.js: this app. -->
+  <link rel="stylesheet" href="vendor/uPlot.min.css">
+  <link rel="stylesheet" href="kit.css">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:,">
+</head>
+<!-- data-ui-ready: app.js sets "true" once the data is shown; tools/ui_check.py waits for it -->
+<body data-ui-ready="false">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1 id="app-title">Simple HMI</h1>
+      <span id="app-version" class="muted"></span>
+    </div>
+    <div class="topbar-right">
+      <!-- only shown to users who may not do everything ("View only", "Operator") -->
+      <span id="role" class="pill pill-role" hidden></span>
+      <span id="conn" class="pill pill-unknown" title="Data Layer connection">Data Layer: …</span>
+      <!-- data-role="configure": only users who may change settings see it (kit.js) -->
+      <button type="button" id="btn-settings" class="btn btn-small btn-with-icon" data-role="configure" hidden
+              title="Settings" aria-label="Settings" aria-controls="drawer" aria-expanded="false"><svg class="ic"><use href="#i-sliders"/></svg><span class="btn-label">Settings</span></button>
+      <!-- light / dark for this browser, every role (kit.js sets the icon, title and aria-pressed) -->
+      <button type="button" id="btn-theme" class="btn btn-small btn-theme" title="Switch to dark mode"
+              aria-label="Dark mode" aria-pressed="false"><svg class="ic"><use href="#i-moon"/></svg></button>
+      <div class="menu-wrap">
+        <button type="button" id="btn-help" class="btn btn-small btn-help" title="Help" aria-label="Help"
+                aria-haspopup="menu" aria-expanded="false" aria-controls="help-menu"><svg class="ic"><use href="#i-help"/></svg></button>
+        <div id="help-menu" class="menu" role="menu" aria-label="Help" hidden>
+          <a role="menuitem" id="help-page" href="https://github.com/bdkautzman" target="_blank" rel="noopener noreferrer"><svg class="ic"><use href="#i-external"/></svg>App page</a>
+          <button type="button" role="menuitem" id="btn-tutorial"><svg class="ic"><use href="#i-play"/></svg>Tutorial</button>
+          <!-- About: name, version, author, license, AI note from GET /status (kit.js builds the dialog) -->
+          <button type="button" role="menuitem" id="btn-about"><svg class="ic"><use href="#i-info"/></svg>About</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- pages: tabs under the top bar (kit.js Kit.setupTabs) -->
+  <nav class="tabs" id="tabs" aria-label="Pages">
+    <a href="#motion">Motion</a>
+    <!-- the badge: alarms in the list (alarms.js; red with an error, orange with warnings only) -->
+    <a href="#alarms" id="tab-alarms">Alarms<span id="alarm-badge" class="tab-badge" hidden></span></a>
+    <a href="#recipes">Recipes</a>
+  </nav>
+
+  <div id="banner" class="banner" hidden></div>
+  <!-- the PLC connection and missing PLC variables (app.js; #banner is kit.js's: the app's own connection) -->
+  <div id="plc-banner" class="banner" role="status" hidden></div>
+
+  <main>
+  <!-- one card per axis, built by app.js from #axis-tpl (master, slave) -->
+  <div class="page axes" data-page="motion" id="axes"></div>
+
+  <!-- Alarms (alarms.js): two per axis - the axis error (stays until acknowledged) and the velocity warning. Tables
+       in the style of the kit template's (user, 2026-12-01) -->
+  <div class="page list-page" data-page="alarms" hidden>
+    <section class="card list-card" aria-labelledby="alarms-h">
+      <div class="list-bar">
+        <h2 id="alarms-h">Alarms</h2>
+        <span class="spacer"></span>
+        <div class="seg" role="group" aria-label="Levels shown">
+          <button type="button" class="btn seg-btn" id="flt-error" data-level="error" aria-pressed="true" aria-label="Errors"><svg class="lvl"><use href="#i-lvl-error"/></svg><span class="seg-label">Errors</span><span class="seg-count" id="cnt-error"></span></button>
+          <button type="button" class="btn seg-btn" id="flt-warning" data-level="warning" aria-pressed="true" aria-label="Warnings"><svg class="lvl"><use href="#i-lvl-warning"/></svg><span class="seg-label">Warnings</span><span class="seg-count" id="cnt-warning"></span></button>
+          <button type="button" class="btn seg-btn" id="flt-notification" data-level="notification" aria-pressed="true" aria-label="Notifications"><svg class="lvl"><use href="#i-lvl-notification"/></svg><span class="seg-label">Notifications</span><span class="seg-count" id="cnt-notification"></span></button>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="btn btn-with-icon" id="alarm-filter-btn" aria-haspopup="dialog" aria-expanded="false"
+                  aria-controls="alarm-filter"><svg class="ic"><use href="#i-filter"/></svg>Filter<span class="filter-dot" id="alarm-filter-dot" hidden></span></button>
+          <div class="menu filter-pop" id="alarm-filter" role="dialog" aria-label="Filter the alarms" hidden>
+            <div class="field"><label for="flt-group">Group</label><select id="flt-group"></select></div>
+            <div class="field"><label for="flt-state">State</label>
+              <select id="flt-state">
+                <option value="">All</option>
+                <option value="active">Active</option>
+                <option value="gone">Gone, waiting for acknowledgement</option>
+                <option value="unack">Not acknowledged</option>
+              </select></div>
+            <div class="field"><label for="flt-text">Text</label><input type="text" id="flt-text" placeholder="Description contains"></div>
+            <div class="actions"><button type="button" class="btn" id="flt-clear">Clear filter</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="list-table alarm-table">
+          <thead><tr>
+            <th class="c-level" aria-sort="none"><button type="button" class="sort" data-sort="level">Level<svg class="ic"><use href="#i-sort"/></svg></button></th>
+            <th class="c-id" aria-sort="none"><button type="button" class="sort" data-sort="id">ID<svg class="ic"><use href="#i-sort"/></svg></button></th>
+            <th class="c-text">Description</th>
+            <th class="c-comes" aria-sort="none"><button type="button" class="sort" data-sort="comes">Comes<svg class="ic"><use href="#i-sort"/></svg></button></th>
+            <th class="c-group" aria-sort="none"><button type="button" class="sort" data-sort="group">Group<svg class="ic"><use href="#i-sort"/></svg></button></th>
+            <th class="c-ack"><span class="th-long">Acknowledge</span><span class="th-short">Ack.</span></th>
+            <th class="c-details"><span class="th-long">Details</span></th>
+          </tr></thead>
+          <tbody id="alarm-rows"></tbody>
+        </table>
+        <p class="table-empty muted" id="alarm-empty" hidden>No alarms</p>
+      </div>
+      <div class="list-foot">
+        <span class="muted" id="alarm-count">0 entries</span>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-primary" id="alarm-ack-all">Acknowledge all</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Recipes (recipes.js): the list | the selected recipe as a table of its values; the actions below. Changing
+       recipes needs the configure role, Apply (recipe -> PLC) the operate role (user's choice 2026-11-30). -->
+  <div class="page recipes-page" data-page="recipes" hidden>
+    <div class="recipes-body">
+      <section class="card recipe-list" aria-labelledby="recipes-h">
+        <h2 id="recipes-h">Recipes</h2>
+        <div class="search">
+          <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+          <input type="text" id="recipe-search" placeholder="Search recipes" aria-label="Search the recipes (ID or name)" autocomplete="off">
+          <button type="button" id="recipe-search-clear" class="tool tool-bare" title="Clear the search" aria-label="Clear the search"><svg class="ic"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="table-wrap">
+          <table class="list-table recipe-table" aria-label="Recipes">
+            <thead><tr>
+              <th class="c-id" aria-sort="ascending"><button type="button" class="sort" data-sort="id">ID<svg class="ic"><use href="#i-sort"/></svg></button></th>
+              <th aria-sort="none"><button type="button" class="sort" data-sort="name">Name<svg class="ic"><use href="#i-sort"/></svg></button></th>
+            </tr></thead>
+            <tbody id="recipe-rows"></tbody>
+          </table>
+          <p class="table-empty muted" id="recipe-empty" hidden></p>
+        </div>
+        <div class="list-foot">
+          <span class="muted" id="recipe-count">0 entries</span>
+          <span class="spacer"></span>
+          <button type="button" class="tool" id="recipe-export" title="Download all recipes as a CSV file (Excel)" aria-label="Download the recipes as CSV"><svg class="ic"><use href="#i-download"/></svg></button>
+          <button type="button" class="tool" id="recipe-import" title="Upload a CSV file: it replaces all recipes" aria-label="Upload recipes from a CSV file"><svg class="ic"><use href="#i-upload"/></svg></button>
+          <input type="file" id="recipe-file" accept=".csv,text/csv" hidden>
+        </div>
+        <p class="muted small recipe-where" id="recipe-where"></p>
+      </section>
+
+      <!-- the recipe: its name, then one row per value with the PLC's value next to it (orange: they differ - what
+           Apply would change); the parameter search filters the rows (user, 2026-12-01) -->
+      <section class="card recipe-editor" aria-label="Recipe">
+        <form id="recipe-form" novalidate>
+          <div class="editor-head">
+            <div class="field name-field">
+              <label for="recipe-name">Recipe name</label>
+              <input type="text" id="recipe-name" maxlength="40" readonly autocomplete="off">
+              <p class="field-err error" id="recipe-name-err" hidden></p>
+            </div>
+            <span class="muted small" id="recipe-meta"></span>
+          </div>
+          <div class="param-bar">
+            <div class="search">
+              <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+              <input type="text" id="param-search" placeholder="Search parameters" aria-label="Search the recipe's parameters (axis, parameter or PLC variable)" autocomplete="off">
+              <button type="button" id="param-search-clear" class="tool tool-bare" title="Clear the search" aria-label="Clear the parameter search"><svg class="ic"><use href="#i-close"/></svg></button>
+            </div>
+            <span class="muted small" id="param-count"></span>
+          </div>
+          <div class="table-wrap">
+            <table class="list-table param-table" aria-label="Values of the recipe">
+              <thead><tr>
+                <th class="c-axis">Axis</th>
+                <th class="c-param">Parameter</th>
+                <th class="c-var">PLC variable</th>
+                <th class="c-val"><span class="th-long">Recipe value</span><span class="th-short">Recipe</span></th>
+                <th class="c-plc"><span class="th-long">PLC value</span><span class="th-short">PLC</span></th>
+                <th class="c-unit">Unit</th>
+              </tr></thead>
+              <tbody id="param-rows"></tbody>
+            </table>
+            <p class="table-empty muted" id="param-empty" hidden></p>
+          </div>
+          <div class="editor-foot">
+            <p class="recipe-msg" id="recipe-msg" role="status" aria-live="polite"></p>
+            <button type="submit" class="btn btn-primary" id="recipe-save" disabled>Save</button>
+            <button type="button" class="btn" id="recipe-cancel" disabled>Cancel</button>
+          </div>
+        </form>
+      </section>
+    </div>
+    <div class="recipe-bar" role="toolbar" aria-label="Recipe actions">
+      <button type="button" class="btn bar-btn" id="recipe-add"><svg class="ic"><use href="#i-plus"/></svg>Add</button>
+      <button type="button" class="btn bar-btn" id="recipe-duplicate"><svg class="ic"><use href="#i-copy"/></svg>Duplicate</button>
+      <button type="button" class="btn bar-btn" id="recipe-delete"><svg class="ic"><use href="#i-trash"/></svg>Delete</button>
+      <button type="button" class="btn bar-btn" id="recipe-edit"><svg class="ic"><use href="#i-pencil"/></svg>Edit</button>
+      <button type="button" class="btn bar-btn" id="recipe-capture"><svg class="ic"><use href="#i-capture"/></svg>Capture</button>
+      <button type="button" class="btn bar-btn" id="recipe-apply"><svg class="ic"><use href="#i-apply"/></svg>Apply</button>
+    </div>
+  </div>
+  </main>
+
+  <!-- an axis: Commands + Parameters | Status | position chart. app.js gives each [data-part] its id (<axis>-<part>);
+       controls that write the PLC need the operate role (disabled for view users). -->
+  <template id="axis-tpl">
+    <section class="card axis">
+      <div class="axis-head">
+        <h2 class="axis-title" data-part="title"></h2>
+        <div class="chart-tools" role="toolbar" data-part="tools">
+          <button type="button" class="btn chart-btn" data-part="zoomIn" title="Zoom in: a shorter time range"><svg class="ic"><use href="#i-zoom-in"/></svg></button>
+          <button type="button" class="btn chart-btn" data-part="zoomOut" title="Zoom out: a longer time range (up to 10 min)"><svg class="ic"><use href="#i-zoom-out"/></svg></button>
+          <span class="tools-gap"></span>
+          <button type="button" class="btn chart-btn" data-part="play" title="Live: the chart follows the PLC"><svg class="ic ic-fill"><use href="#i-run"/></svg></button>
+          <button type="button" class="btn chart-btn" data-part="pause" title="Pause: hold the chart (the values keep coming)"><svg class="ic ic-fill"><use href="#i-pause"/></svg></button>
+          <span class="tools-gap tools-gap-wide"></span>
+          <button type="button" class="btn chart-btn btn-round" data-part="edit" title="Chart options: time range and value axis"><svg class="ic"><use href="#i-pencil"/></svg></button>
+        </div>
+      </div>
+      <div class="axis-body">
+        <div class="axis-col axis-commands">
+          <h3>Commands</h3>
+          <button type="button" class="btn btn-pill btn-block" data-part="reset">Reset</button>
+          <div class="mode-row">
+            <div class="mode-wrap">
+              <button type="button" class="mode-field" data-part="mode" aria-haspopup="listbox" aria-expanded="false">
+                <span class="mode-label" data-part="modeLabel">Mode</span>
+                <span class="mode-value" data-part="modeValue">–</span>
+                <svg class="ic mode-ic" aria-hidden="true"><use href="#i-list"/></svg>
+              </button>
+              <ul class="menu mode-menu" role="listbox" data-part="modeMenu" hidden></ul>
+            </div>
+            <button type="button" class="btn btn-round cam-btn" data-part="cam" hidden><svg class="ic"><use href="#i-cam"/></svg></button>
+          </div>
+          <h3>Parameters</h3>
+          <div class="param">
+            <label data-part="positionLabel">Position</label>
+            <div class="unit-field"><input type="number" step="any" inputmode="decimal" data-part="position"><span class="unit">deg</span></div>
+          </div>
+          <div class="param">
+            <label data-part="velocityLabel">Velocity</label>
+            <div class="unit-field"><input type="number" step="any" inputmode="decimal" data-part="velocity"><span class="unit">rpm</span></div>
+          </div>
+          <div class="param param-gear" data-part="gearRow" hidden>
+            <label data-part="gearRatioLabel">Gear Ratio</label>
+            <input type="range" step="1" data-part="gearRatio">
+            <output data-part="gearValue"></output>
+          </div>
+          <p class="axis-msg error" data-part="msg" role="alert" hidden></p>
+        </div>
+        <div class="axis-col axis-status">
+          <h3>Status</h3>
+          <ul class="lamps" data-part="lamps">
+            <li class="lamp lamp-ok" data-part="powerOn">Power On</li>
+            <li class="lamp lamp-err" data-part="error">Error</li>
+            <li class="lamp" data-part="inSynch">In Synch</li>
+            <li class="lamp" data-part="inMotion">In Motion</li>
+          </ul>
+          <p class="axis-error" data-part="errorText" hidden></p>
+        </div>
+        <div class="axis-col axis-chart">
+          <div class="chart" data-part="chart"></div>
+        </div>
+      </div>
+    </section>
+  </template>
+
+  <!-- the cam builder (another app on this ctrlX CORE) for ModeFlexProfile: its page in a frame -->
+  <dialog id="cam-dialog" class="dialog cam-dialog" aria-labelledby="cam-title">
+    <div class="cam-head">
+      <h2 id="cam-title">Cam Builder</h2>
+      <a id="cam-open" class="tool tool-bare" href="#" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open the cam builder in a new tab"><svg class="ic"><use href="#i-external"/></svg></a>
+      <button type="button" id="cam-close" class="tool tool-bare" title="Close" aria-label="Close the cam builder"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <!-- no scroll bars: the cam builder's page (2.2.1 on the X3) is 6 px taller than the frame - only its bottom margin,
+         the plot always fits; a scroll bar there scrolled nothing (user, 2026-12-01) -->
+    <iframe id="cam-frame" title="Cam builder" scrolling="no"></iframe>
+  </dialog>
+
+  <!-- an alarm's details (Details button of a row) -->
+  <dialog id="alarm-dialog" class="dialog" aria-labelledby="alarm-dialog-title">
+    <div class="dialog-body">
+      <div class="card-head dialog-head">
+        <h2 id="alarm-dialog-title">Alarm</h2>
+        <button type="button" id="alarm-dialog-close" class="tool tool-bare" title="Close" aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <dl class="kv alarm-kv" id="alarm-kv"></dl>
+      <div class="actions">
+        <button type="button" id="alarm-dialog-ack" class="btn btn-primary">Acknowledge</button>
+        <button type="button" id="alarm-dialog-ok" class="btn">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- "Are you sure?" of the recipe actions (recipes.js ask()) -->
+  <dialog id="confirm-dialog" class="dialog confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <form method="dialog" class="dialog-body">
+      <div class="card-head dialog-head"><h2 id="confirm-title"></h2></div>
+      <p id="confirm-text"></p>
+      <ul id="confirm-list" class="confirm-list" hidden></ul>
+      <div class="actions">
+        <button type="submit" value="ok" class="btn btn-primary" id="confirm-ok">OK</button>
+        <button type="submit" value="cancel" class="btn" id="confirm-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- chart options of one axis (pencil button): this browser keeps them -->
+  <dialog id="chart-dialog" class="dialog" aria-labelledby="chart-dialog-title">
+    <form method="dialog" class="dialog-body" id="chart-form">
+      <div class="card-head dialog-head">
+        <h2 id="chart-dialog-title">Chart options</h2>
+        <button type="button" id="chart-dialog-close" class="tool tool-bare" title="Close" aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="fields chart-fields">
+        <div class="field">
+          <label for="chart-window">Time range</label>
+          <select id="chart-window"></select>
+        </div>
+        <div class="field">
+          <label for="chart-yauto">Value axis</label>
+          <div id="chart-yauto-slot"></div>
+        </div>
+        <div class="field">
+          <label for="chart-ymin">Minimum [deg]</label>
+          <input type="number" step="any" id="chart-ymin">
+        </div>
+        <div class="field">
+          <label for="chart-ymax">Maximum [deg]</label>
+          <input type="number" step="any" id="chart-ymax">
+        </div>
+      </div>
+      <p id="chart-error" class="error" hidden></p>
+      <div class="actions">
+        <button type="submit" id="chart-apply" class="btn btn-primary" value="apply">Apply</button>
+        <button type="button" id="chart-cancel" class="btn">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- this app's icons (kit.js adds its own sprite): 24 x 24, stroke = currentColor -->
+  <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+    <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="13" cy="10" r="6"/><path d="M8.8 14.2L4 19M10.5 10h5M13 7.5v5"/></symbol>
+    <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="13" cy="10" r="6"/><path d="M8.8 14.2L4 19M10.5 10h5"/></symbol>
+    <symbol id="i-run" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.5 6h3v12h-3zM13.5 6h3v12h-3z"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5zM13.5 7l3 3"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></symbol>
+    <symbol id="i-cam" viewBox="0 0 24 24"><path d="M7 17.5c5 0 5-11 10-11"/><circle cx="5" cy="17.5" r="2"/><circle cx="19" cy="6.5" r="2"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
+    <symbol id="i-capture" viewBox="0 0 24 24"><path d="M12 4v10M7.5 9.5L12 14l4.5-4.5M4.5 16v3.5h15V16"/></symbol>
+    <symbol id="i-apply" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.8 2.7L16.2 9.5"/></symbol>
+    <symbol id="i-details" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.4"/></symbol>
+    <!-- alarm levels: filled, in their own colors (style.css .lvl-*) -->
+    <symbol id="i-lvl-error" viewBox="0 0 24 24"><path d="M12 3L22 20.5H2z" fill="var(--err)" stroke="none"/><path d="M12 9.5v5.5M12 17.4v.3" stroke="#fff" stroke-width="2.2" stroke-linecap="round" fill="none"/></symbol>
+    <symbol id="i-lvl-warning" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="var(--warn)" stroke="none"/><path d="M12 7v6.5M12 16.6v.3" stroke="#fff" stroke-width="2.2" stroke-linecap="round" fill="none"/></symbol>
+    <symbol id="i-lvl-notification" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5" fill="var(--ok)" stroke="none"/><path d="M12 10.5v6.5M12 7.3v.3" stroke="#fff" stroke-width="2.2" stroke-linecap="round" fill="none"/></symbol>
+  </svg>
+
+  <!-- settings: slide in from the right; only for the configure role (kit.js Kit.setupSettings) -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="settings-h" aria-hidden="true" inert>
+    <div class="card-head drawer-head">
+      <h2 id="settings-h">Settings</h2>
+      <button type="button" id="btn-close-settings" class="tool tool-bare" title="Close" aria-label="Close settings"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <p class="muted drawer-note">Stored in ctrlX app data · saved and loaded with configurations</p>
+    <form id="settings-form" novalidate>
+      <div id="settings-fields" class="fields"><p class="muted">Loading…</p></div>
+      <ul id="settings-errors" class="error-list" hidden></ul>
+      <div class="actions">
+        <button type="submit" id="btn-save" class="btn btn-primary">Save</button>
+        <button type="button" id="btn-revert" class="btn">Revert</button>
+        <button type="button" id="btn-defaults" class="btn btn-ghost">Reset to defaults</button>
+        <span id="save-state" class="muted" aria-live="polite"></span>
+      </div>
+    </form>
+  </aside>
+
+  <script src="vendor/uPlot.iife.min.js"></script>
+  <script src="kit.js"></script>
+  <script src="app.js"></script>
+  <script src="alarms.js"></script>
+  <script src="recipes.js"></script>
+</body>
+</html>

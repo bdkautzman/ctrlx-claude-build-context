@@ -52,6 +52,14 @@ tutorial and **About** (name, version, author, license, AI note).
 history and downloads reports; **operate** (`.web.operate.x`) also starts, aborts and deletes scans; **configure**
 (`.web.all.rw`, and the ctrlX admin) also edits profiles, the whitelist/blacklist and the settings.
 
+Opened without the ctrlX menu (an IXON web view, a bookmark: `https://<core>/ctrlx-network-scanner/`), the page shows a
+login screen for a ctrlX user (or takes the ctrlX UI's login of the same tab). With **Settings → Access → Allow
+anonymous view access** on (default off), it shows this device's network interfaces, the scans with their hosts, open
+ports and ratings, the PDF report and the CSV/JSON exports without a login instead, view only - to anyone who reaches
+the device's web server (the plant network, IXON users); the user button in the top bar logs in. Logged in, the user
+button shows who it is and has **Log out**. An expired login brings the login screen back. Since 0.3.0, kit.js of
+template 0.8.0; `docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access".
+
 ## Whitelist / blacklist (rating only - the user's decision)
 
 The lists never limit what is scanned (that is what targets/exclude are for); they rate findings:
@@ -108,6 +116,8 @@ history keeps the counts as rated when the scan finished ("Forbidden" column).
 ./run-local.sh                                   # http://127.0.0.1:8080/ctrlx-network-scanner/
 #   there: Alt+click an element -> note in .dev/feedback.json; skill /ui-feedback fixes the notes (dev only)
 APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh         # the same, reachable through the VM's port forwarding
+./run-local.sh --login                           # like a page opened without the ctrlX menu: the login screen
+#   users kit-admin, kit-configure, kit-operate, kit-view, kit-none (no permission); password = user name
 ../../tools/check.sh .                           # unit tests (scans only touch 127.0.0.x) + checks
 python3 ../../tools/ui_check.py . --narrow       # headless browser: scan, results, lists, downloads
 python3 ../../tools/ui_check.py . --role reader

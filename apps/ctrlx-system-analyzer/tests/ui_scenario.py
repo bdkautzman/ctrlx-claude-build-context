@@ -1,7 +1,10 @@
 """UI scenario for tools/ui_check.py (headless Chromium); helpers: templates/python-webapp/tests/ui_scenario.py.
 
     python3 ../../tools/ui_check.py . --narrow          # admin: every page, an app + process, marker, medium
-    python3 ../../tools/ui_check.py . --role reader     # view: no marker, no settings
+    python3 ../../tools/ui_check.py . --role reader     # view: no marker, no settings;
+                                                        # + the login screen (login, login-wrong, login-no-permission,
+                                                        # login-dark, account, session-expired, anonymous,
+                                                        # anonymous-narrow, anonymous-login, anonymous-off)
     python3 ../../tools/ui_check.py . --role operator   # operate: markers, no settings
     python3 ../../tools/ui_check.py . --device          # installed app: screenshots of every tab, changes nothing
 
@@ -11,9 +14,19 @@ Screenshots: start, chart-dialog, apps-detail, process, leaks, events-marker, se
 (local admin); <role>-events; device: overview, apps, leaks, events, about.
 """
 
+import base64
+import json
 import os
 import re
 import time
+
+SNAP = "ctrlx-system-analyzer"
+TOKEN_KEY = SNAP + ".token"
+IDM_PATH = "/identity-manager/api/v2/auth/token"
+# the identity manager, simulated in the browser (page.route): the device's test users plus one without a scope of
+# this app; the password is "secret-<user>" (a text that must never show up in the page's storage)
+IDM_USERS = {"kit-view": [SNAP + ".web.all.r"], "kit-operate": [SNAP + ".web.operate.x"],
+             "kit-none": ["rexroth-solutions.web.all.r"]}
 
 LOCAL_MEDIUM = "USB-TEST"
 
@@ -45,6 +58,8 @@ def run(ui):
         assert page.locator("#btn-settings").is_hidden(), "settings are for the configure role"
         ui.shot("events")
         tutorial(ui)
+        if ui.role == "reader":   # last: it allows HTTP 400/401/403/404
+            login(ui)
         return
 
     # overview: charts drawn by uPlot; legend markers are solid circles
@@ -244,3 +259,182 @@ def tutorial(ui):
             break
         page.click("#tour-next")
     assert page.locator("#tour").is_hidden(), "the tutorial did not end"
+
+
+def fake_token(name, scopes, seconds):
+    def b64(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
+    now = int(time.time())
+    return "{}.{}.unsigned".format(b64({"alg": "none", "typ": "JWT"}),
+                                   b64({"name": name, "scope": scopes, "iat": now, "exp": now + seconds}))
+
+
+def fake_identity_manager(route):
+    """POST/DELETE /identity-manager/api/v2/auth/token as on a device (gotchas #121: a wrong password -> 400)."""
+    req = route.request
+    if req.method == "DELETE":
+        return route.fulfill(status=204, body="")
+    body = req.post_data_json or {}
+    name = body.get("name")
+    if name in IDM_USERS and body.get("password") == "secret-" + name:
+        return route.fulfill(status=201, content_type="application/json",
+                             body=json.dumps({"access_token": fake_token(name, IDM_USERS[name], 3600), "token_type": "Bearer"}))
+    route.fulfill(status=400, content_type="application/json",     # as ctrlX OS 4.6 answers (X7, X3, 2026-11-13)
+                  body=json.dumps({"type": "BadRequest", "title": "HTTP client error", "status": 400,
+                                   "detail": "Bad request (400)", "mainDiagnosisCode": "080E0200",
+                                   "detailedDiagnosisCode": "0C7A0202", "dynamicDescription": "Invalid credentials"}))
+
+
+def page_shot(ui, page, name):
+    path = ui.out + "/{}-{}.png".format(ui.prefix, name)
+    page.screenshot(path=path)
+    ui.shots.append(path)
+
+
+def log_in(page, name, password):
+    page.fill("#login-user", name)
+    page.fill("#login-password", password)
+    page.click("#login-submit")
+
+
+def wait_text(page, element_id, text, timeout=15000):
+    page.wait_for_function("([id, t]) => (document.getElementById(id) || {}).textContent?.includes(t)",
+                           arg=[element_id, text], timeout=timeout)
+
+
+def open_account(page, user):
+    """The user button (between light/dark and help) -> the account part of the login dialog: who, Log out."""
+    assert page.get_attribute("#btn-user", "title") == "Logged in as " + user
+    page.click("#btn-user")
+    page.locator("#login-account:not([hidden])").wait_for()
+    assert page.inner_text("#account-user") == "Logged in as " + user
+    assert page.locator("#login-form").is_hidden() and page.locator("#login-cancel").is_hidden()
+
+
+def login(ui):
+    """Opened without the ctrlX menu (an IXON web view, a bookmark): no token. Setting access.anonymousView off (the
+    default): GET /public/v1/status -> 404, kit.js shows its login screen - a wrong password, a user without permission,
+    log in, the user button's account dialog with Log out, a 401 -> the login again. On: the anonymous view (view only,
+    /public/v1), the user button offers the login, Log out goes back to it; switched off while viewing -> the login.
+    Each in a new tab: sessionStorage is per tab, so it has no token."""
+    ui.allow_http(400, 401, 403, 404)
+    pages = []
+
+    def tab():
+        p = ui.new_page()
+        p.route("**" + IDM_PATH, fake_identity_manager)
+        pages.append(p)
+        return p
+    try:
+        # ---- setting off (default): the login screen, nothing to cancel to
+        page = tab()
+        page.goto(ui.app.base + "/", wait_until="load")
+        dialog = page.locator("#login-dialog[open]")
+        dialog.wait_for()
+        assert "login-required" in dialog.get_attribute("class"), "no anonymous view: the page stays covered"
+        assert page.locator("#login-cancel").is_hidden() and page.locator("#login-notice").is_hidden()
+        assert page.inner_text("#login-title") == "System Analyzer"
+        page.keyboard.press("Escape")
+        assert dialog.is_visible(), "Esc must not close a required login"
+        page_shot(ui, page, "login")
+        log_in(page, "kit-view", "wrong")
+        wait_text(page, "login-error", "Wrong user name or password")
+        assert page.input_value("#login-password") == "", "the password field is emptied"
+        page_shot(ui, page, "login-wrong")
+        log_in(page, "kit-none", "secret-kit-none")
+        wait_text(page, "login-error", "no permission for System Analyzer")
+        page_shot(ui, page, "login-no-permission")
+        page.evaluate("Kit.setTheme('dark', false)")
+        page_shot(ui, page, "login-dark")
+        page.evaluate("Kit.setTheme('light', false)")
+        log_in(page, "kit-view", "secret-kit-view")
+        dialog.wait_for(state="detached")
+        page.wait_for_selector('body[data-ui-ready="true"]')
+        assert page.inner_text("#role") == "View only"
+        storage = page.evaluate("JSON.stringify([Object.entries(sessionStorage), Object.entries(localStorage)])")
+        assert "secret-" not in storage, "the password must never be stored"
+        assert page.evaluate("sessionStorage.getItem('{}Source')".format(TOKEN_KEY)) == "login"
+        page.click("#btn-help")
+        assert page.locator("#help-menu #btn-logout").count() == 0, "Log out is in the user button's dialog now"
+        page.keyboard.press("Escape")
+        open_account(page, "kit-view")
+        assert "not change anything" in page.inner_text("#account-role")
+        page_shot(ui, page, "account")
+        page.click("#btn-logout")                          # the login screen again, visible (not <body> hidden)
+        page.locator("#login-user").wait_for()
+        assert page.locator("#login-cancel").is_hidden() and page.locator("#btn-user").is_hidden()
+        assert page.evaluate("sessionStorage.getItem({})".format(json.dumps(TOKEN_KEY))) is None
+        log_in(page, "kit-view", "secret-kit-view")
+        dialog.wait_for(state="detached")
+        page.wait_for_selector("#role:not([hidden])")
+        # the token expires: 401 -> the login again, with a notice
+        page.evaluate("sessionStorage.setItem({}, {})".format(json.dumps(TOKEN_KEY),
+                                                              json.dumps(fake_token("kit-view", IDM_USERS["kit-view"], -60))))
+        page.reload(wait_until="load")
+        dialog.wait_for()
+        wait_text(page, "login-notice", "Session expired")
+        assert page.evaluate("sessionStorage.getItem({})".format(json.dumps(TOKEN_KEY))) is None, "the expired token is gone"
+        page_shot(ui, page, "session-expired")
+        log_in(page, "kit-operate", "secret-kit-operate")
+        dialog.wait_for(state="detached")
+        page.wait_for_function("document.getElementById('role').textContent === 'Operator'")
+        page.close()
+
+        # ---- setting on: the anonymous view (public routes only): "View only" pill, the user button logs in
+        ui.api("PUT", "/settings", {"access": {"anonymousView": True}}, as_admin=True)   # partial: merged
+        page = tab()
+        api_calls, public_errors = [], []
+        page.on("request", lambda r: api_calls.append(r.url) if "/api/v1/" in r.url else None)
+        page.on("response", lambda r: public_errors.append((r.status, r.url.split("/public/v1")[1]))
+                if "/public/v1/" in r.url and r.status >= 400 else None)
+        page.goto(ui.app.base + "/", wait_until="load")
+        page.wait_for_selector('body[data-ui-ready="true"]')
+        page.wait_for_timeout(2000)                        # the first polls of the public routes
+        assert page.evaluate("Kit.anonymous") is True and page.locator("#login-dialog[open]").count() == 0
+        assert page.inner_text("#role") == "View only" and page.locator("#role").is_visible()
+        assert page.locator("#btn-user").is_visible() and page.get_attribute("#btn-user", "title") == "Log in"
+        assert page.locator("#btn-settings").is_hidden()
+        order = page.evaluate("[...document.querySelector('.topbar-right').children].filter(n => !n.hidden)"
+                              ".map(n => n.id || n.className)")
+        assert order[-4:] == ["topbar-sep", "btn-theme", "btn-user", "menu-wrap"], order
+        assert not api_calls, "the anonymous view uses /public/v1 only: " + ", ".join(api_calls[:3])
+        assert not public_errors, "a read of the anonymous view failed: " + repr(public_errors[:3])
+        page_shot(ui, page, "anonymous")
+        size = page.viewport_size
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(300)
+        assert page.locator("#btn-user").is_visible()
+        page_shot(ui, page, "anonymous-narrow")
+        page.set_viewport_size(size)
+        page.click("#btn-user")                            # the login as an offer: Cancel / Esc keep the view
+        dialog = page.locator("#login-dialog[open]")
+        dialog.wait_for()
+        assert page.locator("#login-cancel").is_visible() and page.locator("#login-account").is_hidden()
+        assert "login-required" not in dialog.get_attribute("class")
+        page_shot(ui, page, "anonymous-login")
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="detached")
+        page.click("#btn-user")
+        log_in(page, "kit-operate", "secret-kit-operate")
+        dialog.wait_for(state="detached")
+        page.wait_for_function("document.getElementById('role').textContent === 'Operator'")
+        assert page.evaluate("Kit.anonymous") is False
+        page.wait_for_function("document.getElementById('btn-user').title === 'Logged in as kit-operate'")
+        open_account(page, "kit-operate")
+        page.click("#account-close")
+        dialog.wait_for(state="detached")
+        open_account(page, "kit-operate")
+        page.click("#btn-logout")                          # back to the anonymous view
+        page.wait_for_function("Kit.anonymous === true && document.getElementById('btn-user').title === 'Log in'")
+        page.wait_for_function("document.getElementById('role').textContent === 'View only'")
+        assert page.evaluate("sessionStorage.getItem({})".format(json.dumps(TOKEN_KEY))) is None
+        # ---- switched off while someone views: the next status poll (5 s) -> the login screen
+        ui.api("PUT", "/settings", {"access": {"anonymousView": False}}, as_admin=True)
+        page.locator("#login-dialog.login-required[open]").wait_for(timeout=20000)
+        wait_text(page, "login-notice", "switched off")
+        page_shot(ui, page, "anonymous-off")
+    finally:
+        ui.api("PUT", "/settings", {"access": {"anonymousView": False}}, as_admin=True)
+        for p in pages:
+            if not p.is_closed():
+                p.close()

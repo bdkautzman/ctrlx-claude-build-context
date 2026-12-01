@@ -1,0 +1,49 @@
+{
+  "settingsVersion": 1,
+  "general": {
+    "logLevel": "INFO",
+    "heartbeatIntervalMs": 1000
+  },
+  "plc": {
+    "root": "plc/app/Application/sym/PLC_PRG",
+    "masterAxis": "Master",
+    "slaveAxis": "Slave",
+    "sampleIntervalMs": 100
+  },
+  "variables": {
+    "reset": "Cmd/Reset",
+    "mode": "Cmd/Mode",
+    "position": "Par/Position",
+    "velocity": "Par/Velocity",
+    "acceleration": "Par/Acceleration",
+    "gearRatio": "Par/GearRatio",
+    "powerOn": "Diag/PowerOn",
+    "error": "Diag/Error",
+    "errorNum": "Diag/ErrorNum",
+    "errorMsg": "Diag/ErrorMsg",
+    "inSynch": "Diag/InSynch",
+    "inMotion": "Diag/InMotion",
+    "diagPosition": "Diag/Position"
+  },
+  "hmi": {
+    "gearRatioMin": 1,
+    "gearRatioMax": 10,
+    "camBuilderUrl": "/cam-builder"
+  },
+  "alarms": {
+    "velocityWarning": 100.0
+  },
+  "recipes": {
+    "storage": "auto"
+  },
+  "style": {
+    "accent": "#007bc0",
+    "panel": "#ffffff",
+    "text": "#1f2328",
+    "panelDark": "#1c2128",
+    "textDark": "#e6e8eb"
+  },
+  "access": {
+    "anonymousView": false
+  }
+}

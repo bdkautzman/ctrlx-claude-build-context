@@ -30,8 +30,9 @@ ctrlX OS 4.6 app (snap, `core24`) written in Python:
 | `src/app/datalayer_nodes.py` | **the nodes this app provides** (`build_node_specs`) |
 | `src/app/datalayer_service.py` | ctrlxdatalayer provider glue (reconnects automatically); `on_client` for a client |
 | `src/app/datalayer_client.py` | `DataLayerClient`: read / write / browse / metadata of other nodes (PLC variables) |
-| `src/app/web_server.py` | HTTP routes (static UI + `/api/v1/...`) with their roles; helpers for downloads and uploads |
+| `src/app/web_server.py` | HTTP routes (static UI + `/api/v1/...`) with their roles (`self._require(role)`); helpers for downloads and uploads; `/public/v1`: the anonymous view while the setting `access.anonymousView` is on (the view role's GET routes), else 404 (the page then shows its login screen) |
 | `src/app/auth.py` | roles view / operate / configure from the token's scopes |
+| `src/app/dev_login.py` | dev only (`run-local.sh --login`): stand-in for the ctrlX login with fixed dev users |
 | `src/app/settings_store.py` | load/validate/persist/watch settings in app data |
 | `src/app/appdata_commands.py` | Solutions save/load phases |
 | `www/` | web UI (plain HTML/JS/CSS, no CDN): `index.html` + `app.js` + `style.css` = this app's page; `kit.js` + `kit.css` = the kit's shared parts (leave them as they are); `widgets.js` + `widget.svg` = home screen widget |
@@ -45,6 +46,8 @@ python3 -m unittest discover -s tests -t .     # tests, any PC
 ./run-local.sh                                  # http://127.0.0.1:8080/ctrlx-acme-template/
 #   there: Alt+click an element -> note in .dev/feedback.json; skill /ui-feedback fixes the notes (dev only)
 APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh        # the same, reachable through the VM's port forwarding
+./run-local.sh --login                          # like a page opened without the ctrlX menu: the login screen
+#   users kit-admin, kit-configure, kit-operate, kit-view, kit-none (no permission); password = user name
 python3 ../../tools/ui_check.py . --role operator   # the page in headless Chromium as an operator (reader, writer)
 ../../tools/check.sh .                          # ctrlX compliance checks
 ./build-snap-amd64.sh                           # snap for amd64: CORE X5/X7, COREvirtual (incremental)
@@ -56,6 +59,11 @@ python3 ../../tools/ui_check.py . --role operator   # the page in headless Chrom
 ## On the device
 
 * Open: sidebar → **Template App** (opens a new tab with the token in the URL).
+* Opened without the menu (an IXON web view, a bookmark: `https://<core>/ctrlx-acme-template/`): the page shows a
+  login screen for a ctrlX user (or takes the ctrlX UI's login of the same tab). With **Settings → Access → Allow
+  anonymous view access** on, it shows the app view only without a login instead ("View only"); the user button in
+  the top bar logs in. Logged in, the user button shows who it is and has **Log out**. An expired login brings the
+  login screen back. Details: `docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access".
 * Settings file: `Settings → Manage app data → ctrlx-acme-template/settings.json`.
 * Data Layer: `Settings → Data Layer → ctrlx-acme-template/`.
 * Logs: Diagnostics → Logbook, filter on the app (`snap.ctrlx-acme-template.service`).

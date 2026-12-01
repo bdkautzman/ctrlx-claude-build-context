@@ -158,6 +158,23 @@ class AnalysisTest(unittest.TestCase):
         drop = [50] * 10 + [20] * 10
         self.assertEqual(analysis.despike(drop), drop)
 
+    def test_allocator_plateaus_longer_than_the_window_are_bridged(self):
+        # the COREvirtual 2026-11-14: a 3 MB/h leak plus a 4 MB buffer held 2.5 min of every 5; every third
+        # cycle the allocator keeps the freed buffer for another 5-10 min (bottom stays high) - 64 min at 5 s
+        def anon(t):
+            cycle, phase = divmod(t, 300)
+            held = phase < 150 or cycle % 3 == 2
+            return 0.4 + 3 * t / 3600 + (4 if held else 0)
+        times, mins = self.series(64 / 60, anon, step=5)
+        r = analysis.assess(times, mins, RULES)
+        self.assertEqual(r["verdict"], "growing")
+        self.assertAlmostEqual(r["growthMbPerHour"], 3.0, delta=0.4)
+
+    def test_window_points(self):
+        self.assertEqual(analysis.window_points([i * 5 for i in range(721)]), 120)    # 1 h at 5 s: 10 min
+        self.assertEqual(analysis.window_points([i * 60 for i in range(1441)]), 120)  # 24 h at 1 min: 1/12
+        self.assertEqual(analysis.window_points([i * 60 for i in range(31)]), 10)     # 30 min at 1 min: 1/3
+
     def test_flat_is_stable_and_noise_is_not_growing(self):
         times, mins = self.series(2, lambda t: 50.0)
         self.assertEqual(analysis.assess(times, mins, RULES)["verdict"], "stable")

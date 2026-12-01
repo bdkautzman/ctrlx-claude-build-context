@@ -1,19 +1,18 @@
 // Barcode Reader web UI - this app's page. Plain JS, no build step, no CDN (devices are often offline).
-// The shared parts (token + API calls, roles, settings drawer, help menu + tutorial, About, light/dark) are in
-// kit.js - see the list at its top. Roles: view < operate < configure (GET /status says which one the user has).
-// Images are API data too: they are fetched with the token (apiBlob) and shown through object URLs.
+// The shared parts (token + API calls, roles, settings drawer, help menu + tutorial, About, light/dark, the login
+// screen) are in kit.js - see the list at its top. Roles: view < operate < configure (GET /status says which one the
+// user has). Images are API data too: they are fetched with the token (apiBlob, Kit.fetchApi) and shown through
+// object URLs.
 "use strict";
 
 (function () {
   const { $, el, api, can, showBanner } = Kit;
   const SVG_NS = "http://www.w3.org/2000/svg";
 
-  // binary data (images) -> {status, blob, headers}; 204 -> blob null
+  // binary data (images) -> {status, blob, headers}; 204 -> blob null. kit.js adds the token and shows the login
+  // again on a 401 (the next call waits there until the login is done)
   async function apiBlob(path) {
-    const headers = { "Accept": "image/*" };
-    if (Kit.token) headers["Authorization"] = "Bearer " + Kit.token;
-    const res = await fetch(Kit.API + path, { headers, credentials: "same-origin", cache: "no-store" });
-    if (res.status === 401) showBanner("Session expired or no token - please reopen this app from the ctrlX menu.");
+    const res = await Kit.fetchApi(path, { cache: "no-store" });
     if (res.status === 204) return { status: 204, blob: null, headers: res.headers };
     if (!res.ok) { const err = new Error(res.statusText); err.status = res.status; throw err; }
     return { status: res.status, blob: await res.blob(), headers: res.headers };
@@ -509,11 +508,16 @@
       text: "Camera, decoding, live picture and storage. Stored in the ctrlX app data, so they are saved and loaded with " +
         "configurations.", act: () => settings.open() },
     { title: "Your permission", when: () => !can("configure"), target: () => $("role"),
-      text: () => can("operate") ? "Operator: you may read codes and run the camera, but not change the settings or the region."
+      text: () => Kit.anonymous ? "View only, without login: you see the reads, but can't start any. The user button logs " +
+        "you in with your ctrlX user for more."
+        : can("operate") ? "Operator: you may read codes and run the camera, but not change the settings or the region."
         : "View only: you see the reads, but can't start any. Ask an administrator for more." },
     { title: "Data Layer", target: () => $("conn"), text: "The connection of this app to the ctrlX Data Layer." },
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode. Each browser keeps its own choice." },
+    { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),
+      text: () => Kit.anonymous ? "Log in with your ctrlX user to do more than look."
+        : "Shows who is logged in on this page and the permission; Log out ends the login here." },
     { title: "Help", target: () => $("btn-help"),
       text: "Start this tour again, open the app's page, or see About: version, author, license." },
   ]);
@@ -547,9 +551,18 @@
     if (reader && !reader.last) $("placeholder").textContent = can("operate") ? "No image yet - press Read." : "No image yet.";
     Kit.ready();                                   // for tools/ui_check.py (screenshots wait for it)
     if (location.hash === "#settings") settings.open();
-    setInterval(refreshStatus, 5000);
+    setInterval(() => { if (Kit.hasSession) refreshStatus(); }, 5000);   // not while the login screen waits
     (function poll() {
-      refreshReader().finally(() => setTimeout(poll, reader && reader.continuous ? 400 : 1000));
+      (Kit.hasSession ? refreshReader() : Promise.resolve())
+        .finally(() => setTimeout(poll, reader && reader.continuous ? 400 : 1000));
     })();
+    // logged in, logged out (kit.js): the role and with it the controls change at once; a viewer has no live picture
+    document.addEventListener("kit:session", async () => {
+      refreshReader();
+      refreshHistory();
+      if (!formats.length) { try { formats = await api("GET", "/formats"); } catch (e) { formats = []; } }
+      await refreshStatus();
+      if (liveOn && !can("operate")) stopLive();
+    });
   })();
 })();

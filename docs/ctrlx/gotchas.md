@@ -26,7 +26,8 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   packages with Python modules · #95 auto mode blocks downloaded wheels · #96 OpenCV size · #98 numpy 2.4 on the
   COREvirtual · #99 arm64 snap with amd64 packages · #113 ENV-DATALAYER-DEB after `sudo snapcraft` · #118 unpinned
   `ctrlx-fbs` (new release in a clean build) · #119 corporate VPN on the host: pip proxy 503, device time-outs ·
-  #120 `snapcraft --version` takes 48 s, HEAD requests through the build VM's proxy 6-22 s
+  #120 `snapcraft --version` takes 48 s, HEAD requests through the build VM's proxy 6-22 s ·
+  #122 two builds of one app at once
 - **Device, install, `tools/ctrlx.py`**: #21 build VM proxy, device time-outs · #22 install needs SERVICE · #23 HTTP 502
   right after an install · #26 Logbook text search answers 204 · #27 package version field · #37 real CORE vs
   COREvirtual · #38 every URL shows the ctrlX UI (no proxy route) · #45 the COREvirtual from the LAN · #46 install
@@ -34,9 +35,10 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   `snap_<name>` · #85 uninstall keeps app data · #110 "Too many sessions"
 - **Web UI, reverse proxy, roles, widget**: #9 permission check · #35 "Set" wrote the old value back · #38 no proxy
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
-  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests
+  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments
 - **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab ·
-  #56 time-out during a build · #60 page speed in the VM · #114 setup stops on a fresh VM
+  #56 time-out during a build · #60 page speed in the VM · #114 setup stops on a fresh VM · #125 page.route gets no
+  body of an uploaded file
 - **Settings, app data, Solutions**: #7 hard-coded solutions path · #18 app data mounted after the start · #24 load
   refused by Motion · #25 no abort after a refused query · #42 credentials in settings · #82 "Permission denied" at
   the first start · #85 app data kept after uninstall · #89 `PUT /settings` replaces all · #107 copy right after a
@@ -44,19 +46,19 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
 - **Data Layer**: #28 CLIENT_NOT_CONNECTED at the first start · #39 sharing = remote connection · #40 remote never comes
   up · #41 remote to the device itself · #43 read-only before type mismatch · #44 ctrlX OS 3.6 node layout · #50 rejected
   write changed the value · #65 command node that rejects a value · #77 remote after a clock change · #78 result
-  names differ per API · #79 client: JSON, metadata, bulk · #80 KVD restarts on `nodes.json` changes · #81 WebDAV
+  names differ per API · #79 client: JSON, metadata, bulk · #126 bulk read at a broker restart: "OK" with no value · #80 KVD restarts on `nodes.json` changes · #81 WebDAV
   ignores `If-Match` · #83 `array-of-<type>` · #86 ctrlX OS 3.6 without `system/info` · #87 empty KVD value · #88
-  wildcard provider node · #90 write cost · #111 PLC types: exact node type needed · #121 every
-  provider read leaked a native variant (`frees_request`)
+  wildcard provider node · #90 write cost · #111 PLC types: exact node type needed · #124 PLC variables as nodes: structs, types
+  · #127 every provider read leaked a native variant (`frees_request`)
 - **ADS / TwinCAT (pyads)**: #115 ADS from the build VM (NAT, XAE's route) · #116 pyads routes and Net ID per process · #117 TwinCAT CONFIG: port 851 missing
 - **Sandbox, interfaces, network, USB**: #61 what the `network` plug allows · #62 neighbor table · #64 scan from the
   COREvirtual · #67 installer connects `system-observe`, `removable-media` · #74 cgroup v2 vs v1, no PSI · #76 USB
-  stick · #104 network limits in the sandbox
+  stick, SD card · #104 network limits in the sandbox
 - **CPU, memory, performance**: #58 CORE vs COREvirtual speed · #59 RSS stays up after a load · #60 measuring page
   speed · #66 network scan cost · #68 reading /proc · #69 `array` rings allocate at once · #71 memory growth from
-  short-lived processes · #72 what a slow leak looks like · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
+  short-lived processes · #72 what a slow leak looks like · #123 allocator keeps freed memory for minutes · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
   #92 Python ints in big sets · #105 large images (malloc, resize) · #112 the template's 35 MB, part by part ·
-  #121 native leak per Data Layer read, how to find a native leak
+  #127 native leak per Data Layer read, how to find a native leak
 - **GigE Vision cameras (Aravis)**: #93 through COREvirtual port forwarding · #100 no frame on a software trigger ·
   #101 packet loss, pacing · #103 X3 vs X7 · #104 sandbox network limits · #106 stream port cleared · #109 closing a
   lost camera blocks
@@ -159,7 +161,8 @@ First device test, 2026-10-20 (App Build Environment VM → ctrlX COREvirtual 4.
 28. **First start: `Data Layer provider start failed: Result.CLIENT_NOT_CONNECTED`** → the content
     interfaces are connected (by Device Admin) after the first start; snapd restarts the service
     and the provider comes up. Also on every SERVICE↔OPERATING switch the provider disconnects
-    and reconnects within seconds. Harmless as long as the app retries (template does). Since template 0.3.0 this is
+    and reconnects within seconds (not seen on the X3 with ctrlX OS 4.6 on 2026-11-16: two switches, no disconnect
+    of ctrlx-simple-hmi, #124). Harmless as long as the app retries (template does). Since template 0.3.0 this is
     logged as INFO; ERROR only when the Data Layer is still missing after 60 s (`DownTimeLog`) - before, every kit app
     put an error line into the Logbook at every boot.
 29. **`tools/tests` `test_template_passes` fails with `SRC-EXEC-BIT`, `tools/check.sh: Permission denied`**
@@ -521,6 +524,8 @@ Real ctrlX CORE (arm64, rexroth-arch01, ctrlX OS 4.6.5/4.6.6), ctrlx-system-anal
     `os.path.ismount("/media/sda1")` is true inside a strict snap with `removable-media`, and
     `os.statvfs` gives size/free. Appending CSV rows once a minute (ctrlx-system-analyzer, 58 files)
     worked; FAT32 rounds every file up to its cluster size (`du` 1.3 MB for 0.6 MB written).
+    An SD card in the X3 (FAT32, 29.7 GB, 2026-11-14) is the same: `/media/mmcblk1p1`, writable for the
+    snap; 5.3 h of minute rows (67 files, 13 MB) written and read back after an app update.
 
 
 App `ctrlx-core-connector` 0.2.0 (formerly `ctrlx-core-monitor`: Data Layer browser, KVD nodes, widget), 2026-10-31:
@@ -867,7 +872,107 @@ Setting up a new App Build Environment VM (Ubuntu 24.04.5, amd64), 2026-11-23:
     `curl -I http://security.ubuntu.com/ubuntu/` 22.4 s, `curl http://security.ubuntu.com/ubuntu/` 0.19 s
     (archive.ubuntu.com: 5.7 s vs 0.13 s), so a 15 s timeout reported a reachable mirror as down. Reachability
     checks from the VM use `GET` and read one byte; version checks use `snap list`.
-121. **Every Data Layer read of a Python provider node leaked ~70 B of native memory** (ctrlx-ads-connector 0.2.0
+
+Login and remote access, builds, leak analysis, PLC variables (ctrlx-amr-fleet 1.1.0, ctrlx-system-analyzer
+0.2.1, ctrlx-simple-hmi 0.1.x; the first build VM, numbered after the second VM's #113-#120), 2026-11-13..16:
+
+121. **An app page opened without the ctrlX menu shows "Session expired or no token"** (ctrlx-amr-fleet 1.0.0, IXON
+    portal web view, user's diagnosis 2026-11-13) → the kit's only token source was the URL: the menu link
+    `/<snap>/?token=${bearertoken}` gets the user's token from the ctrlX UI. An IXON web view (also a bookmark, a typed
+    URL) opens `https://<core>/<snap>/` itself - no token - and `sessionStorage` is per site **and tab**, so nothing kept
+    from an earlier visit either. The static page loads (unrestricted), the first call to the restricted `/<snap>/api`
+    gets 401 from the reverse proxy. IXON's forwarding is not the problem: it forwards the whole site, the identity
+    manager included. Fix in ctrlx-amr-fleet 1.1.0 (`www/kit.js`, user's design): token from the URL, else the tab's
+    kept one, else the ctrlX UI's `sessionStorage["idm_token"]` (only there when the ctrlX UI ran in this tab); none:
+    the app's own login screen (`POST /identity-manager/api/v2/auth/token` `{"name", "password"}` on the same site ->
+    `access_token`; keep only that) or, if the app allows it, an anonymous view on read-only routes **outside** the
+    restricted `/<snap>/api` (`/<snap>/public/v1`) that never read a token - the app reads scopes without checking
+    signatures, so on an unrestricted path a made-up token could claim any scope. 401 later -> the login again.
+    **Measured on the X7 and X3 (ctrlX OS 4.6, 2026-11-13):**
+    * A wrong password or unknown user: **HTTP 400, not 401** (the REST spec says 401): `{"type":"BadRequest","title":
+      "HTTP client error","detail":"Bad request (400)","mainDiagnosisCode":"080E0200","detailedDiagnosisCode":
+      "0C7A0202","dynamicDescription":"Invalid credentials"}` - the same status and codes as "Too many sessions" (#110),
+      so only `dynamicDescription` tells them apart. A good login: 201 `{"access_token","token_type"}`, no `Location`;
+      the JWT has `name`, `id`, `scope` (list), `iat`, `exp` = `iat` + 28800 (`tokenValidity`, both devices,
+      `maxSessionsPerUser` 100). `DELETE /auth/token` -> 204 and the reverse proxy refuses that token at once (401).
+    * `restricted: ["/<snap>/api"]` matches **whole path segments**: `/<snap>/apix`, `/<snap>/apiv1/...` and
+      `/<snap>/Api/...` reach the app without a token check; `//api/...` and `%61pi` are decoded first and restricted.
+    * **The proxy does not normalize `.` and `..` before its check**: `/<snap>/./api/...` and `/<snap>/public/../api/...`
+      reach the app without a token check (`/<snap>/public/v1/...` too, as intended). Safe only because the kit's
+      `web_server.py` routes the raw (percent-decoded) path and never resolves dot segments: a router that normalized
+      them would hand a forged token to `auth.py`. Unit test: ctrlx-amr-fleet `test_dot_segments_never_reach_the_api`.
+    * A forged (unsigned) token on `/<snap>/api`: 401 from the proxy.
+    * Through a real IXON web view (the user, 2026-11-14): login screen and anonymous view work; a user without the
+      app's scopes gets "This user has no permission". The kit has it since template 0.7.0 (kit.js; `web_server.py`
+      `/public/v1` → 404; `tests/test_login.py`); rules for an anonymous view: `web-ui-and-reverse-proxy.md` "Login and
+      remote access".
+122. **`python3 -m venv .../parts/app/install` fails with `[Errno 13] Permission denied: .../install/bin/python3`**
+    (build VM, ctrlx-system-analyzer 0.2.1, 2026-11-14) → two build chains ran in the same app folder at the same time:
+    a shell command ending in `... && build-a && build-b &` puts the WHOLE `&&` chain into the background, the tool's
+    shell exits, the chain keeps running, and the next build started for the same app shares `parts/`, `stage/` and
+    `prime/` with it (5 snapcraft runs in 15 min, one arm64 build failed, the amd64 snap came out 6.5 MB instead of
+    ~9 MB). Fix: one build per app folder at a time - before a build `pgrep -af "snapcraft pack"` must be empty; start
+    long builds with the tool's background option, not a trailing `&`; throw away every snap of a run that overlapped
+    and rebuild with `--clean`. After such a run even `--clean` failed: `snapcraft internal error: TypeError('state data
+    is not a dictionary')` (an empty `parts/app/state/build`) - delete the app's `parts/ stage/ prime/` (build output
+    only, git-ignored), then build.
+123. **A steady leak looks like "possible" because the allocator keeps freed memory for minutes** (COREvirtual, amd64,
+    ctrlx-system-analyzer 0.2.0, 2026-11-14): a test process grew 3 MB/h and held a 4 MB buffer for 2.5 of every 5
+    minutes. On the X3 (arm64) RssAnon dropped back after every buffer, a clean saw tooth (fit 0.99 from 40 min on);
+    on the COREvirtual glibc sometimes kept the freed buffer for another 5-10 min, so the bottoms of the teeth stayed
+    high for one or two periods. A lower envelope over a window shorter than those plateaus (1/12 of a 1 h range = 5
+    min) follows them: fit 0.25-0.76, "possible" until the range reached ~2.5 h. Fix (0.2.1): the rolling window spans
+    at least 10 min - the same 1-hour data: 3.01 MB/h, fit 0.98. Lesson: RSS/RssAnon of a C-heap process is not
+    "what it uses now"; when a series has flat steps, look at more than a few minutes before calling it growth.
+124. **What a ctrlX PLC program's variables look like in the Data Layer: a struct is a folder, each member a node**
+    (X3, ctrlX OS 4.6, rexroth-plc 4.6.4, the user's PLC project, 2026-11-16, REST reads with `tools/ctrlx.py`; first
+    PLC program on a kit test device). `plc/app/Application/sym/PLC_PRG` browses to the program's variables (`Master`,
+    `Slave`), a struct variable browses to its members and nested structs (`Master/Cmd`, `Master/Diag`, `Master/Par`),
+    and every elementary member is a node of its own: `.../PLC_PRG/Master/Cmd/Mode`. Types as read: INT `int16`, DINT
+    `int32`, BOOL `bool8`, STRING `string`, REAL `float32` - but REST **reads** say `"type": "float"` for it and
+    `readType`/`writeType` in the metadata say `types/datalayer/float32` (writes: `float32`, #111). The metadata has
+    no unit (`unit: ""`) and no description unless the PLC project sets them. Without a loaded program `.../sym/PLC_PRG`
+    answers `DL_INVALID_ADDRESS` while `plc/app` browses empty (X7 that day). Each `tools/ctrlx.py dl-read` logs in
+    anew (~6 s through the LAN), 15 s time-outs cut a loop of them - read several at once in the background or use
+    the app's bulk read. A first app reading/writing such variables: `apps/ctrlx-simple-hmi` (`app/hmi.py`, one
+    `DataLayerClient.read_many` for 24 variables, writes with the type of the last read). **Writes from an app** through
+    `DataLayerClient.write` with the variable's type: int16, int32, float32 and bool8 verified on the X3 the same day
+    (read back through REST; ctrlx-simple-hmi 0.1.0). **After the Data Layer comes back** (an app install restarted it:
+    `provider disconnected` 15:56:30, `CLIENT_NOT_CONNECTED` for 20 s, provider up 15:56:52, X3 clock) the PLC's
+    symbol nodes came **~15 s later than the broker**: every PLC variable answered `INVALID_ADDRESS` until 15:57:07.
+    The PLC program seemed to restart with it (an axis error it had shown was gone, Power On FALSE afterwards). A
+    client of PLC variables should treat `INVALID_ADDRESS` in that time as expected (INFO, like `DownTimeLog`, #28) -
+    ctrlx-simple-hmi 0.1.0 logged 24 WARNING lines, one per variable (its KNOWN-ISSUES 8); 0.1.1 logs one line per
+    change, INFO for 60 s after connecting (`HmiService._log_changes`). That restart came with the app's **first
+    install**; the **update** 0.1.0 -> 0.1.1 the same day did not restart the Data Layer (the app found all PLC
+    variables readable at its start), and neither did **SERVICE -> OPERATING -> SERVICE** (2026-11-16, 15:50-15:52
+    UTC): no provider disconnect (#28 did not happen), PLC variables readable throughout - but the PLC program
+    powered its axes in OPERATING (Power On TRUE) and they stayed powered back in SERVICE.
+
+
+App `ctrlx-simple-hmi` 0.2.0 (Alarms + Recipes), 2026-11-30:
+
+125. **A `page.route` stand-in in `tests/ui_scenario.py` gets an empty body for a file upload** (Playwright 1.64.1,
+    headless Chromium, local `ui_check.py`, 2026-11-30): `Kit.upload("PUT", path, file)` sends the `File` by
+    XMLHttpRequest; in the route handler `route.request.post_data_buffer` is `None` (Chromium's request interception
+    passes no blob/file body), so the stand-in answered "the file is empty". JSON bodies (`Kit.api`) arrive. Fix in
+    ctrlx-simple-hmi: the scenario hands the file's bytes to its stand-in before `set_input_files`, and a unit test
+    sends the upload to the real web server over HTTP (`tests/test_hmi.py` `test_recipes_over_http`). A route that
+    is not intercepted (the local app server itself) gets the body normally.
+126. **A bulk read while the broker goes down: one item `CLIENT_NOT_CONNECTED`, the others "OK" with an empty
+    variant** (X7, ctrlX OS 4.6, ctrlx-datalayer 3.6, ctrlx-simple-hmi 0.2.0, 2026-12-01; the switch SERVICE ->
+    OPERATING after an install restarts the Data Layer). `Bulk.read` of 26 PLC addresses answered `Result.OK` for the
+    bulk; per item: the first `CLIENT_NOT_CONNECTED`, the other 25 `OK` with a variant of type `UNKNON` (the
+    template's `variant_value` -> `("unknown", None)`), although these addresses don't exist on that device (they were
+    `INVALID_ADDRESS` 10 s before). The Python library passes the C library's per-item results unchanged
+    (`bulk.py` `_ResponseBulkMgr`). So "OK" alone does not mean a value: an app took them as "readable again" (a false
+    Logbook line, value None for one read; ctrlx-simple-hmi KNOWN-ISSUES 18). Treat a bulk read with any
+    `CLIENT_NOT_CONNECTED` item as failed as a whole, and an OK read item with an empty (`UNKNON`) variant as no value. Done in
+    ctrlx-simple-hmi 0.2.1 (`hmi._broken_read`); the template's `DataLayerClient.read_many` still passes such items on.
+
+Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM's #121-#126), 2026-11-25:
+
+127. **Every Data Layer read of a Python provider node leaked ~70 B of native memory** (ctrlx-ads-connector 0.2.0
     on the X7, 2026-11-25: anon 18.6 -> 39.6 MB in 5 h = +4.4 MB/h while WebIQ polled one node about 10 times a
     second; the System Analyzer's `analysis/growing` flagged it). Cause in `ctrlxdatalayer` (3.5.0 in the snap, the
     same code in `reference/ctrlxdatalayer-api-3.6.0/provider_node.py`): `ProviderNode` wraps the request data of

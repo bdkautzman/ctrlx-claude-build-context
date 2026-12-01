@@ -14,7 +14,7 @@ and a settings JSON in ctrlX app data.
 | `.claude/settings.json` | permissions (checks, tests, builds, UI checks, read-only device commands and installs allowed - also with `--device NAME`; Data Layer writes ask; reference read-only) + a hook that re-checks an app after edits to its snapcraft/manifest/validation files |
 | `docs/ctrlx/` | curated rules (start at `docs/ctrlx/README.md`), `decisions.md` (what was decided and why), `gotchas.md` (grows over time; read through its topic index), verbatim SDK 4.6.0 docs in `upstream-sdk-4.6.0/` |
 | `templates/python-webapp/` | known-good template app (web UI with three roles, settings drawer, help/tutorial and home screen widget + Data Layer provider with every PLC type + Data Layer client + app-data settings, dev-only UI feedback overlay on the `run-local.sh` page, 67 unit tests, fake Data Layer, UI scenario for `tools/ui_check.py`) |
-| `tools/` | `kit_init.py` (setup check of the machine, once after loading the kit), `check.sh` / `ctrlx_check.py` (ctrlX compliance checker, 40+ rules, schema validation), `new_app.py`, `ctrlx.py` (install/read nodes/call app APIs/logs/ssh on a test device from `devices.toml`), `ui_check.py` + `setup-ui-test.sh` (web UI in headless Chromium with screenshots, locally or on a device), `ui-feedback/overlay.js` (dev-only: Alt+click an element on the `run-local.sh` page, leave a note; skill `/ui-feedback` fixes the notes), `pdf_check.py` (generated PDFs → PNG), `foss_from_prime.py` |
+| `tools/` | `kit_init.py` (setup check of the machine, once after loading the kit), `check.sh` / `ctrlx_check.py` (ctrlX compliance checker, 40+ rules, schema validation), `new_app.py`, `ctrlx.py` (install/read nodes/call app APIs/logs/ssh on a test device from `devices.toml`), `ui_check.py` + `setup-ui-test.sh` (web UI in headless Chromium with screenshots, locally or on a device), `ui-feedback/overlay.js` (dev-only: Alt+click an element on the `run-local.sh` page, leave a note; skill `/ui-feedback` fixes the notes), `dev_proxy.py` (dev-only: several apps' `run-local.sh` servers behind one forwarded port, by path like the ctrlX reverse proxy), `pdf_check.py` (generated PDFs → PNG), `foss_from_prime.py` |
 | `reference/` | read-only: Python Data Layer API source 3.6.0, SDK 4.6.0 Python samples, ctrlX REST OpenAPI specs, example apps with notes |
 | `apps/` | your apps go here |
 
@@ -60,8 +60,18 @@ Verified on ctrlX OS 4.6 - a ctrlX COREvirtual (amd64) and a real ctrlX CORE (ar
   title and on a topbar button, the app doesn't react); the user left two notes on the template from their own browser
   through the VM's port forward and `/ui-feedback` handled them (2026-11-08 evening CST; test changes, reverted);
   the user checks a new or changed UI there before a snap is built (`docs/ctrlx/build-deploy-test.md` §1)
+* several apps' dev pages through one forwarded port, `tools/dev_proxy.py` (2026-11-15): the five apps with
+  `--login` behind one port, logged in to each in headless Chromium, *Log out* in one keeps the others' logins
+  (self-test `tools/tests/test_dev_proxy.py`)
 * apps built with the kit, their versions and what they verified: `apps/README.md`
-* template `templates/python-webapp` 0.6.0 (2026-11-12): the kit hooks from moving the five apps onto kit.js; arm64 on
+* template `templates/python-webapp` 0.8.0 (2026-11-15): the user button with Log out, the top bar divider (the
+  user's UI note) and the anonymous view (setting `access.anonymousView`) for every app - tested locally (unit tests,
+  `ui_check` admin + reader); clean amd64 + arm64 snaps built (2026-11-15), not on a device yet.
+  0.7.0 (2026-11-14): login screen, Log out, 401 → login and support for an
+  app's anonymous view in kit.js, `/public/v1` → 404, `run-local.sh --login` - from ctrlx-amr-fleet 1.1.0 (tested
+  there on the X7 and X3 and by the user through IXON); the template itself unit- and UI-tested locally,
+  amd64 snap built, not installed.
+  0.6.0 (2026-11-12): the kit hooks from moving the five apps onto kit.js; arm64 on
   the real CORE X3 (roles through the API, `ui_check --device x3` as the three test users), amd64 built, not installed.
   0.5.0 (2026-11-10, COREvirtual only - the real COREs were not reachable): info
   tooltips, Styling colors + light/dark mode, switches for true/false, pages as tabs, About dialog, MIT license
@@ -99,8 +109,8 @@ Open items:
   all five apps run on kit.js / kit.css with the three roles (user's request 2026-11-10, reversing 2026-11-07): built
   for amd64 + arm64; AMR Fleet 0.6.0 tested on the COREvirtual, the other four not installed yet (no device access)
 * still unverified parts of the kit: gotchas.md → "Unverified assumptions"
-* `ctrlx-system-analyzer`: leak verdicts so far only from 30-60 min test runs (synthetic leak) - no multi-hour/day
-  ranges yet; an SD card as medium not tested (a USB stick was)
+* `ctrlx-system-analyzer`: multi-hour leak test 2026-11-14 (2-3 MB/h synthetic leaks, up to 5.3 h, SD card on the X3) -
+  multi-day ranges and a real app's leak are still untested (its KNOWN-ISSUES)
 * `ctrlx-network-scanner`: the whitelist/blacklist semantics (rating only) and the three default profiles are
   first versions - adjust after real use; IPv4 only; no ICMP/SYN scans possible in a strict snap (gotchas #61)
 * `ctrlx-amr-fleet`: map units (mm) and the fleet JSON format were chosen without a real PLC/fleet
@@ -108,6 +118,14 @@ Open items:
   most time drawing AMRs + labels and rasterizing (0.3.1 fixed the list's share); per-value nodes cost
   ~0.24 ms per write on a CORE (gotchas #90) - a PLC write test (instead of REST from the build VM) is open;
   0.5.0 (map drop-down + upload) runs on the COREvirtual only - the 208 x 356 m map is not measured on a real CORE
+* The kit.js of template 0.8.0 (login screen, the user button with Log out, 401 -> login, the top bar divider; from
+  ctrlx-amr-fleet 1.1.0 and the user's UI note) and the anonymous view (setting `access.anonymousView`, everything a
+  view user sees) are in all five apps since 2026-11-15: AMR Fleet 1.2.0 (its own server side since 1.1.0), Barcode
+  Reader 0.4.0, Core Connector 0.4.0, Network Scanner 0.3.0 and System Analyzer 0.3.0 (the template's: `_public`,
+  `_require`) - tested locally only (unit tests, `ui_check` admin + reader); the user's UI check OK (2026-11-15).
+  Built: AMR Fleet 1.2.0 and the template 0.8.0 (clean amd64 + arm64, 2026-11-15); the other four get built after
+  their next changes (the user, 2026-11-15). AMR Fleet 1.2.0 tested on the X7 and X3 (2026-11-15); a device test of
+  the template and the four others is open
 
 History: git log, the CHANGELOGs, `docs/ctrlx/gotchas.md`. Decisions and their reasons: `docs/ctrlx/decisions.md`.
 

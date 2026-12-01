@@ -2,8 +2,9 @@
 // Charts: uPlot (vendor/, MIT). Colors: a fixed categorical order (validated for color-vision deficiencies); an entity
 // keeps its color while it is charted, it never follows its rank. Axes, grid and event lines take the page's theme
 // colors (kit.css) and the charts are rebuilt when the theme or the Styling colors change.
-// The shared parts (token + API calls, roles, settings drawer, tabs, help menu + tutorial, About, light/dark) are in
-// kit.js - see the list at its top. Roles: view < operate < configure (GET /status says which one the user has).
+// The shared parts (token + API calls, roles, settings drawer, tabs, help menu + tutorial, About, light/dark, the
+// login screen) are in kit.js - see the list at its top. Roles: view < operate < configure (GET /status says which
+// one the user has).
 "use strict";
 
 (function () {
@@ -737,6 +738,8 @@
   }
 
   async function refresh(userAction) {
+    // the timer: not while the login screen waits (kit.js) - the "kit:session" event refreshes and restarts it
+    if (!userAction && !Kit.hasSession) return;
     if (state.busy) { state.again = true; return; }
     state.busy = true;
     if (userAction) document.body.dataset.uiReady = "false";
@@ -776,7 +779,7 @@
     try {
       await Kit.download("/export?" + rangeQuery() + "&level=" + level + "&format=" + fmt, "export." + fmt);
     } catch (e) {
-      showBanner("Export failed: " + e.message);
+      if (!e.sessionLost) showBanner("Export failed: " + e.message);   // 401: kit.js shows the login
     } finally {
       btn.disabled = false;
     }
@@ -808,10 +811,15 @@
       text: "Sampling, history, leak detection and the external medium. Stored in the ctrlX app data, so they are saved " +
         "and loaded with configurations.", act: () => settings.open() },
     { title: "Your permission", when: () => !can("configure"), target: () => $("role"),
-      text: () => can("operate") ? "Operator: you may add markers, but not change the settings."
+      text: () => Kit.anonymous ? "View only, without login: you see everything, but can't add markers or change settings. The user button logs " +
+        "you in with your ctrlX user for more."
+        : can("operate") ? "Operator: you may add markers, but not change the settings."
         : "View only: you see everything, but can't add markers or change settings." },
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode. Each browser keeps its own choice." },
+    { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),
+      text: () => Kit.anonymous ? "Log in with your ctrlX user to do more than look."
+        : "Shows who is logged in on this page and the permission; Log out ends the login here." },
     { title: "Help", target: () => $("btn-help"),
       text: "Start this tour again, open the app's page, or see About: version, author, license." },
   ]);
@@ -853,6 +861,8 @@
     if (isFinite(oldest) && deviceNow() - oldest < 900) state.preset = 900;
     Kit.setupTabs({ onShow: (page) => { state.tab = page; refresh(true); } });   // refreshes the shown page
     if (location.hash === "#settings") settings.open();
-    setInterval(refreshStatus, 10000);
+    setInterval(() => { if (Kit.hasSession) refreshStatus(); }, 10000);   // not while the login screen waits
+    // logged in, logged out (kit.js): the role (markers) changes at once; the data timer starts again
+    document.addEventListener("kit:session", async () => { await refreshStatus(); refresh(true); });
   })();
 })();

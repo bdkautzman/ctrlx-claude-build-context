@@ -49,6 +49,8 @@ rate-limited). **Ask before scanning other networks.**
 | 16 | The MAC vendor list is a bundled snapshot | maintenance caveat | `scripts/make_oui.py` |
 | 17 | `scan/start` is refused while a scan runs | by design [#65] | abort first, or wait |
 | 18 | Not tested yet (list below) | open | - |
+| 19 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.3.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
+| 20 | Anonymous view (setting `access.anonymousView`, 0.3.0): everyone who reaches the device's web server sees this device's network interfaces, the scans with their hosts, open ports and ratings, the PDF report and the CSV/JSON exports without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 
 ## Details
 
@@ -157,6 +159,15 @@ recorded in these sources.
 
 ## Not tested yet
 
+* **The anonymous view and the user button** (template 0.8.0, 2026-11-15, in 0.3.0): unit tests (`AnonymousViewTest`)
+  and `ui_check` admin + `--role reader` locally only - not through the device's reverse proxy, where `/public/v1` is
+  unrestricted, and not through IXON.
+* **0.3.0 on a device** (login screen, *Log out*, 401 → login; kit.js of template 0.7.0, 2026-11-14): tested locally
+  only - unit tests (`tests/test_login.py`: `/public/v1` 404 when off, also with a forged admin token) and `ui_check
+  --role reader` with the identity manager simulated in the browser. Not built, not installed. The same kit.js / kit.css
+  were tested in AMR Fleet 1.1.0 on the X7 and X3 against the real identity manager and through a real IXON web view
+  (the user, 2026-11-14). Open here: the page through the reverse proxy without a token, the real identity manager, a
+  token expiring while the page is open, a download after a new login.
 * **0.2.0 on a device** (kit UI, three roles): **amd64 done on the COREvirtual 2026-11-12**: settings and plugs unchanged by the update, Data
   Layer and log clean, 40.8 MB a few minutes after start; roles through the API with kit-view / kit-operate /
   kit-configure (settings 403/403/200, profiles and scans 200 for all, abort 403/409/409 - no scan was running;

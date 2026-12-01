@@ -1,0 +1,272 @@
+/* Styles of this app's page: the Motion page with one card per axis. The shared ones (colors, top bar, cards,
+   buttons, forms, settings drawer, help menu, tutorial, dialogs) are in kit.css, which index.html loads first. */
+
+.axes { display: flex; flex-direction: column; gap: 16px; padding: 16px 20px 32px; }
+#plc-banner { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--card));
+  background: color-mix(in srgb, var(--warn) 7%, var(--card)); }
+
+/* ---- an axis: head (title + chart tools), then Commands/Parameters | Status | chart ---------------------------- */
+.axis-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
+  margin-bottom: 6px; }
+.axis-title { font-size: 20px; font-weight: 700; margin: 0; }
+.axis h3 { font-size: 16px; font-weight: 500; color: var(--accent); margin: 0 0 8px; }
+.axis-body { display: grid; grid-template-columns: minmax(240px, 330px) minmax(150px, 180px) minmax(0, 1fr);
+  gap: 16px 32px; align-items: start; }
+.axis-col { min-width: 0; }
+.axis-commands h3 + .btn { margin-top: 0; }
+.axis-commands h3:not(:first-child) { margin-top: 18px; }
+
+/* chart tools: wide round buttons as on the original HMI; the active one of Live / Pause is filled */
+.chart-tools { display: flex; align-items: center; gap: 8px; }
+.chart-btn { width: 76px; height: 34px; padding: 0; border-radius: 999px; display: inline-grid; place-items: center;
+  color: var(--accent); }
+.chart-btn.btn-primary { color: var(--accent-ink); }
+.btn-round { width: 34px; height: 34px; padding: 0; border-radius: 999px; display: inline-grid; place-items: center;
+  color: var(--text); flex: none; }
+.chart-btn .ic, .btn-round .ic { width: 16px; height: 16px; }
+.ic-fill { fill: currentColor; stroke: none; }
+.tools-gap { width: 4px; }
+.tools-gap-wide { width: 28px; }
+
+/* Reset: a round push button; filled while it is held (TRUE) */
+.btn-pill { height: 38px; border-radius: 999px; color: var(--accent); user-select: none; -webkit-user-select: none;
+  touch-action: manipulation; }
+.btn-block { display: block; width: 100%; }
+.btn-pill.pressed { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* Mode: an outlined field with its label in the border and a list icon; opens a list (no native select: arrow keys
+   on a closed select would write every mode they pass) */
+.mode-row { display: flex; align-items: center; gap: 12px; margin: 16px 0 4px; }
+.mode-wrap { position: relative; flex: 1; min-width: 0; }
+.mode-field { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; height: 40px; padding: 0 8px 0 11px;
+  border: 1px solid var(--line-strong); border-radius: 4px; background: var(--field); color: var(--text); font: inherit;
+  font-size: 16px; text-align: left; cursor: pointer; }
+.mode-field:hover:not(:disabled) { border-color: var(--text); }
+.mode-field:disabled { cursor: default; }
+.mode-field:disabled .mode-ic { opacity: .4; }
+.mode-label { position: absolute; top: -9px; left: 8px; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--muted);
+  background: var(--card); }
+.mode-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mode-ic { color: var(--text); }
+.mode-menu { left: 0; right: 0; top: calc(100% + 4px); min-width: 0; max-height: 320px; overflow-y: auto; margin: 0;
+  list-style: none; }
+.mode-menu [role="option"] { padding: 7px 10px; border-radius: 4px; cursor: pointer; }
+.mode-menu [role="option"]:hover, .mode-menu [role="option"]:focus { background: var(--hover); outline: none; }
+.mode-menu [role="option"]:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 50%, var(--card)); }
+.mode-menu [aria-selected="true"] { color: var(--accent); font-weight: 600; }
+.cam-btn { color: var(--text); }
+
+/* Parameters: a label and a filled field with its unit */
+.param { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 6px; margin-bottom: 8px; }
+.param > label { font-size: 14px; white-space: nowrap; }
+.unit-field { display: flex; align-items: baseline; background: var(--hover); border-bottom: 1px solid var(--line-strong);
+  border-radius: 4px 4px 0 0; }
+.unit-field:focus-within { border-bottom-color: var(--accent); box-shadow: 0 1px 0 var(--accent); }
+.unit-field input { flex: 1; min-width: 0; padding: 8px 6px; border: 0; background: transparent; color: var(--text);
+  font: inherit; font-size: 16px; text-align: right; font-variant-numeric: tabular-nums; }
+.unit-field input:focus { outline: none; }
+.unit-field input[readonly] { cursor: default; }
+.unit-field input.sending { color: var(--muted); }
+.unit-field input.missing { color: var(--muted); }
+.unit-field .unit { padding: 0 10px 0 2px; font-size: 12px; color: var(--muted); }
+.param-gear { grid-template-columns: 78px minmax(0, 1fr) 30px; margin-top: 14px; }
+.param-gear input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+.param-gear output { text-align: right; font-variant-numeric: tabular-nums; }
+.axis-msg { margin: 8px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+
+/* Status: lamps - outlined while FALSE, filled while TRUE; dashed: no value (variable missing, no connection) */
+.lamps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.lamp { height: 38px; display: grid; place-items: center; padding: 0 10px; border: 1px solid var(--line-strong);
+  border-radius: 999px; color: var(--accent); font-size: 14px; white-space: nowrap; }
+.lamp.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.lamp-ok.on { background: var(--ok); border-color: var(--ok); color: var(--card); }
+.lamp-err.on { background: var(--err); border-color: var(--err); color: var(--card); }
+.lamp.unknown { border-style: dashed; color: var(--muted); }
+.axis-error { margin: 8px 0 0; font-size: 12px; color: var(--err); overflow-wrap: anywhere; }
+
+/* chart (uPlot): the legend shows the variable, not the time column */
+.axis-chart { min-width: 0; }
+.chart { min-height: 300px; }
+.chart .u-legend { font-size: 13px; color: var(--text); }
+.chart .u-legend tr.u-series:first-child { display: none; }
+.chart .u-select { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+/* cam builder: another app's page of 640 x 400 px (user, 2026-11-30) - the frame has exactly that size; a narrower
+   window shrinks it in the same proportions */
+.cam-dialog { width: min(642px, calc(100% - 32px)); max-width: none; max-height: calc(100% - 32px); overflow: hidden; }
+.cam-dialog[open] { display: flex; flex-direction: column; }
+.cam-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
+.cam-head h2 { flex: 1; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cam-head a.tool { color: var(--text); }
+#cam-frame { display: block; width: 640px; max-width: 100%; height: auto; aspect-ratio: 640 / 400; border: 0;
+  background: var(--card); }
+
+.chart-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.chart-fields input, .chart-fields select { width: 100%; }
+
+/* ---- the tabs' alarm badge ---------------------------------------------------------------------------------- */
+.tab-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--warn); color: #fff;
+  font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.tab-badge.badge-error { background: var(--err); }
+
+/* ---- list pages (Alarms) and the recipe page: they fill the window below the tabs ------------------------------- */
+.list-page, .recipes-page { padding: 16px 20px 20px; min-height: calc(100vh - 100px); display: flex; flex-direction: column; gap: 12px; }
+.list-page[hidden], .recipes-page[hidden] { display: none; }
+.list-card { flex: 1; display: flex; flex-direction: column; min-height: 420px; }
+.list-card h2, .recipe-list h2 { margin: 0; }
+.list-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.spacer { flex: 1; }
+/* level buttons: kit buttons side by side; a hidden level is greyed out */
+.seg { display: inline-flex; }
+.seg-btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 0; }
+.seg-btn:first-child { border-radius: 4px 0 0 4px; }
+.seg-btn:last-child { border-radius: 0 4px 4px 0; }
+.seg-btn + .seg-btn { margin-left: -1px; }
+.seg-btn[aria-pressed="false"] { color: var(--muted); background: var(--hover); }
+.seg-btn[aria-pressed="false"] .lvl { opacity: .35; }
+.seg-count { min-width: 1ch; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lvl { width: 16px; height: 16px; flex: none; }
+#alarm-filter-btn.filtering { border-color: var(--accent); color: var(--accent); }
+.filter-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.filter-pop { width: min(320px, calc(100vw - 40px)); padding: 12px; gap: 10px; }
+.filter-pop .field select, .filter-pop .field input { width: 100%; }
+.filter-pop .actions { margin-top: 4px; }
+
+/* tables as the kit template's (www/style.css "values"): muted small header, a line under each row, no frames;
+   the header stays on top while the rows scroll */
+.table-wrap { flex: 1; min-height: 0; overflow: auto; }
+.list-table { width: 100%; border-collapse: collapse; }
+.list-table th, .list-table td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.list-table th { position: sticky; top: 0; z-index: 1; background: var(--card); font-weight: 500; color: var(--muted);
+  font-size: 12px; white-space: nowrap; }
+.sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; cursor: pointer; }
+.sort:hover { color: var(--text); }
+.sort .ic { width: 12px; height: 12px; opacity: .6; }
+th[aria-sort="ascending"] .sort, th[aria-sort="descending"] .sort { color: var(--text); }
+th[aria-sort="ascending"] .sort .ic, th[aria-sort="descending"] .sort .ic { color: var(--accent); opacity: 1; }
+.table-empty { margin: 24px 4px; text-align: center; }
+.list-foot { display: flex; align-items: center; gap: 8px; padding-top: 10px; margin-top: auto; }
+
+/* alarm rows: gone ones (waiting for an acknowledgement) muted */
+.alarm-table .c-level { width: 110px; }
+.alarm-table .c-id { width: 50px; font-variant-numeric: tabular-nums; }
+.alarm-table .c-comes { width: 165px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.alarm-table .c-group { width: 100px; }
+.alarm-table .c-ack { width: 130px; }
+.alarm-table .c-details { width: 44px; text-align: center; }
+.alarm-table td.c-text { overflow-wrap: anywhere; }
+.lvl-cell { display: inline-flex; align-items: center; gap: 6px; }
+.alarm-table tr.lvl-error.is-active .lvl-text { color: var(--err); }
+.alarm-table tr.lvl-warning.is-active .lvl-text { color: var(--warn); }
+.alarm-table tr.is-gone td { color: var(--muted); }
+.row-state { margin-top: 1px; }
+.acked { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); font-size: 13px; }
+.acked .ic { width: 16px; height: 16px; }
+.alarm-table .c-details .tool { width: 28px; height: 28px; border-radius: 4px; color: var(--muted); }
+.alarm-table .c-details .tool:hover { color: var(--text); }
+.alarm-kv { margin: 4px 0 0; }
+.th-short { display: none; }
+
+/* ---- Recipes: the list | the recipe; the action bar below ---------------------------------------------------------- */
+.recipes-body { flex: 1; display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2.2fr); gap: 12px; min-height: 420px; }
+.recipe-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* a search field: a kit text field with a magnifier and a clear button inside */
+.search { display: flex; align-items: center; gap: 6px; padding: 0 2px 0 8px; height: 34px; border: 1px solid var(--line-strong);
+  border-radius: 4px; background: var(--field); }
+.search:focus-within { outline: 2px solid color-mix(in srgb, var(--accent) 50%, var(--card)); outline-offset: 1px; }
+.search > .ic { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; padding: 4px 0; }
+.search input:focus { outline: none; }
+.search .tool { width: 28px; height: 28px; color: var(--muted); }
+.search .tool .ic { width: 14px; height: 14px; }
+.recipe-table .c-id { width: 30%; font-variant-numeric: tabular-nums; }
+.recipe-table tbody tr { cursor: pointer; }
+.recipe-table tbody tr:hover { background: var(--hover); }
+.recipe-table tbody tr[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+.recipe-table tbody tr[aria-selected="true"] td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.recipe-table tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.recipe-table.locked tbody tr { cursor: not-allowed; opacity: .6; }
+.recipe-list .list-foot { padding-top: 0; }
+.recipe-list .list-foot .tool { width: 32px; height: 32px; border-radius: 4px; color: var(--accent); }
+.recipe-list .list-foot .tool:disabled { color: var(--muted); cursor: default; background: none; }
+.recipe-where { margin: 0 2px; line-height: 1.4; }
+
+.recipe-editor { min-width: 0; display: flex; flex-direction: column; }
+.recipe-editor form { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.editor-head { display: flex; align-items: flex-end; gap: 8px 16px; flex-wrap: wrap; }
+.name-field { flex: 1 1 260px; max-width: 420px; }
+.editor-head #recipe-meta { margin-left: auto; padding-bottom: 8px; }
+.field-err { margin: 3px 0 0; font-size: 12px; }
+.recipe-editor input[readonly] { background: var(--hover); cursor: default; }
+.param-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.param-bar .search { flex: 0 1 320px; min-width: 200px; }
+/* the values: plain text while viewing, kit fields while editing */
+.param-table .c-axis { width: 14%; }
+.param-table .c-param { width: 16%; }
+.param-table td.c-var { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.param-table .c-val { width: 150px; }
+.param-table .c-plc { width: 120px; text-align: right; font-variant-numeric: tabular-nums; }
+.param-table th.c-plc, .param-table th.c-val { text-align: right; }
+.param-table th.c-val { padding-right: 13px; }
+.param-table .c-unit { width: 48px; }
+.param-table td.c-val input { width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
+.recipe-editor .param-table td.c-val input[readonly] { padding: 6px 8px; border-color: transparent; background: none; color: var(--text); }
+.param-table tr.differs td.c-plc { color: var(--warn); font-weight: 600; }
+.p-unit { display: none; font-size: 12px; }
+.editor-foot { display: flex; align-items: center; gap: 8px; }
+.recipe-msg { flex: 1; min-width: 0; margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.recipe-msg.msg-ok { color: var(--ok); }
+.recipe-msg.msg-error { color: var(--err); }
+
+.recipe-bar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.bar-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; border-radius: 999px;
+  color: var(--accent); background: var(--card); white-space: nowrap; }
+.bar-btn .ic { width: 18px; height: 18px; }
+.bar-btn:disabled .ic { opacity: .5; }
+
+.confirm-dialog { width: min(520px, calc(100% - 32px)); }
+.confirm-list { margin: 4px 0 0; padding-left: 20px; font-variant-numeric: tabular-nums; max-height: 40vh; overflow: auto; }
+.confirm-list li { margin: 2px 0; }
+
+/* settings drawer: "Recipe storage" + "Look for media" */
+.with-button { display: flex; gap: 6px; }
+.with-button select { flex: 1; min-width: 0; }
+.btn-refresh { flex: none; width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; }
+
+/* narrower: the chart below Commands and Status; phones: everything in one column */
+@media (max-width: 1100px) {
+  .axis-body { grid-template-columns: minmax(220px, 1fr) minmax(150px, 200px); }
+  .axis-chart { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+  .recipes-body { grid-template-columns: 1fr; }
+  .recipe-list { max-height: 420px; }
+  .param-table .c-var { display: none; }
+  .recipe-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .alarm-table .c-group, .alarm-table th.c-group { display: none; }
+}
+@media (max-width: 600px) {
+  .list-page, .recipes-page { padding: 12px 10px 16px; }
+  /* phones: level buttons with icon + count, the alarm table without ID and Group (both in the details) */
+  .seg-label, .lvl-text, .th-long { display: none; }
+  .th-short { display: inline; }
+  .alarm-table .c-level .sort { gap: 2px; }
+  .alarm-table td.c-id, .alarm-table th.c-id { display: none; }
+  .alarm-table .c-level { width: 44px; }
+  .alarm-table .c-ack { width: auto; }
+  .alarm-table .c-details { width: 40px; }
+  .list-card { padding: 12px; }
+  .alarm-table .c-comes, .alarm-table th.c-comes { width: auto; white-space: normal; }
+  .seg-btn { padding: 6px 10px; }
+  .param-table .c-axis { width: auto; }
+  .param-table .c-val { width: 84px; }
+  .param-table .c-plc { width: 64px; }
+  .param-table .c-unit { display: none; }
+  .p-unit { display: inline; }
+  .axes { padding: 12px 10px 24px; gap: 12px; }
+  .axis-body { grid-template-columns: 1fr; }
+  .chart-btn { width: 52px; }
+  .tools-gap-wide { width: 8px; }
+  .lamps { display: grid; grid-template-columns: 1fr 1fr; }
+}

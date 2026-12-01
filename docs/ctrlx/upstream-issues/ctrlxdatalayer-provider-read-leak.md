@@ -1,6 +1,6 @@
 # Upstream issue: ctrlxdatalayer - every read of a Python provider node leaks a native Variant
 
-Kit context (not part of the issue text): found 2026-11-25 in ctrlx-ads-connector 0.2.0 on the X7, gotchas #121;
+Kit context (not part of the issue text): found 2026-11-25 in ctrlx-ads-connector 0.2.0 on the X7, gotchas #127;
 worked around with `frees_request()` in the template's `src/app/datalayer_service.py`. **Status: reported** as
 [boschrexroth/ctrlx-automation-sdk#258](https://github.com/boschrexroth/ctrlx-automation-sdk/issues/258) (by the user).
 When a fixed release exists, see "Removing the workaround" at the end.
@@ -184,5 +184,5 @@ When a ctrlx-datalayer release fixes this:
 2. Raising the pin (`ctrlx-datalayer<=3.6`, `platform-baseline.md`) needs the user's OK (CLAUDE.md "Pinned baseline").
 3. Then remove `frees_request` from `templates/python-webapp/src/app/datalayer_service.py` (and from every app that
    has it), keep the fake `VariantRef` in `tests/fakes/` only if the fixed release still hands over a `VariantRef`, and
-   adjust `test_request_data_freed` / `test_freed_when_the_callback_raises`. Note it in gotchas #121 and the template
+   adjust `test_request_data_freed` / `test_freed_when_the_callback_raises`. Note it in gotchas #127 and the template
    CHANGELOG.

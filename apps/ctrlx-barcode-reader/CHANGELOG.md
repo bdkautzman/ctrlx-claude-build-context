@@ -2,6 +2,51 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.4.0
+
+- **Login screen** (kit.js of template 0.7.0, first in ctrlx-amr-fleet 1.1.0; the user's request 2026-11-13 for remote
+  access through IXON): opened without the ctrlX menu (an IXON web view, a bookmark:
+  `https://<core>/ctrlx-barcode-reader/`), the page shows the kit's login screen for a ctrlX user - it logs in at the
+  device's identity manager and keeps only the token - instead of "Session expired or no token - please reopen this app
+  from the ctrlX menu". A token from the menu link, the tab or the ctrlX UI's own login (`idm_token`) is taken as
+  before. An expired login (401) brings the login screen back ("Session expired - please log in again"); **Log out**
+  behind the user button. While the setting below is off (the default), every path below
+  `/ctrlx-barcode-reader/public/v1` answers 404, also with a made-up admin token and with `.` / `..` segments; the
+  manifest still restricts `/ctrlx-barcode-reader/api` only.
+- `www/kit.js` / `kit.css` = template 0.8.0. `app.js`: the images (result, thumbnails, live picture, PNG download)
+  through `Kit.fetchApi` (token, 401 → login) instead of its own `fetch` with the "reopen" banner; the status and reader
+  polls skip while the login screen waits; after a login or *Log out* (event `kit:session`) status, reader, history and
+  the code formats load again, and a live picture stops for a user who may not operate. Tutorial: a step for the user
+  button.
+- Server as in template 0.8.0: `web_server.py` `_public` (404 while `access.anonymousView` is off; dev only, with
+  `APP_DEV_NO_AUTH`: `GET /public/v1/status`, so the local page needs no token), `GET /status` from
+  `_status_body(scopes)` with `"anonymous": false` (the app's own fields kept: `libraries`); `auth.py`: "Token expired -
+  log in again" and the note on unrestricted paths; `config.py` `PUBLIC_PREFIX`, `DEV_LOGIN`.
+- Dev: `./run-local.sh --login` (`APP_DEV_LOGIN=1`, `src/app/dev_login.py`, never in the snap): the page like one opened
+  without the menu; users kit-admin, kit-configure, kit-operate, kit-view, kit-none (no permission), the password is the
+  user name. The UI feedback overlay works there too.
+- Tests: `tests/test_login.py` (with the setting off, every API route of the app answers 404 below `/public/v1`, also
+  with a forged admin token, and nothing changes - the reads, continuous reading, the settings; dot segments never reach
+  the API; the manifest restricts `/api` only; the dev login); `test_dev_feedback.py` with `APP_DEV_LOGIN`; `ui_check
+  --role reader` ends with the login screen (wrong password, a user without permission, dark, *Log out*, an expired
+  token).
+- **Anonymous view** (template 0.8.0; the user's request 2026-11-15, "everything a view user sees"): new setting
+  `access.anonymousView` **Allow anonymous view access** (Settings → Access; default off, configure role, app data). On:
+  a page opened without a login shows the reader state, the newest result and the history with their images (also the
+  full-size PNG) and the mounted media, view only ("View only" in the top bar; the user button logs in): every read the
+  view role may make answers below `/public/v1` too, always as the view role - `web_server.py` `_public` drops the
+  `Authorization` header and every route asks `self._require(role)` instead of `auth.require` (404 for anything above
+  view). Switching it off closes the routes at once (the page then shows the login).
+- **Top bar** (the user's UI note on AMR Fleet, 2026-11-15; kit.js / kit.css of template 0.8.0): the **user button** (a
+  user icon between light/dark and help) opens the login or, logged in, a dialog with who is logged in, the permission
+  and **Log out** (moved out of the help menu); "View only" is a status pill; a thin divider separates the status pills
+  from the buttons.
+- Tests: `test_login.py` `AnonymousViewTest` (status; every read as for a viewer, everything else 404 also with a forged
+  admin token; nothing changes; `/values` without writes; dot segments; switching off; only `_require` calls
+  `auth.require`); `ui_scenario.py` `login`: the account dialog, the anonymous view (+ 390 px), the login offered there,
+  switched off while viewing.
+- Not built, not on a device yet (KNOWN-ISSUES 30).
+
 ## 0.3.0
 
 - **Kit UI** (template 0.5.0, user's request 2026-11-10): the page runs on the kit's `www/kit.js` / `kit.css`

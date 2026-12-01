@@ -2,9 +2,14 @@
 // Load it before app.js; the app's own code uses window.Kit. Keep app code out of this file, so a newer
 // kit.js from the template can replace it (docs/ctrlx/web-ui-and-reverse-proxy.md "Shared UI parts").
 //
-//   Kit.api(method, path, body)       JSON API call below /<snap>/api/v1 with the user's token; at most 4 at
+//   Kit.api(method, path, body)       JSON API call below /<snap>/api/v1 with the user's token (anonymous view:
+//                                     /<snap>/public/v1); waits while there is no session (login screen); at most 4 at
 //                                     once (more queue up: the reverse proxy answered 502 to ~50 parallel
 //                                     requests, gotchas #102); errors: Error with .status and .data (Problem JSON)
+//   Kit.fetchApi(path, init)          the same for the app's own fetch (images): a Response, not limited to 4
+//   Kit.API, Kit.token, Kit.anonymous, Kit.hasSession   the API base now, the token, anonymous view, session ready
+//   Kit.login(), Kit.logout()         the login dialog / forget the token (the user button: "Log out")
+//   event "kit:session" on document   the session changed (logged in, logged out, anonymous view): detail {mode}
 //   Kit.download(path, fallbackName)  file download from the API (an <a href> can't send the token)
 //   Kit.upload(method, path, file, onProgress)   file upload with progress (server: _receive_file)
 //   Kit.refreshStatus()               GET /status -> title, version, Data Layer pill, role pill, role-based
@@ -41,34 +46,64 @@
 //                                     (rows without a value last, numbers before texts; value(row, key) when a cell
 //                                     isn't row[key])
 //   Kit.ready(true|false)             <body data-ui-ready> for tools/ui_check.py
-//   Kit.poll(fn, ms)                  run fn every ms while the page is visible
+//   Kit.poll(fn, ms)                  run fn every ms while the page is visible (and has a session)
 //   Kit.$, Kit.el, Kit.icon, Kit.showBanner, Kit.fmtDuration, Kit.humanize
 //
-// Auth: the ctrlX menu opens "/<snap>/?token=${bearertoken}". The token moves from the URL into
-// sessionStorage (not left in history/bookmarks) and is sent as "Authorization: Bearer" on every API call.
-// The reverse proxy validates it because "/<snap>/api" is listed as restricted in the package manifest.
+// Auth (remote access through IXON etc.: user's request 2026-11-13). The token - the first one found:
+//   1. the URL: the ctrlX menu opens "/<snap>/?token=${bearertoken}"; it moves into sessionStorage[TOKEN_KEY] (not left
+//      in history/bookmarks)
+//   2. sessionStorage[TOKEN_KEY]: this tab had one (reload), or the login screen got one
+//   3. sessionStorage["idm_token"]: the ctrlX UI's own login on this site in this tab (the widget uses it as well)
+// It goes as "Authorization: Bearer" to /<snap>/api/v1; the reverse proxy validates it there ("/<snap>/api" is
+// restricted in the package manifest). No token (an IXON web view or a bookmark opens /<snap>/ itself):
+// GET /<snap>/public/v1/status - 200: anonymous view (setting access.anonymousView: read-only routes below /public/v1,
+// view role, the role pill says "View only", the user button logs in); 404: the login screen. The login posts name +
+// password to the identity manager of the same site (POST /identity-manager/api/v2/auth/token) and keeps only the
+// token, never the password. A 401 later (token expired) clears the token and shows the login again; "Log out" (the
+// user button between light/dark and help opens it, with who is logged in) forgets the token (the ctrlX UI's
+// idm_token stays, but this tab no longer uses it) and ends a session the login screen started.
 "use strict";
 
 window.Kit = (function () {
   const PREFIX = "/" + location.pathname.split("/").filter(Boolean)[0]; // "/<snap-name>"
   const API = PREFIX + "/api/v1";
+  const PUBLIC = PREFIX + "/public/v1";                  // read-only, without login - only if the app allows it
+  const IDM_TOKEN = "/identity-manager/api/v2/auth/token";
   const TOKEN_KEY = PREFIX.slice(1) + ".token";
+  const SOURCE_KEY = TOKEN_KEY + "Source";               // "url" | "login": where the kept token came from
+  const NO_IDM_KEY = TOKEN_KEY + "NoIdm";                // "1": don't take the ctrlX UI's idm_token (logged out, refused)
   const ROLES = ["view", "operate", "configure"];
   const MAX_PARALLEL = 4;
 
-  function captureToken() {
+  const session = {   // sessionStorage can be blocked: then without
+    get: (k) => { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) { /* storage blocked */ } },
+    del: (k) => { try { sessionStorage.removeItem(k); } catch (e) { /* storage blocked */ } },
+  };
+  function captureToken() {   // -> [token, source]: "url" | "login" | "idm" | ""
     const url = new URL(location.href);
     const fromUrl = url.searchParams.get("token") || url.searchParams.get("access_token");
     if (fromUrl) {
-      try { sessionStorage.setItem(TOKEN_KEY, fromUrl); } catch (e) { /* storage blocked */ }
+      session.set(TOKEN_KEY, fromUrl);
+      session.set(SOURCE_KEY, "url");
+      session.del(NO_IDM_KEY);
       url.searchParams.delete("token");
       url.searchParams.delete("access_token");
       history.replaceState(null, "", url.pathname + url.search + url.hash);
-      return fromUrl;
+      return [fromUrl, "url"];
     }
-    try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+    const kept = session.get(TOKEN_KEY);
+    if (kept) return [kept, session.get(SOURCE_KEY) === "login" ? "login" : "url"];
+    const idm = session.get(NO_IDM_KEY) ? "" : session.get("idm_token");
+    return idm ? [idm, "idm"] : ["", ""];
   }
-  const token = captureToken();
+  let [token, tokenSource] = captureToken();
+  // "api": /api/v1 with the token (or, dev server only, without one) | "anonymous": /public/v1 | "login": waits for it
+  // | "starting": finding out which. Kit.api waits for sessionReady (set at the end of this file).
+  let mode = token ? "api" : "starting";
+  let sessionReady = null;
+  const hasSession = () => mode === "api" || mode === "anonymous";
+  const base = () => (mode === "anonymous" ? PUBLIC : API);
 
   // ---- DOM helpers -------------------------------------------------------------------------------
   const $ = (id) => document.getElementById(id);
@@ -98,6 +133,9 @@ window.Kit = (function () {
     moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
     refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>',
+    login: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>',
+    logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 17l5-5-5-5M20 12H9"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   };
   (function addIconSymbols() {
@@ -180,7 +218,7 @@ window.Kit = (function () {
   }
   function humanize(key) { return key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase()); }
   function ready(on) { document.body.dataset.uiReady = on === false ? "false" : "true"; }
-  function poll(fn, ms) { return setInterval(() => { if (!document.hidden) fn(); }, ms); }
+  function poll(fn, ms) { return setInterval(() => { if (!document.hidden && hasSession()) fn(); }, ms); }
 
   // ---- API ---------------------------------------------------------------------------------------
   let running = 0;
@@ -193,13 +231,17 @@ window.Kit = (function () {
 
   function authHeaders(extra) {
     const headers = Object.assign({ "Accept": "application/json" }, extra || {});
-    if (token) headers["Authorization"] = "Bearer " + token;
+    if (token && mode === "api") headers["Authorization"] = "Bearer " + token;   // never to the public routes
     return headers;
   }
-  function apiError(status, statusText, data) {
-    if (status === 401) showBanner("Session expired or no token - please reopen this app from the ctrlX menu.");
+  // The session of a request: the base URL and the token it went with (a 401 for an older token changes nothing).
+  function requestSession() { return { url: base(), token, anonymous: mode === "anonymous" }; }
+  // 401 on /api: the token expired (or was refused) -> login. 404 for /public/v1/status: anonymous view was switched off.
+  function apiError(status, statusText, data, req, path) {
     const msg = (data && data.title) ? data.title + (data.detail ? " - " + data.detail : "") : statusText || "HTTP " + status;
     const err = new Error(msg); err.status = status; err.data = data;
+    if (req && status === 401 && !req.anonymous) err.sessionLost = sessionLost("expired", req.token);
+    if (req && status === 404 && req.anonymous && path === "/status") err.sessionLost = sessionLost("anonymousOff");
     return err;
   }
   function parse(text) {
@@ -207,25 +249,37 @@ window.Kit = (function () {
     try { return JSON.parse(text); } catch (e) { return { title: text }; }
   }
   async function api(method, path, body) {
+    await sessionReady;
     await acquire();
+    const req = requestSession();
     try {
       const headers = authHeaders(body !== undefined ? { "Content-Type": "application/json" } : null);
-      const res = await fetch(API + path, {
+      const res = await fetch(req.url + path, {
         method, headers, body: body === undefined ? undefined : JSON.stringify(body),
         credentials: "same-origin", cache: "no-store",
       });
       const data = parse(await res.text());
-      if (!res.ok) throw apiError(res.status, res.statusText, data);
+      if (!res.ok) throw apiError(res.status, res.statusText, data, req, path);
       return data;
     } finally { release(); }
   }
+  // The app's own requests (e.g. images: res.blob()): the Response as it is, not in the queue of 4; 401 -> login.
+  async function fetchApi(path, init) {
+    await sessionReady;
+    const req = requestSession();
+    const res = await fetch(req.url + path, Object.assign({ headers: authHeaders(), credentials: "same-origin" }, init || {}));
+    if (res.status === 401 && !req.anonymous) sessionLost("expired", req.token);
+    return res;
+  }
   // the server names the file (Content-Disposition, Handler._send_bytes(..., filename=...))
   async function download(path, fallbackName) {
+    await sessionReady;
     await acquire();
     let res, blob;
+    const req = requestSession();
     try {
-      res = await fetch(API + path, { headers: authHeaders(), credentials: "same-origin", cache: "no-store" });
-      if (!res.ok) throw apiError(res.status, res.statusText, parse(await res.text()));
+      res = await fetch(req.url + path, { headers: authHeaders(), credentials: "same-origin", cache: "no-store" });
+      if (!res.ok) throw apiError(res.status, res.statusText, parse(await res.text()), req, path);
       blob = await res.blob();
     } finally { release(); }
     const disp = res.headers.get("Content-Disposition") || "";
@@ -239,11 +293,13 @@ window.Kit = (function () {
   }
   // XMLHttpRequest: fetch reports no upload progress. onProgress(0..1) is optional.
   async function upload(method, path, file, onProgress) {
+    await sessionReady;
     await acquire();
+    const req = requestSession();
     try {
       return await new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open(method, API + path);
+        xhr.open(method, req.url + path);
         for (const [k, v] of Object.entries(authHeaders({ "Content-Type": file.type || "application/octet-stream" }))) {
           xhr.setRequestHeader(k, v);
         }
@@ -251,7 +307,7 @@ window.Kit = (function () {
         xhr.onload = () => {
           const data = parse(xhr.responseText);
           if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-          else reject(apiError(xhr.status, xhr.statusText, data));
+          else reject(apiError(xhr.status, xhr.statusText, data, req, path));
         };
         xhr.onerror = () => reject(new Error("the connection failed"));
         xhr.send(file);
@@ -264,23 +320,37 @@ window.Kit = (function () {
   let lastStatus = null;
   function can(needed) { return role !== null && ROLES.indexOf(role) >= ROLES.indexOf(needed); }
   function applyRole() {
-    for (const node of document.querySelectorAll("[data-role]")) node.hidden = !can(node.dataset.role);
-    const pill = $("role");
-    if (pill) {                      // shown when the user may not do everything
-      pill.hidden = role === null || role === "configure";
-      pill.textContent = role === "view" ? "View only" : "Operator";
-      pill.title = role === "view" ? "You may look, but not change anything (permission: view)"
-        : "You may operate the app, but not change its settings (permission: operate)";
-    }
+    // not <body>: it carries data-role too (below) - with no role (logged out) it would hide the whole page
+    for (const node of document.querySelectorAll("[data-role]:not(body)")) node.hidden = !can(node.dataset.role);
+    rolePill();
     document.body.dataset.role = role || "";
     if (tabs) tabs.refresh();          // a tab this role may not see: back to the first page
   }
-  async function refreshStatus() {
+  // The role pill: a status like the others, not a button. Shown when the user may not do everything - also in the
+  // anonymous view ("View only"; the user button next to the help button logs in).
+  function rolePill() {
+    const pill = $("role");
+    if (!pill) return;
+    const anonymous = mode === "anonymous";
+    pill.hidden = !anonymous && (role === null || role === "configure");
+    pill.textContent = anonymous || role === "view" ? "View only" : "Operator";
+    pill.title = anonymous ? "You see this app without logging in: view only. The user button logs you in."
+      : role === "view" ? "You may look, but not change anything (permission: view)"
+      : "You may operate the app, but not change its settings (permission: operate)";
+  }
+  // one request at a time: callers while it runs (e.g. waiting for the login) get the same answer
+  let statusPending = null;
+  function refreshStatus() {
+    if (!statusPending) statusPending = loadStatus().finally(() => { statusPending = null; });
+    return statusPending;
+  }
+  async function loadStatus() {
     try {
       const s = await api("GET", "/status");
       lastStatus = s;
       const before = role;
       role = s.role;
+      updateAuthControls();
       document.title = s.title;
       if ($("app-title")) $("app-title").textContent = s.title;
       if ($("app-version")) $("app-version").textContent = /^\d/.test(s.version) ? "v" + s.version : s.version;
@@ -294,9 +364,269 @@ window.Kit = (function () {
       showBanner("");
       return s;
     } catch (e) {
-      if (e.status !== 401) showBanner("Cannot reach the app: " + e.message);
+      if (e.status !== 401 && !e.sessionLost) showBanner("Cannot reach the app: " + e.message);
       return null;
     }
+  }
+
+  // ---- session: anonymous view, login screen, log out (see "Auth" at the top) ---------------------------------
+  // No token: GET /public/v1/status. 200 -> anonymous view (or, dev server without login, "anonymous": false -> the
+  // API needs no token); 404 -> the login screen, until a login works. No answer: retry. notice: why (shown above
+  // the login: "Session expired ..."); in the anonymous view it opens the login as an offer.
+  async function resolveWithoutToken(notice) {
+    mode = "starting";
+    for (;;) {
+      let res = null;
+      try {
+        res = await fetch(PUBLIC + "/status", { headers: { "Accept": "application/json" }, credentials: "same-origin", cache: "no-store" });
+      } catch (e) { /* no connection: below */ }
+      if (res && res.ok) {
+        const s = parse(await res.text()) || {};
+        mode = s.anonymous === false ? "api" : "anonymous";
+        showBanner("");
+        if (notice && mode === "anonymous") openLogin({ notice });
+        return;
+      }
+      if (res && res.status === 404) {
+        mode = "login";
+        showBanner("");
+        await openLogin({ notice, required: true });
+        return;
+      }
+      showBanner("Cannot reach the app (" + (res ? "HTTP " + res.status : "no connection") + ") - trying again …");
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  }
+  function forgetToken() {
+    session.del(TOKEN_KEY);
+    session.del(SOURCE_KEY);
+    session.set(NO_IDM_KEY, "1");     // the ctrlX UI's idm_token is its own: kept, but not taken again in this tab
+    token = ""; tokenSource = "";
+  }
+  function sessionChanged() {
+    refreshStatus();
+    document.dispatchEvent(new CustomEvent("kit:session", { detail: { mode } }));
+  }
+  // "expired": a 401 for the current token. "anonymousOff": the public routes answer 404. Returns true when handled.
+  function sessionLost(reason, usedToken) {
+    if (reason === "expired" && (mode !== "api" || !token || usedToken !== token)) return mode !== "api";
+    if (reason === "anonymousOff" && mode !== "anonymous") return true;
+    if (reason === "expired") forgetToken();
+    updateAuthControls();
+    sessionReady = resolveWithoutToken(reason === "expired" ? "Session expired - please log in again."
+      : "Viewing without login has been switched off - please log in.");
+    sessionReady.then(sessionChanged);
+    return true;
+  }
+  function logout() {
+    if (tokenSource === "login") endIdmSession(token);   // only a session the login screen started (gotchas #110)
+    forgetToken();
+    role = null; lastStatus = null;
+    applyRole();
+    if (settings) settings.close();
+    updateAuthControls();
+    sessionReady = resolveWithoutToken();
+    sessionReady.then(sessionChanged);
+  }
+  function endIdmSession(t) {   // DELETE /auth/token: the identity manager limits the sessions per user
+    fetch(IDM_TOKEN, { method: "DELETE", headers: { "Authorization": "Bearer " + t }, credentials: "same-origin",
+      keepalive: true }).catch(() => { /* it times out on the device anyway */ });
+  }
+
+  // Top bar (user's note 2026-11-15): the status pills | the buttons (settings, light/dark, user, help), a thin
+  // divider between the two groups (inserted before the first button of .topbar-right, so no markup is needed).
+  (function topbarDivider() {
+    const bar = document.querySelector(".topbar-right");
+    if (!bar || bar.querySelector(".topbar-sep")) return;
+    const first = [...bar.children].find((c) => c.matches("button, .btn, .menu-wrap"));
+    if (!first) return;
+    const sep = el("span", { class: "topbar-sep", "aria-hidden": "true" });
+    first.before(sep);
+    // only between a pill and a button on the same line: a narrow window wraps the top bar (phone, HMI)
+    const shown = (n) => n && n !== sep && n.offsetParent !== null && n.getBoundingClientRect().width > 0;
+    const mid = (n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; };
+    function place() {
+      const kids = [...bar.children], i = kids.indexOf(sep);
+      const prev = kids.slice(0, i).reverse().find(shown), next = kids.slice(i + 1).find(shown);
+      sep.style.visibility = prev && next && Math.abs(mid(prev) - mid(next)) < 6 ? "" : "hidden";
+    }
+    if (window.ResizeObserver) new ResizeObserver(place).observe(bar);
+  })();
+  // The user button (#btn-user, between light/dark and help, created here): in the anonymous view it opens the login,
+  // logged in the account dialog (who, the permission, Log out). Hidden while there is nobody to log in or out (the
+  // login screen covers the page; the dev server without login).
+  function userButton() {
+    let btn = $("btn-user");
+    const bar = document.querySelector(".topbar-right");
+    if (!btn && bar) {
+      btn = el("button", { type: "button", id: "btn-user", class: "btn btn-small btn-user", "aria-haspopup": "dialog" },
+        icon("user"));
+      btn.onclick = () => (mode === "anonymous" ? openLogin({}) : openAccount());
+      const theme = $("btn-theme"), help = bar.querySelector(".menu-wrap");
+      if (theme && theme.parentNode === bar) theme.after(btn); else if (help) help.before(btn); else bar.append(btn);
+    }
+    return btn;
+  }
+  function updateAuthControls() {
+    rolePill();
+    const anonymous = mode === "anonymous", loggedIn = mode === "api" && !!token;
+    const btn = anonymous || loggedIn ? userButton() : $("btn-user");
+    if (btn) {
+      btn.hidden = !(anonymous || loggedIn);
+      const user = lastStatus && lastStatus.user;
+      const label = anonymous ? "Log in" : user ? "Logged in as " + user : "Logged in";
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+    }
+    if (loginDlg && loginDlg.open && loginDlg.classList.contains("account") && !loggedIn) loginDlg.close();
+  }
+
+  // ---- login screen: a dialog of the kit; required = there is nothing to see without it (no anonymous view) ------
+  let loginDlg = null, loginRequired = false;
+  const loginWaiters = [];        // resolve() of each required openLogin() still waiting for a login
+  const appTitle = () => (lastStatus && lastStatus.title) || document.title;
+  function loginDialog() {
+    if (loginDlg) return loginDlg;
+    const field = (id, label, attrs) => el("div", { class: "field" }, el("label", { for: id, text: label }),
+      el("input", Object.assign({ id, required: true }, attrs)));
+    const form = el("form", { id: "login-form", class: "login-form", novalidate: true },
+      field("login-user", "User name", { type: "text", name: "username", autocomplete: "username",
+        autocapitalize: "none", spellcheck: "false" }),
+      field("login-password", "Password", { type: "password", name: "password", autocomplete: "current-password" }),
+      el("p", { id: "login-error", class: "error login-error", role: "alert", hidden: true }),
+      el("div", { class: "actions" }, el("button", { type: "submit", id: "login-submit", class: "btn btn-primary", text: "Log in" }),
+        el("button", { type: "button", id: "login-cancel", class: "btn", text: "Cancel" })));
+    loginDlg = el("dialog", { id: "login-dialog", class: "dialog login-dialog", "aria-labelledby": "login-title",
+      "aria-describedby": "login-hint" },
+    el("div", { class: "dialog-body" },
+      el("div", { class: "login-brand" }, el("span", { class: "brand-mark", "aria-hidden": "true" }),
+        el("h2", { id: "login-title" })),
+      el("p", { id: "login-hint", class: "muted login-hint", text: "Log in with your ctrlX user." }),
+      el("p", { id: "login-notice", class: "login-notice", hidden: true }),
+      form,
+      // logged in (the user button): who, the permission, Log out - instead of the form
+      el("div", { id: "login-account", class: "login-account", hidden: true },
+        el("p", { id: "account-user", class: "account-user" }),
+        el("p", { id: "account-role", class: "muted account-role" }),
+        el("div", { class: "actions" },
+          el("button", { type: "button", id: "btn-logout", class: "btn btn-primary btn-with-icon" }, icon("logout"),
+            el("span", { text: "Log out" })),
+          el("button", { type: "button", id: "account-close", class: "btn", text: "Close" })))));
+    document.body.append(loginDlg);
+    form.onsubmit = submitLogin;
+    $("login-cancel").onclick = () => loginDlg.close();
+    $("account-close").onclick = () => loginDlg.close();
+    $("btn-logout").onclick = () => { loginDlg.close(); logout(); };
+    // Esc: only when the page has something to show without a login; a dialog that closes anyway comes back
+    loginDlg.addEventListener("cancel", (ev) => { if (loginRequired) ev.preventDefault(); });
+    loginDlg.addEventListener("close", () => { if (loginRequired) loginDlg.showModal(); });
+    return loginDlg;
+  }
+  function loginMessage(text) { const p = $("login-error"); p.textContent = text || ""; p.hidden = !text; }
+  // required: -> a Promise that resolves after a successful login (the session waits for it); else an offer that can be
+  // cancelled (anonymous view)
+  function dialogPart(account) {   // the login form, or the account part (logged in)
+    $("login-form").hidden = account;
+    $("login-hint").hidden = account;
+    $("login-account").hidden = !account;
+    if (account) $("login-notice").hidden = true;
+    loginDlg.classList.toggle("account", account);
+  }
+  const ROLE_TEXT = { view: "You may look, but not change anything.",
+    operate: "You may operate the app, but not change its settings.",
+    configure: "You may operate the app and change its settings." };
+  function openAccount() {
+    const dlg = loginDialog();
+    dialogPart(true);
+    $("login-title").textContent = appTitle();
+    const user = lastStatus && lastStatus.user;
+    $("account-user").replaceChildren(...(user ? ["Logged in as ", el("strong", { text: user })] : ["Logged in"]));
+    $("account-role").textContent = ROLE_TEXT[role] || "";
+    if (!dlg.open) dlg.showModal();
+    $("btn-logout").focus();
+  }
+  function openLogin(opts) {
+    const dlg = loginDialog();
+    dialogPart(false);
+    loginRequired = loginRequired || !!opts.required;
+    dlg.classList.toggle("login-required", loginRequired);
+    $("login-cancel").hidden = loginRequired;
+    $("login-title").textContent = appTitle();
+    $("login-notice").textContent = opts.notice || "";
+    $("login-notice").hidden = !opts.notice;
+    loginMessage("");
+    if (!dlg.open) dlg.showModal();
+    ($("login-user").value ? $("login-password") : $("login-user")).focus();
+    return opts.required ? new Promise((resolve) => loginWaiters.push(resolve)) : null;
+  }
+  function problemText(data, res) {   // the identity manager's Problem JSON: dynamicDescription ("Too many sessions")
+    return (data && (data.dynamicDescription || data.detail || data.title)) || "HTTP " + res.status;
+  }
+  async function submitLogin(ev) {
+    ev.preventDefault();
+    const name = $("login-user").value.trim(), pw = $("login-password");
+    if (!name || !pw.value) { loginMessage("Enter user name and password."); return; }
+    const submit = $("login-submit");
+    submit.disabled = true;
+    submit.textContent = "Logging in …";
+    loginMessage("");
+    try {
+      let res, data;
+      try {
+        res = await fetch(IDM_TOKEN, { method: "POST", credentials: "same-origin", cache: "no-store",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify({ name, password: pw.value }) });
+        data = parse(await res.text());
+      } catch (e) {
+        loginMessage("Cannot reach the ctrlX login: " + e.message);
+        return;
+      }
+      pw.value = "";                                 // the password is used once, never kept
+      // ctrlX OS 4.6 answers a wrong name or password with 400 "Invalid credentials" (X7, X3, 2026-11-13; gotchas #121)
+      // - the same status and diagnosis code as "Too many sessions", so the text decides; 401 as in the REST spec
+      const bad = res.status === 401 || (res.status === 400 && /invalid credentials/i.test((data && data.dynamicDescription) || ""));
+      if (bad) { loginMessage("Wrong user name or password"); pw.focus(); return; }
+      if (!res.ok || !data || !data.access_token) { loginMessage("Login refused: " + problemText(data, res)); return; }
+      const newToken = data.access_token;
+      // the right password, but may this user use the app? It answers 403 to a user without its scopes
+      let st, status;
+      try {
+        st = await fetch(API + "/status", { headers: { "Accept": "application/json", "Authorization": "Bearer " + newToken },
+          credentials: "same-origin", cache: "no-store" });
+        status = parse(await st.text());
+      } catch (e) {
+        endIdmSession(newToken);
+        loginMessage("Cannot reach the app: " + e.message);
+        return;
+      }
+      if (st.status === 403) {
+        endIdmSession(newToken);
+        loginMessage("This user has no permission for " + appTitle() + ".");
+        $("login-user").select();
+        return;
+      }
+      if (!st.ok) { endIdmSession(newToken); loginMessage("The app did not accept the login: " + problemText(status, st)); return; }
+      finishLogin(newToken);
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Log in";
+    }
+  }
+  function finishLogin(newToken) {
+    if (tokenSource === "login" && token && token !== newToken) endIdmSession(token);
+    token = newToken; tokenSource = "login";
+    session.set(TOKEN_KEY, token);
+    session.set(SOURCE_KEY, "login");
+    session.del(NO_IDM_KEY);
+    mode = "api";
+    loginRequired = false;
+    loginDlg.classList.remove("login-required");
+    loginDlg.close();
+    $("login-form").reset();
+    updateAuthControls();
+    const waiting = loginWaiters.splice(0);
+    if (waiting.length) waiting.forEach((resolve) => resolve());   // sessionReady goes on (then: sessionChanged)
+    else sessionChanged();                                         // from the anonymous view
   }
 
   // ---- pages: tabs under the top bar (user's choice 2026-11-09) ------------------------------------------------
@@ -728,10 +1058,15 @@ window.Kit = (function () {
   // About works on every page with #btn-about, also one with its own help menu (setupHelp wires it as well)
   if ($("btn-about")) $("btn-about").onclick = showAbout;
 
+  // the session: with a token at once; without one the public status decides (anonymous view or login screen)
+  sessionReady = token ? Promise.resolve() : resolveWithoutToken();
+
   return {
-    PREFIX, API, token, $, el, icon, showBanner, fmtDuration, humanize, ready, poll, showAbout,
-    api, download, upload, refreshStatus, can, get role() { return role; }, setupSettings, setupTabs, setupHelp,
+    PREFIX, $, el, icon, showBanner, fmtDuration, humanize, ready, poll, showAbout,
+    api, fetchApi, download, upload, refreshStatus, can, get role() { return role; }, setupSettings, setupTabs, setupHelp,
     applyStyle, setTheme, get theme() { return document.documentElement.dataset.theme; }, switchInput, setupSortable,
     get status() { return lastStatus; },
+    get API() { return base(); }, get token() { return token; }, get anonymous() { return mode === "anonymous"; },
+    get hasSession() { return hasSession(); }, login: () => openLogin({}), logout,
   };
 })();

@@ -128,7 +128,7 @@ class GlueTest(unittest.TestCase):
 
     def test_request_data_freed(self):
         """Every read gets a VariantRef(None) whose native variant only close() frees (the real library leaks it
-        otherwise: X7 2026-11-25, +4.4 MB/h with WebIQ polling one node, gotchas #121); a writer's variant stays open."""
+        otherwise: X7 2026-11-25, +4.4 MB/h with WebIQ polling one node, gotchas #127); a writer's variant stays open."""
         from ctrlxdatalayer import variant as fake_variant
         from ctrlxdatalayer.variant import Result, Variant
         fake_variant.UNFREED_REFS.clear()

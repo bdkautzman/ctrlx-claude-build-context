@@ -71,4 +71,13 @@ RULES = {
     "style.panelDark": dict(COLOR, label="Panels (dark mode)",
                             help="Panels while the page is in dark mode (the moon/sun button in the top bar)."),
     "style.textDark": dict(COLOR, label="Text (dark mode)"),
+    # The anonymous view (user's request 2026-11-13, kit-wide 2026-11-15): web_server.py _public, README "Remote access"
+    "access": {"label": "Access"},
+    "access.anonymousView": {
+        "label": "Allow anonymous view access",
+        "help": "On: anyone who can reach this ctrlX CORE's web server - the plant network, IXON or other remote "
+                "access users - can see this app without logging in: everything a user with the view permission "
+                "sees, no settings and no changes; the page offers a login for more. Off: a page opened without the "
+                "ctrlX menu asks for a ctrlX login. Takes effect at once.",
+    },
 }

@@ -62,7 +62,7 @@ class GlueTest(unittest.TestCase):
 
     def test_request_data_freed(self):
         """Every read gets a VariantRef(None) whose native variant only close() frees (the real library leaks it
-        otherwise: gotchas #121); a writer's own variant stays open."""
+        otherwise: gotchas #127); a writer's own variant stays open."""
         from ctrlxdatalayer import variant as fake_variant
         from ctrlxdatalayer.variant import Result, Variant
         fake_variant.UNFREED_REFS.clear()

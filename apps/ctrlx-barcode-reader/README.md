@@ -27,6 +27,13 @@ a written offer for the LGPL/GPL sources; on the COREvirtual a simulated camera 
 ## Web UI
 
 ctrlX menu → **Barcode Reader**.
+Opened without the ctrlX menu (an IXON web view, a bookmark: `https://<core>/ctrlx-barcode-reader/`), the page shows a
+login screen for a ctrlX user (or takes the ctrlX UI's login of the same tab). With **Settings → Access → Allow
+anonymous view access** on (default off), it shows the reader state, the newest result and the history with their images
+(also the full-size PNG) and the mounted media without a login instead, view only - to anyone who reaches the device's
+web server (the plant network, IXON users); the user button in the top bar logs in. Logged in, the user button shows who
+it is and has **Log out**. An expired login brings the login screen back. Since 0.4.0, kit.js of template 0.8.0;
+`docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access".
 
 | Control | What it does |
 |---|---|
@@ -203,6 +210,8 @@ local app opens the camera at 192.168.1.99 (control works from the VM, images do
 switches to the simulated camera.
 On that page, Alt+click an element and type a note: it goes to `.dev/feedback.json`, and the skill `/ui-feedback`
 fixes the notes (dev only; from outside the VM: `APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh`).
+`./run-local.sh --login` opens the page like one opened without the ctrlX menu: the login screen, dev users kit-admin,
+kit-configure, kit-operate, kit-view, kit-none (no permission), the password is the user name.
 
 ## Licenses (FOSS)
 
