@@ -24,7 +24,10 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   #33 slow checks after a build · #36 arm64 cross-build · #47 builds take ~20 min · #48 `.app` format · #49 one `.app`
   for two architectures · #63 new top-level folder not in the snap · #70 JavaScript library without Node.js · #94 Ubuntu
   packages with Python modules · #95 auto mode blocks downloaded wheels · #96 OpenCV size · #98 numpy 2.4 on the
-  COREvirtual · #99 arm64 snap with amd64 packages · #122 two builds of one app at once
+  COREvirtual · #99 arm64 snap with amd64 packages · #113 ENV-DATALAYER-DEB after `sudo snapcraft` · #118 unpinned
+  `ctrlx-fbs` (new release in a clean build) · #119 corporate VPN on the host: pip proxy 503, device time-outs ·
+  #120 `snapcraft --version` takes 48 s, HEAD requests through the build VM's proxy 6-22 s ·
+  #122 two builds of one app at once
 - **Device, install, `tools/ctrlx.py`**: #21 build VM proxy, device time-outs · #22 install needs SERVICE · #23 HTTP 502
   right after an install · #26 Logbook text search answers 204 · #27 package version field · #37 real CORE vs
   COREvirtual · #38 every URL shows the ctrlX UI (no proxy route) · #45 the COREvirtual from the LAN · #46 install
@@ -34,7 +37,8 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
   uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments
 - **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab ·
-  #56 time-out during a build · #60 page speed in the VM · #125 page.route gets no body of an uploaded file
+  #56 time-out during a build · #60 page speed in the VM · #114 setup stops on a fresh VM · #125 page.route gets no
+  body of an uploaded file
 - **Settings, app data, Solutions**: #7 hard-coded solutions path · #18 app data mounted after the start · #24 load
   refused by Motion · #25 no abort after a refused query · #42 credentials in settings · #82 "Permission denied" at
   the first start · #85 app data kept after uninstall · #89 `PUT /settings` replaces all · #107 copy right after a
@@ -45,6 +49,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   names differ per API · #79 client: JSON, metadata, bulk · #126 bulk read at a broker restart: "OK" with no value · #80 KVD restarts on `nodes.json` changes · #81 WebDAV
   ignores `If-Match` · #83 `array-of-<type>` · #86 ctrlX OS 3.6 without `system/info` · #87 empty KVD value · #88
   wildcard provider node · #90 write cost · #111 PLC types: exact node type needed · #124 PLC variables as nodes: structs, types
+- **ADS / TwinCAT (pyads)**: #115 ADS from the build VM (NAT, XAE's route) · #116 pyads routes and Net ID per process · #117 TwinCAT CONFIG: port 851 missing
 - **Sandbox, interfaces, network, USB**: #61 what the `network` plug allows · #62 neighbor table · #64 scan from the
   COREvirtual · #67 installer connects `system-observe`, `removable-media` · #74 cgroup v2 vs v1, no PSI · #76 USB
   stick, SD card · #104 network limits in the sandbox
@@ -99,7 +104,8 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
     (forum thread) → build in the ctrlX App Build Environment with the matching SDK version and
     `ctrlx-datalayer` .deb; don't mix SDK/deb/base versions.
 17. **`apt` can't find `ctrlx-datalayer` during the snap build** → the local apt repo from the
-    SDK .deb is not set up: `install-ctrlx-datalayer.sh <dir-with-deb>`. [ENV-DATALAYER-DEB]
+    SDK .deb is not set up: `install-ctrlx-datalayer.sh <dir-with-deb>`. [ENV-DATALAYER-DEB] Installed but still reported:
+    #113 (apt cache written by `sudo snapcraft`).
 18. **App starts before app data is mounted** → `$SNAP_COMMON/solutions/activeConfiguration`
     may not exist yet; wait/poll, never crash (template handles it).
 19. **SDK sample bugs to not copy**: `samples-python/logbook/snap/snapcraft.yaml` has a list of
@@ -787,6 +793,87 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
     at start); `MALLOC_ARENA_MAX=2` no change; the `DataLayerClient` +0.16 MB. Not tried: a dict instead of
     mimetypes (~0.5 MB), a plain class instead of dataclasses (<= 1 MB, if nothing else imports inspect). So ~31 MB
     is the price of Python + the Data Layer library; an app has ~40 MB RSS for its own work under the 75 MB target.
+
+Setting up a new App Build Environment VM (Ubuntu 24.04.5, amd64), 2026-11-23:
+
+113. **`ERROR ENV-DATALAYER-DEB apt cannot find 'ctrlx-datalayer'` although `apt-cache policy ctrlx-datalayer` shows
+    3.5.2 installed** (App Build Environment, snapcraft 8.14.5, apt 2.8.4ubuntu0.1, 2026-11-23). Every build stopped
+    there: `build-snap.sh` runs `check.sh --pre-build` first. Cause: an SDK sample had been built with
+    **`sudo snapcraft`**. As root, snapcraft's bundled apt library (core24's libapt-pkg 2.8.3, python-apt 2.7.7)
+    rewrote `/var/cache/apt/pkgcache.bin` and `srcpkgcache.bin`; the VM's apt 2.8.4 hashes its own version into the
+    cache and rejected them (`apt-cache -o Debug::pkgCacheGen=1 policy ctrlx-datalayer` →
+    `Opened cache with hash 434663236, expecting 2738909408` ... `Do we have write-access to the cache files? NO`).
+    A non-root `apt-cache` then rebuilds the cache from ~430 MB of package lists (amd64 + arm64) in memory on every
+    call: ~30 s of CPU, more than the checker's 20 s timeout, which it reports as "not found". Fix: `sudo apt-get
+    update` once (rewrites the cache; `apt-cache policy` 1.4 s again, check `RESULT: OK`). Never run snapcraft with
+    sudo (also a hard rule in CLAUDE.md). Why it had been used: in host mode a non-root snapcraft cannot install
+    build packages (`Packages list not refreshed, not running as superuser` ... `E: Could not open lock file
+    /var/lib/dpkg/lock-frontend` ... `Cannot install all requested build packages: findutils, python3-dev,
+    python3-venv`) - install those with `sudo apt-get install` and run snapcraft as the user again. A root build
+    also leaves root-owned `parts/` and `.snap` files in the project. Not a checker change (user's choice): a
+    checker timeout still reads as "apt cannot find". Source: this VM, `~/.local/state/snapcraft/log/`,
+    `/var/log/apt/history.log`.
+114. **`tools/setup-ui-test.sh` stopped without a message after `== installing pypdfium2==5.14.0`** (fresh VM, 2026-11-23;
+    `--check` printed nothing either). Cause: the browser folder `~/.cache/ms-playwright/chromium_headless_shell-<rev>`
+    did not exist yet; `find` on it failed and `set -euo pipefail` ended the script inside `browser=$(find ... | head -1)`.
+    Earlier set-ups (#52) never hit it because the folder was already there. Fix: `|| true` on that line; then the
+    script downloaded Chrome Headless Shell 156.0.8078.4, printed the apt line (the same ten packages as #52 = 25
+    packages), and after that install ended with `READY`; `ui_check.py templates/python-webapp` → `UI CHECK: OK`.
+115. **ADS from the App Build Environment VM reaches a TwinCAT controller without a route - and takes over traffic
+    of the Windows host** (CX with TwinCAT 3.1.4024 / Windows CE 7, build VM behind VirtualBox NAT, 2026-11-23,
+    ctrlx-ads-connector). The VM's TCP connection to port 48898 arrives with the Windows host's IP. With a route for
+    that IP on the controller (the host runs TwinCAT XAE), requests from the VM's own AMS Net ID `10.0.2.15.1.1` were
+    answered although no route names it - and pyads/AdsLib logged `Warning: No dispatcher found for notification`:
+    the controller sent notifications meant for the host's XAE session over the VM's connection (TwinCAT routes
+    per remote IP). A test from the VM can disturb an XAE online session on the host, and "works from the VM" says
+    nothing about the route a CORE needs. Test ADS from a CORE (own IP); from the VM only short read-only checks.
+    The UDP server info (port 48899: Net ID, host name, TwinCAT and OS version) answers anyone and changes nothing.
+    Source: scratch probes + `pyads 3.6.0` from the VM, ctrlx-ads-connector KNOWN-ISSUES.
+116. **pyads on Linux: routes and the local AMS Net ID belong to the process, and `Connection.close()` deletes the
+    route of its Net ID** (pyads 3.6.0 with Beckhoff's AdsLib, read in `pyads_ex.py` / `connection.py`,
+    2026-11-23). AdsLib routes in-process: `AdsAddRoute(net id, ip)` opens one TCP connection per controller;
+    `Connection.open()` adds that route, `close()` deletes it - also for every other `Connection` with that Net ID
+    (two runtimes 851 + 852 of one controller). Without `pyads.set_local_address()` the local Net ID is the IP of
+    the first connection + `.1.1` for the whole process (a CORE with several networks: the route on each controller
+    must name that one Net ID and the CORE's IP toward it). AdsLib connects blocking (Linux: up to ~2 min for a host
+    that is gone) and does not reopen a connection the controller closed (requests time out, ADS 0x745). Fix in
+    ctrlx-ads-connector (`ads_link.py`): one AMS port + route per controller entry through `pyads_ex`, a plain TCP
+    connect with a 2 s timeout first, close + reopen after transport errors. pyads' wheels carry `AdsLib.so` for
+    x86_64 and aarch64 (`py3-none-manylinux_2_28`), so an arm64 snap needs the `wheels` part of #99, not the python
+    plugin's pip.
+117. **TwinCAT in CONFIG mode: ADS answers, the PLC doesn't** (CX, TwinCAT 3.1.4024, 2026-11-23). System service
+    port 10000: `ReadState` = ADS state 15 (CONFIG), `ReadDeviceInfo` = "TwinCAT CE" 3.1.4024; the PLC runtime ports
+    851-854, 801, 811: ADS error `0x6` "target port not found" (I/O server port 300 also answered, state CONFIG).
+    So a connected controller can have no PLC to browse: ctrlx-ads-connector shows "PLC not running" with the
+    TwinCAT state instead of a connection error. After the user started a PLC project: system and port 851 RUN
+    (5), device info "Plc30 App" 3.1.1967.
+118. **A clean build takes the newest `ctrlx-fbs` from PyPI - the baseline doesn't pin it** (ctrlx-ads-connector
+    0.2.0, 2026-11-25). `ctrlx-fbs` 2.7.0 was published that day; the `--clean` builds took it instead of 2.5.1
+    (every earlier build of the kit's apps), the snap grew by ~1 MB (new flatbuffer types under
+    `comm/axisprofile`, `comm/datalayer`, ...). See it: `unsquashfs -l <snap> | grep -o 'ctrlx_fbs-[^/]*dist-info'`.
+    On the X7 and X3 the app ran with 2.7.0 as before (Data Layer provider with 11 registrations, reads, writes,
+    UI check; RSS 36.0 MB on the X3, 38.4 MB on the X7). Incremental builds keep the version they once installed, so two builds of the same
+    source can differ. The user's choice (2026-11-25): keep it unpinned. Pinning (`ctrlx-fbs==2.5.1` in
+    `src/pyproject.toml`) would be a baseline change (`docs/ctrlx/platform-baseline.md`).
+119. **A corporate VPN on the Windows host breaks the build VM's network: pip `ProxyError('Cannot connect to proxy.',
+    OSError('Tunnel connection failed: 503 ...'))` / `No matching distribution found for setuptools>=61.0`, and device
+    calls time out** (`Cannot reach https://<device>/identity-manager/api/v2/auth/token: timed out`) (2026-11-25,
+    the user's VPN was on). The VM goes out through the host (NAT, proxy `10.0.2.2:3128`, #21), so the VPN's routes
+    decide what it reaches: PyPI through the proxy failed (snapcraft's pip during a `--clean` build), the X3 at
+    192.168.1.7 answered ping but its token request timed out now and then. Turn the VPN off for builds and device
+    tests; then `curl -s -o /dev/null -w '%{http_code}' https://pypi.org/simple/setuptools/` gives 200 and the same
+    build and device calls pass. Nothing in the app or the kit to change.
+120. **Two slow calls in the App Build Environment: `snapcraft --version` takes ~48 s, and an HTTP `HEAD` through the
+    VM's proxy 6-22 s where a `GET` of the same URL answers in 0.2 s** (found while writing `tools/kit_init.py`,
+    2026-11-25; snapcraft 8.14.5, proxy `10.0.2.2:3128` from #21). snapcraft is a large Python program and the VM runs
+    emulated (#47); `snap list snapcraft` gives version and channel at once. The proxy delays `HEAD` only:
+    `curl -I http://security.ubuntu.com/ubuntu/` 22.4 s, `curl http://security.ubuntu.com/ubuntu/` 0.19 s
+    (archive.ubuntu.com: 5.7 s vs 0.13 s), so a 15 s timeout reported a reachable mirror as down. Reachability
+    checks from the VM use `GET` and read one byte; version checks use `snap list`.
+
+Login and remote access, builds, leak analysis, PLC variables (ctrlx-amr-fleet 1.1.0, ctrlx-system-analyzer
+0.2.1, ctrlx-simple-hmi 0.1.x; the first build VM, numbered after the second VM's #113-#120), 2026-11-13..16:
+
 121. **An app page opened without the ctrlX menu shows "Session expired or no token"** (ctrlx-amr-fleet 1.0.0, IXON
     portal web view, user's diagnosis 2026-11-13) → the kit's only token source was the URL: the menu link
     `/<snap>/?token=${bearertoken}` gets the user's token from the ctrlX UI. An IXON web view (also a bookmark, a typed

@@ -18,8 +18,18 @@ ctrlx-automation-sdk/scripts/install-ctrlx-datalayer.sh <folder containing that 
 sudo apt-get install -y python3-yaml python3-jsonschema squashfs-tools   # for tools/check.sh
 ```
 
-Verify: `apt-cache policy ctrlx-datalayer` shows a candidate; `snap list snapcraft` shows 8.x;
+Verify: `python3 tools/kit_init.py` (once after loading the kit, and after changing the setup; ~1 min in the VM)
+checks the kit files (executable bits, LF), Python and the tools' modules, the build host (Ubuntu 24.04, snapcraft 8.x,
+the SDK's `SNAPCRAFT_*` variables, the python plugin's build packages, the `ctrlx-datalayer` .deb, arm64 packages for
+cross builds), PyPI and the apt mirrors, the SDK clone, the UI test setup (with a browser start), `kit.toml` /
+`devices.toml` and a login on every test device. It changes nothing; it ends with `RESULT: READY` or `NOT READY` and
+prints the fixes and one `sudo apt-get install` line per level. `--json` for scripts. By hand:
+`apt-cache policy ctrlx-datalayer` shows a candidate; `snap list snapcraft` shows 8.x;
 `python3 tools/ctrlx_check.py templates/python-webapp --pre-build` has no `ENV-*` errors.
+Run snapcraft as the user, **never with sudo** - also not for the SDK samples: a root snapcraft writes apt's cache
+with its own apt version, after which every `apt-cache` call takes ~30 s and the check reports `ENV-DATALAYER-DEB`
+(fix: `sudo apt-get update`, gotchas #113). If snapcraft says "Cannot install all requested build packages", install
+those with `sudo apt-get install` and run snapcraft again as the user.
 Put the kit on the VM with git (preferred) or scp; keep LF line endings (see gotchas).
 
 Optional, for UI checks in a real browser (`tools/ui_check.py`, §1): `tools/setup-ui-test.sh`. It installs,
@@ -177,8 +187,11 @@ The COREvirtual's license is the 4-hour engineering license; it shuts down after
    `.web.operate.x` (operate) edits values but has no Settings; without scopes the API returns 403. Locally:
    `ui_check.py . --role reader|operator|writer`. On the device: `ui_check.py . --device NAME --role reader`
    (and `operator`, `writer`) logs in as the device's **test user** of that role and gives it the app's scope first.
-   Test users (user's request 2026-11-08): `kit-view`, `kit-operate`, `kit-configure`, one password for the three in
-   devices.toml `[<device>.test_users]`. `tools/ctrlx.py --device NAME test-users [--snap <name>]` shows them;
+   Test users (user's request 2026-11-08): `kit-view`, `kit-operate`, `kit-configure`. **Password = the user name**
+   (user's choice 2026-11-24, set so on the X3 and X7 by the user): `test-users create` sets it, `ui_check.py` and
+   `ctrlx.py` log in with it. Another password (one for the three users of a device): devices.toml
+   `[<device>.test_users] password` or `CTRLX_TEST_USERS_PASSWORD`. (Until 2026-11-24 `create` made up a random one
+   and kept it only in devices.toml - lost with a new devices.toml.) `tools/ctrlx.py --device NAME test-users [--snap <name>]` shows them;
    missing ones: **ask the user**, then `test-users create` (they stay on the device for later apps; `test-users
    delete` removes them). `test-users grant <name>` gives each its role's scope of an installed app. On the X3 they
    exist since 2026-11-08, on the X7 since 2026-11-12.
