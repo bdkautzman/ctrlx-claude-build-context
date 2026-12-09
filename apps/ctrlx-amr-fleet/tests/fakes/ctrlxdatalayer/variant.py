@@ -75,3 +75,33 @@ class Variant:
     def get_uint64(self): return self._value
     def get_float64(self): return self._value
     def get_string(self): return self._value
+
+
+UNFREED_REFS = set()   # test hook: VariantRef(None) whose native variant nobody freed yet (the real library leaks them)
+
+
+class VariantRef:
+    """Like the real one (ctrlxdatalayer 3.5.0 / 3.6.0): ProviderNode wraps a callback's request data in it. Without
+    data (every read) the real Variant.__init__ creates a NEW native variant, and VariantRef never deletes it (its
+    __del__ and __exit__ do nothing) - only close() frees it (gotchas #127). With data it only refers to the
+    caller's variant: close() does nothing."""
+
+    def __init__(self, ref=None):
+        self.closed = ref is not None
+        self._ref = Variant() if ref is None else ref
+        if ref is None:
+            UNFREED_REFS.add(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+    def close(self):
+        if not self.closed:
+            self.closed = True
+            UNFREED_REFS.discard(self)
+
+    def __getattr__(self, name):
+        return getattr(self._ref, name)

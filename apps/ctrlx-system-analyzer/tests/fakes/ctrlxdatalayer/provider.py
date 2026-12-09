@@ -1,4 +1,4 @@
-from ctrlxdatalayer.variant import Result
+from ctrlxdatalayer.variant import Result, VariantRef
 
 ALL_PROVIDERS = []  # test hook
 
@@ -37,7 +37,8 @@ class Provider:
         self.nodes.pop(address, None)
         return Result.OK
 
-    # --- test helpers: call the node callbacks like the broker would ---
+    # --- test helpers: call the node callbacks like the broker would (request data as VariantRef, like the real
+    # ProviderNode: a read has none -> VariantRef(None), see variant.py) ---
     def _call(self, address, name, *args):
         out = []
         cb = lambda result, data: out.append((result, None if data is None else data.clone()[1]))  # noqa: E731
@@ -46,10 +47,10 @@ class Provider:
         return out[0]
 
     def read(self, address):
-        return self._call(address, "on_read", None)
+        return self._call(address, "on_read", VariantRef(None))
 
     def write(self, address, variant):
-        return self._call(address, "on_write", variant)
+        return self._call(address, "on_write", VariantRef(variant))
 
     def metadata(self, address):
         return self._call(address, "on_metadata")

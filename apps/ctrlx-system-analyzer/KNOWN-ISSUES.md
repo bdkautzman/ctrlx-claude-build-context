@@ -57,6 +57,7 @@ Older state notes:
 | 21 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.3.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
 | 22 | A 3 MB/h leak whose allocator kept a freed buffer for 5-10 min was only "possible" over 1 h | fixed in 0.2.1 [#123] | rolling window >= 10 min |
 | 23 | Anonymous view (setting `access.anonymousView`, 0.3.0): everyone who reaches the device's web server sees the overview, the apps with their processes, the charts, the leak table, the events and the CSV/JSON export without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
+| 24 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.3.1 (`frees_request` of template 0.9.0), see 24 | - |
 
 ## Details
 
@@ -222,6 +223,39 @@ update of uPlot means repeating that.
 ### Test note
 
 0.1.1 changed the UI scenario: on a device an app's chart may be empty.
+
+### 24. Memory growth with every Data Layer read (fixed in 0.3.1, 2026-12-01)
+
+Every read of one of the app's Data Layer nodes leaked ~64-72 B of native memory: `ctrlxdatalayer` 3.5.0 / 3.6.0
+`ProviderNode` wraps a callback's request data in `VariantRef(c_data)`; a read has none, so a new native variant
+is created that nothing deletes (gotchas #127; found in ctrlx-ads-connector 0.2.0 on the X7 2026-11-25: +4.4 MB/h
+while WebIQ read one node about 10 times a second). The app only grows while a Data Layer client reads its nodes
+(an HMI, WebIQ, a PLC, the REST API) - its own web page uses the app's web API, not the Data Layer. Fix in 0.3.1:
+`frees_request()` from template 0.9.0 closes the request data after every create / read / write (unit test
+`test_request_data_freed`: the fake `ctrlxdatalayer` hands over `VariantRef` like the real one and counts the
+unfreed ones; it fails without the fix). Writes through the fix: unit tests; on a device only the template's
+(X7 + COREvirtual, 2026-12-01).
+
+Measured 2026-12-01 with clean builds: 2500 REST reads of `ctrlx-system-analyzer/status/heartbeat` (6 threads, 30-60 reads/s)
+unless noted, the app's RssAnon over SSH before / after, 60 s without reads before and after as a control
+for the app's own growth (a throwaway script; the commands below). Status API, Data Layer connection and the
+Logbook (no error lines) checked with each new version.
+
+| Device | Version | RssAnon during the reads | B/read |
+|---|---|---|---|
+| X7 | 0.3.0 (3000 reads, ~2.5 h after its start) | +192 kB (+20 kB in 70 s idle) | 66 gross |
+| X7 | 0.3.1 (8000 reads, 10 threads, 120 s idle before / after, 25 min after its start) | +184 kB; idle +164 / +84 kB in 120 s | 4.3 |
+| COREvirtual | 0.3.1 (8000 reads, as on the X7, ~1 h after its start) | +172 kB; idle +100 / +44 kB in 120 s | 2.8 |
+| X3 | 0.3.1 (8000 reads, 10 threads, 120 s idle before / after, ~10 min after its start) | +292 kB; idle +224 / +128 kB in 120 s | 4.9 |
+
+The app grows by itself for a while after a start (its RAM history tiers fill): 1 min after the start +760 kB in
+60 s, 25 min after it ~+1 kB/s. 2500 reads are lost in that, so the analyzer was measured with 8000 reads and
+two idle phases of 120 s; the old leak would have added ~500 kB to those 8000 reads.
+
+```bash
+../../tools/ctrlx.py --device x7 ssh 'grep RssAnon /proc/$(systemctl show -p MainPID --value snap.ctrlx-system-analyzer.service.service)/status'
+../../tools/ctrlx.py --device x7 dl-read ctrlx-system-analyzer/status/heartbeat      # one read; repeat a few thousand times
+```
 
 ## Not tested yet
 

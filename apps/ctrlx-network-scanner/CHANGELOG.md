@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1 (2026-12-01)
+
+- **Memory leak fixed: every Data Layer read of one of the app's nodes leaked ~70 B of native memory**
+  (ctrlxdatalayer 3.5.0 / 3.6.0 `ProviderNode` wraps the request data in a `VariantRef`; a read has none, so a
+  new native variant is created and never deleted; found in ctrlx-ads-connector on the X7: +4.4 MB/h with WebIQ
+  polling one node). The provider callbacks now close the request data after every create / read / write
+  (`frees_request` from template 0.9.0, gotchas #127). Tests: the fake `ctrlxdatalayer` hands over
+  `VariantRef` like the real one and counts unfreed ones (`test_request_data_freed`).
+
 ## 0.3.0
 
 - **Login screen** (kit.js of template 0.7.0, first in ctrlx-amr-fleet 1.1.0; the user's request 2026-11-13 for remote

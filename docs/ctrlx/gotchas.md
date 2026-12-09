@@ -991,3 +991,5 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     `"ipc://"` (needs the `ctrlx-datalayer` .deb and the snap's `prime/.../site-packages`): 66 B/read with the
     wrapper, 1 B/read with a provider node made with ctypes directly or in C, 3 B/read with `frees_request`.
     Upstream issue text + removal steps of the workaround: `upstream-issues/ctrlxdatalayer-provider-read-leak.md`.
+    Template 0.9.0 and every app have the fix since 2026-12-01; before it, the apps grew 61-79 B per REST read of
+    `status/heartbeat` on the X7 and 72 B on the X3 (template 0.8.0), after it 0-7 B (each app's KNOWN-ISSUES).

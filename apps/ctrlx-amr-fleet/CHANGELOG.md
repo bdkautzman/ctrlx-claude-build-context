@@ -2,6 +2,15 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 1.2.1 (2026-12-01)
+
+- **Memory leak fixed: every Data Layer read of one of the app's nodes leaked ~70 B of native memory**
+  (ctrlxdatalayer 3.5.0 / 3.6.0 `ProviderNode` wraps the request data in a `VariantRef`; a read has none, so a
+  new native variant is created and never deleted; found in ctrlx-ads-connector on the X7: +4.4 MB/h with WebIQ
+  polling one node). The provider callbacks now close the request data after every create / read / write
+  (`frees_request` from template 0.9.0, gotchas #127) (also the `fleet/amr/**` node of the per-AMR input modes). Tests: the fake `ctrlxdatalayer` hands over
+  `VariantRef` like the real one and counts unfreed ones (`test_request_data_freed`).
+
 ## 1.2.0
 
 - **Top bar** (the user's UI note 2026-11-15, kit.js / kit.css of template 0.8.0): **"View only"** in the anonymous

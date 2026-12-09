@@ -51,6 +51,7 @@ rate-limited). **Ask before scanning other networks.**
 | 18 | Not tested yet (list below) | open | - |
 | 19 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.3.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
 | 20 | Anonymous view (setting `access.anonymousView`, 0.3.0): everyone who reaches the device's web server sees this device's network interfaces, the scans with their hosts, open ports and ratings, the PDF report and the CSV/JSON exports without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
+| 21 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.3.1 (`frees_request` of template 0.9.0), see 21 | - |
 
 ## Details
 
@@ -156,6 +157,35 @@ report and committed with the user's OK the same day. To maintain:
 
 The vendor list `data/oui.tsv.gz` comes from the IEEE listing and is rebuilt with `scripts/make_oui.py`. Its date is not
 recorded in these sources.
+
+### 21. Memory growth with every Data Layer read (fixed in 0.3.1, 2026-12-01)
+
+Every read of one of the app's Data Layer nodes leaked ~64-72 B of native memory: `ctrlxdatalayer` 3.5.0 / 3.6.0
+`ProviderNode` wraps a callback's request data in `VariantRef(c_data)`; a read has none, so a new native variant
+is created that nothing deletes (gotchas #127; found in ctrlx-ads-connector 0.2.0 on the X7 2026-11-25: +4.4 MB/h
+while WebIQ read one node about 10 times a second). The app only grows while a Data Layer client reads its nodes
+(an HMI, WebIQ, a PLC, the REST API) - its own web page uses the app's web API, not the Data Layer. Fix in 0.3.1:
+`frees_request()` from template 0.9.0 closes the request data after every create / read / write (unit test
+`test_request_data_freed`: the fake `ctrlxdatalayer` hands over `VariantRef` like the real one and counts the
+unfreed ones; it fails without the fix). Writes through the fix: unit tests; on a device only the template's
+(X7 + COREvirtual, 2026-12-01).
+
+Measured 2026-12-01 with clean builds: 2500 REST reads of `ctrlx-network-scanner/status/heartbeat` (6 threads, 30-60 reads/s)
+unless noted, the app's RssAnon over SSH before / after, 60 s without reads before and after as a control
+for the app's own growth (a throwaway script; the commands below). Status API, Data Layer connection and the
+Logbook (no error lines) checked with each new version.
+
+| Device | Version | RssAnon during the reads | B/read |
+|---|---|---|---|
+| X7 | 0.3.0 | +156 kB, idle 0 | 64 |
+| X7 | 0.3.1 | +0 kB, idle 0 | 0 |
+| COREvirtual | 0.3.1 | +0 kB, idle 0 | 0 |
+| X3 | 0.3.1 | +0 kB, idle 0 | 0 |
+
+```bash
+../../tools/ctrlx.py --device x7 ssh 'grep RssAnon /proc/$(systemctl show -p MainPID --value snap.ctrlx-network-scanner.service.service)/status'
+../../tools/ctrlx.py --device x7 dl-read ctrlx-network-scanner/status/heartbeat      # one read; repeat a few thousand times
+```
 
 ## Not tested yet
 

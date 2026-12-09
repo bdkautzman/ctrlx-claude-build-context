@@ -18,7 +18,7 @@ measurements, error texts), what was tried and what is still open, so a later an
 
 | # | Issue | Status | Workaround / fix |
 |---|---|---|---|
-| - | none known yet | - | - |
+| 1 | **Memory grew ~70 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.9.0 (`frees_request`), see 1 | apps from 0.8.0 or earlier: copy `frees_request` (template CHANGELOG 0.9.0) |
 
 <!-- Status: open / worked around / fixed in <version> / by design / caveat / accepted (by whom, date) -->
 
@@ -26,6 +26,29 @@ measurements, error texts), what was tried and what is still open, so a later an
 
 <!-- One section per issue: symptom (exact error text), evidence and measurements, what was tried (table of
      attempts and results), workaround, open questions / next steps for the analysis. -->
+
+### 1. Memory growth with every Data Layer read (fixed in 0.9.0, 2026-12-01)
+
+`ctrlxdatalayer` 3.5.0 / 3.6.0 `ProviderNode` wraps a callback's request data in `VariantRef(c_data)`; a read has none,
+so a new native variant is created that nothing deletes: ~70 B per read of any of the app's nodes (gotchas #127; found
+in ctrlx-ads-connector 0.2.0 on the X7 2026-11-25, fix written there and in this template; upstream:
+boschrexroth/ctrlx-automation-sdk#258). 0.9.0 has `frees_request()` around on_create / on_read / on_write. Ported on
+2026-12-01 to ctrlx-amr-fleet 1.2.1, ctrlx-barcode-reader 0.4.1, ctrlx-core-connector 0.4.1, ctrlx-network-scanner
+0.3.1, ctrlx-system-analyzer 0.3.1 and ctrlx-simple-hmi 0.2.2 (ctrlx-ads-connector has it since 0.2.1); their
+KNOWN-ISSUES have the measurements of each.
+
+Measured 2026-12-01 with clean builds: 2500 REST reads of `ctrlx-acme-template/status/heartbeat` (6 threads), the app's
+RssAnon over SSH before / after, 60 s without reads before (and after, 0.9.0) as a control:
+
+| Device | Version | RssAnon during the reads | B/read |
+|---|---|---|---|
+| X3 | 0.8.0 | +176 kB, idle 0 | 72 |
+| X7 | 0.9.0 | +12 kB, idle 0 | 4.9 |
+| COREvirtual | 0.9.0 | +8 kB, idle 0 | 3.3 |
+| X3 | 0.9.0 | +16 kB, idle 0 | 6.6 |
+
+Writes through the fix on the X7, the COREvirtual and the X3 (0.9.0): `values/setpoint` 12.5 written and read back, a string
+refused with `DL_TYPE_MISMATCH`, set back to 0. The old apps on the X7 (before their own fix): 61-79 B/read.
 
 ## Not tested yet
 
@@ -45,6 +68,10 @@ measurements, error texts), what was tried and what is still open, so a later an
   locally (unit tests, `ui_check` admin + `--role reader` with the identity manager simulated, a 390 px window). Clean
   amd64 + arm64 snaps built and checked (2026-11-15), not installed on a device; not through the reverse proxy: on a
   device, the anonymous view's routes go through `/public/v1` unrestricted.
+* 0.9.0 (2026-12-01, the Data Layer leak fix `frees_request` and `Kit.setupSortable`): clean amd64 + arm64 snaps on the
+  X7, the COREvirtual and the X3 - status API, Data Layer reads (1) and writes. The UI was not opened on a device
+  (no change the template's page shows: it has no sortable table); `Kit.setupSortable` is tested in
+  ctrlx-ads-connector only. 0.8.0 had been installed on all three devices a few hours before (2026-12-01, no test).
 * Info tooltips, Styling colors, light/dark mode, switches and tabs (2026-11-09): headless Chromium only (`tools/ui_check.py`), not
   through the ctrlX reverse proxy, not on a touch panel (tap on the "i" icon) and not in Firefox/Safari.
   `color-mix()` needs Chrome 111 / Firefox 113 / Safari 16.2 or newer - older browsers show the page without colors

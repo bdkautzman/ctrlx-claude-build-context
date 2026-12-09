@@ -138,6 +138,25 @@ class DataLayerService:
             system.stop(False)
 
 
+def frees_request(callback):
+    """Wraps a provider callback that gets request data (on_create / on_read / on_write): closes that data afterwards.
+
+    ctrlxdatalayer 3.5.0 / 3.6.0 (ProviderNode) hands it over as VariantRef(c_data). A read has no data: c_data is NULL,
+    so Variant.__init__ creates a NEW native variant, and VariantRef never deletes it (__del__ / __exit__ do nothing):
+    ~70 B of native memory per read, invisible to tracemalloc (X7 2026-11-25: +4.4 MB/h with WebIQ polling one node,
+    gotchas #127). close() frees exactly that one; for request data of a client (writes) it does nothing.
+
+    WORKAROUND FOR A LIBRARY BUG - remove it once a ctrlx-datalayer release fixes it: upstream issue text, test
+    script and the removal steps in docs/ctrlx/upstream-issues/ctrlxdatalayer-provider-read-leak.md."""
+    def call(userdata, address, data, cb):
+        try:
+            callback(userdata, address, data, cb)
+        finally:
+            if data is not None:
+                data.close()
+    return call
+
+
 class _ProviderNode:
     """Bridges one NodeSpec to a ctrlxdatalayer ProviderNode (callbacks run in a Data Layer thread)."""
 
@@ -157,8 +176,8 @@ class _ProviderNode:
             create_allowed=False, delete_allowed=False, browse_allowed=True,
             type_path="types/datalayer/" + spec.vtype)
         self._cbs = ProviderNodeCallbacks(
-            self._on_create, self._on_remove, self._on_browse,
-            self._on_read, self._on_write, self._on_metadata)
+            frees_request(self._on_create), self._on_remove, self._on_browse,
+            frees_request(self._on_read), frees_request(self._on_write), self._on_metadata)
         self.provider_node = ProviderNode(self._cbs)
 
     def close(self):

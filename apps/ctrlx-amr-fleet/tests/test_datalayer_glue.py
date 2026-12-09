@@ -65,6 +65,35 @@ class GlueTest(unittest.TestCase):
         result, meta = self.provider.metadata(self.root + "/fleet/count")
         self.assertFalse(meta.meta["write_allowed"])
 
+    def test_request_data_freed(self):
+        """Every read gets a VariantRef(None) whose native variant only close() frees (the real library leaks it
+        otherwise: gotchas #127); a writer's own variant stays open."""
+        from ctrlxdatalayer import variant as fake_variant
+        from ctrlxdatalayer.variant import Result, Variant
+        fake_variant.UNFREED_REFS.clear()
+        for _ in range(3):
+            self.assertEqual(self.provider.read(self.root + "/status/version")[0], Result.OK)
+            self.assertEqual(self.provider.read(self.root + "/status/heartbeat")[0], Result.OK)
+        mine = Variant()
+        mine.set_string('{"amrs": [{"id": "AMR-01", "x": 1.0, "y": 2.0, "rotation": 90}]}')
+        self.assertEqual(self.provider.write(self.root + "/fleet/amrs", mine)[0], Result.OK)
+        wrong = Variant()
+        wrong.set_float64(1.0)
+        self.assertEqual(self.provider.write(self.root + "/fleet/amrs", wrong)[0], Result.TYPE_MISMATCH)
+        self.assertEqual(fake_variant.UNFREED_REFS, set())
+        self.assertFalse(mine.closed or wrong.closed)
+
+    def test_freed_when_the_callback_raises(self):
+        from ctrlxdatalayer.variant import VariantRef
+        from app.datalayer_service import frees_request
+
+        def broken(userdata, address, data, cb):
+            raise RuntimeError("boom")
+        data = VariantRef(None)
+        with self.assertRaises(RuntimeError):
+            frees_request(broken)(None, "x", data, lambda r, d: None)
+        self.assertTrue(data.closed)
+
     def test_write_paths(self):
         from ctrlxdatalayer.variant import Result, Variant
         fleet_json = '{"amrs": [{"id": "AMR-01", "x": 1.0, "y": 2.0, "rotation": 90}]}'
@@ -186,6 +215,22 @@ class AmrTreeTest(unittest.TestCase):
                          Result.PERMISSION_DENIED)
         merged = json.loads(self.provider.read(self.svc.registry.address("fleet/amrs"))[1].get_string())
         self.assertEqual([a["id"] for a in merged["amrs"]], ["AMR-02"])
+
+    def test_request_data_freed(self):
+        """fleet/amr/** closes the request data of its callbacks too (gotchas #127)."""
+        from ctrlxdatalayer import variant as fake_variant
+        from ctrlxdatalayer.variant import Result, Variant
+        self.set_mode("amr-fields")
+        fake_variant.UNFREED_REFS.clear()
+        v = Variant()
+        v.set_float32(1.5)
+        self.assertEqual(self.provider.write(self.base + "/AMR-02/x", v)[0], Result.OK)
+        self.inputs.flush()
+        for _ in range(3):
+            self.assertEqual(self.provider.read(self.base + "/AMR-02/x")[0], Result.OK)
+        self.assertNotEqual(self.provider.read(self.base + "/AMR-09/x")[0], Result.OK)
+        self.assertEqual(fake_variant.UNFREED_REFS, set())
+        self.assertFalse(v.closed)
 
     def test_amr_json_through_the_provider(self):
         from ctrlxdatalayer.variant import Result, Variant

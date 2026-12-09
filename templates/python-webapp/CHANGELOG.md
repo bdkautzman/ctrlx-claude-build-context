@@ -5,6 +5,8 @@ Every release needs a higher version than the previous one (ctrlX validation rul
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-01
+
 - **Memory leak fixed in the Data Layer provider: every read of an app's node leaked ~70 B of native memory**
   (ctrlxdatalayer 3.5.0 / 3.6.0: `ProviderNode` wraps the request data in `VariantRef`, a read has none, so a new
   native variant is created and never deleted; found in ctrlx-ads-connector on the X7 2026-11-25: +4.4 MB/h with
@@ -17,6 +19,10 @@ Every release needs a higher version than the previous one (ctrlX validation rul
   `data-text` for text columns): high → low, low → high, unsorted; arrow and bold title on the sorted column (from
   the System Analyzer; first used by ctrlx-ads-connector's node list, 2026-11-25). Styles in `kit.css`. Apps keep
   their copies of `kit.js` / `kit.css` until they need it.
+- Ported to every app on 2026-12-01 (AMR Fleet 1.2.1, Barcode Reader 0.4.1, Core Connector 0.4.1, Network Scanner
+  0.3.1, System Analyzer 0.3.1, Simple HMI 0.2.2; only `frees_request` and the fakes - their `kit.js` / `kit.css` stay).
+- Clean amd64 + arm64 snaps installed on the X7, the COREvirtual and the X3 (2026-12-01): status API, Data Layer
+  reads (3-7 B per read; 0.8.0 on the X3: 72 B) and writes (KNOWN-ISSUES 1).
 
 ## 0.8.0 - 2026-11-15
 

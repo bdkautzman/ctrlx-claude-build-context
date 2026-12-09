@@ -72,6 +72,7 @@ still run 0.3.0"): their changes reached the devices with the next installed ver
 | 31 | 1.1.0 on a device: identity manager login, proxy and public routes verified on the X7 and X3; the real IXON web view and a user without the app's scopes: OK (the user, 2026-11-14); open: the widget on a real home screen | partly open | see below |
 | 32 | First 1.1.0 build: after *Log out* with the anonymous view off the page stayed blank (`<body>` hidden by `applyRole`) | fixed in 1.1.0 before hand-over (X7, 2026-11-13) | kit.js `[data-role]:not(body)` |
 | 33 | 1.2.0 (top bar: user button with Log out, "View only" pill, divider; the user's UI note 2026-11-15) on the X7 and X3 2026-11-15: API, browser and ui_check tests OK; open: IXON, 390 px title | partly open | see below |
+| 34 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 1.2.1 (`frees_request` of template 0.9.0), see 34 | - |
 
 ## Details
 
@@ -333,6 +334,36 @@ throwaway scripts of the 1.1.0 test, adapted to the user button (Log out in its 
   `sessionStorage["idm_token"]`. Verified on a real home screen of the COREvirtual with 0.2.0.
 * **UI tests** [#51, #54]: the first QuickJS harness was replaced by headless Chromium in 0.1.1. With a second page use
   another tab, not `page.set_content()`: the old page's timers keep running.
+
+### 34. Memory growth with every Data Layer read (fixed in 1.2.1, 2026-12-01)
+
+Every read of one of the app's Data Layer nodes leaked ~64-72 B of native memory: `ctrlxdatalayer` 3.5.0 / 3.6.0
+`ProviderNode` wraps a callback's request data in `VariantRef(c_data)`; a read has none, so a new native variant
+is created that nothing deletes (gotchas #127; found in ctrlx-ads-connector 0.2.0 on the X7 2026-11-25: +4.4 MB/h
+while WebIQ read one node about 10 times a second). The app only grows while a Data Layer client reads its nodes
+(an HMI, WebIQ, a PLC, the REST API) - its own web page uses the app's web API, not the Data Layer. Fix in 1.2.1:
+`frees_request()` from template 0.9.0 closes the request data after every create / read / write (unit test
+`test_request_data_freed`: the fake `ctrlxdatalayer` hands over `VariantRef` like the real one and counts the
+unfreed ones; it fails without the fix). Writes through the fix: unit tests; on a device only the template's
+(X7 + COREvirtual, 2026-12-01).
+
+Measured 2026-12-01 with clean builds: 2500 REST reads of `ctrlx-amr-fleet/status/heartbeat` (6 threads, 30-60 reads/s)
+unless noted, the app's RssAnon over SSH before / after, 60 s without reads before and after as a control
+for the app's own growth (a throwaway script; the commands below). Status API, Data Layer connection and the
+Logbook (no error lines) checked with each new version.
+
+| Device | Version | RssAnon during the reads | B/read |
+|---|---|---|---|
+| X7 | 1.2.0 | +192 kB (+40 kB in the idle minute before) | 79 gross |
+| X7 | 1.2.1 | +4 kB, idle 0 | 1.6 |
+| COREvirtual | 1.2.1 | +0 kB, idle 0 | 0 |
+| COREvirtual | 1.2.1, `fleet/amr/AMR-01/x` (input `amr-fields`, 4 AMRs: the `fleet/amr/**` node) | +0 kB, idle 0 | 0 |
+| X3 | 1.2.1 | +0 kB, idle 0 | 0 |
+
+```bash
+../../tools/ctrlx.py --device x7 ssh 'grep RssAnon /proc/$(systemctl show -p MainPID --value snap.ctrlx-amr-fleet.service.service)/status'
+../../tools/ctrlx.py --device x7 dl-read ctrlx-amr-fleet/status/heartbeat      # one read; repeat a few thousand times
+```
 
 ## Not tested yet
 

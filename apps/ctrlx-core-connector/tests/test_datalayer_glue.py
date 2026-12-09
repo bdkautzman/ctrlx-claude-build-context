@@ -60,6 +60,35 @@ class GlueTest(unittest.TestCase):
         self.assertFalse(meta.meta["write_allowed"])
         self.assertEqual(meta.meta["type_path"], "types/datalayer/uint64")
 
+    def test_request_data_freed(self):
+        """Every read gets a VariantRef(None) whose native variant only close() frees (the real library leaks it
+        otherwise: gotchas #127); a writer's own variant stays open."""
+        from ctrlxdatalayer import variant as fake_variant
+        from ctrlxdatalayer.variant import Result, Variant
+        fake_variant.UNFREED_REFS.clear()
+        for _ in range(3):
+            self.assertEqual(self.provider.read(self.root + "/status/version")[0], Result.OK)
+            self.assertEqual(self.provider.read(self.root + "/status/heartbeat")[0], Result.OK)
+        mine = Variant()
+        mine.set_string("x")
+        self.assertEqual(self.provider.write(self.root + "/status/state", mine)[0], Result.PERMISSION_DENIED)
+        wrong = Variant()
+        wrong.set_string("x")
+        self.assertEqual(self.provider.write(self.root + "/cores/summary", wrong)[0], Result.PERMISSION_DENIED)
+        self.assertEqual(fake_variant.UNFREED_REFS, set())
+        self.assertFalse(mine.closed or wrong.closed)
+
+    def test_freed_when_the_callback_raises(self):
+        from ctrlxdatalayer.variant import VariantRef
+        from app.datalayer_service import frees_request
+
+        def broken(userdata, address, data, cb):
+            raise RuntimeError("boom")
+        data = VariantRef(None)
+        with self.assertRaises(RuntimeError):
+            frees_request(broken)(None, "x", data, lambda r, d: None)
+        self.assertTrue(data.closed)
+
     def test_write_paths(self):
         from ctrlxdatalayer.variant import Result, Variant
         # this app has no writable nodes: every write is rejected

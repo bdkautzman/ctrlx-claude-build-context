@@ -1,4 +1,4 @@
-from ctrlxdatalayer.variant import Result
+from ctrlxdatalayer.variant import Result, VariantRef
 
 ALL_PROVIDERS = []  # test hook
 
@@ -37,7 +37,8 @@ class Provider:
         self.nodes.pop(address, None)
         return Result.OK
 
-    # --- test helpers: call the node callbacks like the broker would ---
+    # --- test helpers: call the node callbacks like the broker would (request data as VariantRef, like the real
+    # ProviderNode: a read has none -> VariantRef(None), see variant.py) ---
     def node_for(self, address):
         """The node registered for an address: exactly, or by the longest "<prefix>/**" registration."""
         if address in self.nodes:
@@ -55,10 +56,10 @@ class Provider:
         return out[0]
 
     def read(self, address):
-        return self._call(address, "on_read", None)
+        return self._call(address, "on_read", VariantRef(None))
 
     def write(self, address, variant):
-        return self._call(address, "on_write", variant)
+        return self._call(address, "on_write", VariantRef(variant))
 
     def metadata(self, address):
         return self._call(address, "on_metadata")
