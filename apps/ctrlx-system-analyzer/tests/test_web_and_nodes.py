@@ -209,6 +209,8 @@ class WebApiTest(unittest.TestCase):
         self.assertAlmostEqual(body["serverTime"], time.time(), delta=5)
         self.assertIn("tiers", body["history"])
         self.assertEqual(body["recording"]["state"], "off")
+        oldest = min(t["oldest"] for t in body["history"]["tiers"] if t["oldest"])
+        self.assertEqual(body["dataSince"], oldest)                # no medium: the RAM history
         status, body = self.req("GET", self.api + "/overview", scopes=(config.SCOPE_VIEW,))
         self.assertEqual(status, 200)
         alpha = [a for a in body["apps"] if a["key"] == "snap:alpha"][0]

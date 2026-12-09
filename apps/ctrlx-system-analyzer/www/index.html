@@ -59,10 +59,14 @@
       <button type="button" class="btn btn-seg" data-preset="86400">24 h</button>
       <button type="button" class="btn btn-seg" data-preset="604800">7 d</button>
       <button type="button" class="btn btn-seg" data-preset="2592000">30 d</button>
+      <button type="button" class="btn btn-seg" id="btn-custom" aria-pressed="false" aria-controls="custom-range">Custom</button>
     </div>
-    <label class="inline">From <input type="datetime-local" id="range-from" step="60"></label>
-    <label class="inline">To <input type="datetime-local" id="range-to" step="60"></label>
-    <button type="button" id="btn-apply" class="btn">Apply</button>
+    <!-- only with "Custom" (app.js showRangeInputs) -->
+    <div id="custom-range" class="custom-range" hidden>
+      <label class="inline">From <input type="datetime-local" id="range-from" step="60"></label>
+      <label class="inline">To <input type="datetime-local" id="range-to" step="60"></label>
+      <button type="button" id="btn-apply" class="btn">Apply</button>
+    </div>
     <span id="range-info" class="muted small" aria-live="polite"></span>
     <span class="spacer"></span>
     <label class="inline">Export

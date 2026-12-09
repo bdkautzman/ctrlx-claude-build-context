@@ -352,6 +352,7 @@ def _make_handler(store, datalayer, services):
                 "datalayer": datalayer.status(),
                 "collector": collector.status(),
                 "history": services.history.usage(),
+                "dataSince": services.queries.data_since(),   # RAM or medium: the range presets it allows
                 "recording": recorder.status(),
                 "leakMetric": store.get()["leak"]["metric"],   # the page's default (settings are configure-only)
                 "user": "" if anonymous else auth.user_name(self.headers),

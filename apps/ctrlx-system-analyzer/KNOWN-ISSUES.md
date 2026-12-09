@@ -13,7 +13,8 @@ this document. **"Not recorded" means the records don't say** - it may have been
 
 | Device | Facts as recorded |
 |---|---|
-| **Real ctrlX CORE** | 0.1.1, 2026-10-30; 0.2.0 since 2026-11-12; multi-hour leak test with 0.2.0 and 0.2.1 since 2026-11-14 13:33 CST. arm64, rexroth-arch01, ctrlX OS 4.6.5/4.6.6 (automationcore 4.6.5), 4 cores with apps on 0-1 [#73], cgroup v2, no `/proc/pressure` [#74], NTP inactive, clock 7 days behind [#75]. 213-215 processes, 425-437 threads. USB stick (FAT32) at `/media/sda1` [#76]; SD card (FAT32, 29.7 GB) at `/media/mmcblk1p1` (2026-11-14) |
+| **Real ctrlX CORE X3** | 0.1.1, 2026-10-30; 0.2.0 since 2026-11-12; 0.4.0 since 2026-12-09 10:06 CST; multi-hour leak test with 0.2.0 and 0.2.1 since 2026-11-14 13:33 CST. arm64, rexroth-arch01, ctrlX OS 4.6.5/4.6.6 (automationcore 4.6.5), 4 cores with apps on 0-1 [#73], cgroup v2, no `/proc/pressure` [#74], NTP inactive, clock 7 days behind [#75]. 213-215 processes, 425-437 threads. USB stick (FAT32) at `/media/sda1` [#76]; SD card (FAT32, 29.7 GB) at `/media/mmcblk1p1` (2026-11-14) |
+| **Real ctrlX CORE X7** | amd64 (x86_64). 0.3.1 since 2026-12-01 (ran 182 h until the update); 0.4.0 since 2026-12-09 10:03 CST: ~17 ms CPU per sample at 5 s. `ctrlx-bmg-umc` installed (18) |
 | **ctrlX COREvirtual** | 0.1.0, 2026-10-27; 0.2.0 since 2026-11-12 (multi-hour leak test 2026-11-14, 0.2.0; 0.2.1 not installed: it was off at the end). amd64, 4 cores, ctrlX OS 4.6, snapd 2.72, cgroup v1 hybrid. 176-180 processes, 744-1100 threads. It "runs 4 h at a time" |
 | **Build VM** | emulated CPU [#47], 154 processes, 300 threads, 250-500 ms CPU per sample. Local runs and the unit tests |
 
@@ -51,13 +52,15 @@ Older state notes:
 | 15 | "Tasks" are Linux threads, no scheduler task timing | by design (user, 2026-10-27) | - |
 | 16 | History is in RAM by default | by design (user, 2026-10-27) | optional recording on a medium |
 | 17 | Recording: ~33 KB/min with threads; FAT32 rounds files up to its clusters | caveat [#76] | `recording.threads` off |
-| 18 | `ctrlx-bmg-umc` 5.7.0 on the COREvirtual adds ~4 threads/min | finding in another app, follow-up not recorded | - |
+| 18 | `ctrlx-bmg-umc` 5.7.0 on the COREvirtual adds ~4 threads/min; on the X7 it stopped and started every 4.04 h on 12/06-12/07 | finding in another app, follow-up not recorded | - |
 | 19 | uPlot was vendored by hand (no Node.js in the build VM) | maintenance caveat [#70] | see below |
 | 20 | Not tested yet (list below) | open | - |
 | 21 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.3.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
 | 22 | A 3 MB/h leak whose allocator kept a freed buffer for 5-10 min was only "possible" over 1 h | fixed in 0.2.1 [#123] | rolling window >= 10 min |
 | 23 | Anonymous view (setting `access.anonymousView`, 0.3.0): everyone who reaches the device's web server sees the overview, the apps with their processes, the charts, the leak table, the events and the CSV/JSON export without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 | 24 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.3.1 (`frees_request` of template 0.9.0), see 24 | - |
+| 25 | Vertical lines in the charts (events) had no legend: not clear what a green line was (the user, 2026-12-09, ctrlx-bmg-umc's thread chart over 7 days on the X7) | fixed in 0.4.0 (legend row + box at the line); on the X7 + X3 2026-12-09 | Events page |
+| 26 | A stop and the start after it, one sample apart, draw on the same pixel on a long range (red under green: looks like one green line, sometimes grayish) | caveat; 0.4.0 shows both in the legend count and the box at the line | Events page; a shorter range |
 
 ## Details
 
@@ -213,6 +216,10 @@ Found on the way, 2026-10-27: ~4 threads per minute (290 → 767 threads in 2 h)
 something the analyzer showed. Whether it was followed up is not recorded. **Still there on 2026-11-14** (COREvirtual,
 0.2.0 leak tables): +239 threads per hour, memory "growing" 10.5-19 MB/h over 1-2.7 h.
 
+**X7, 2026-12-06/07** (0.3.1 events, read 2026-12-09 before the update to 0.4.0): service `bmg-umc` *stopped* and
+*started* 7 times, every 4.04 h from 12/06 09:09 to 12/07 09:23 CST, each time gone for one sample (5 s); none before
+or after up to 12/09. Its thread count went 22 → 23 and back (the user's screenshot, see 25). Cause not looked into.
+
 ### 19. uPlot [#70]
 
 The build VM has no `node` or `npm`. uPlot 1.6.32 (MIT, 51 KB) came from the npm registry: `curl
@@ -257,7 +264,26 @@ two idle phases of 120 s; the old leak would have added ~500 kB to those 8000 re
 ../../tools/ctrlx.py --device x7 dl-read ctrlx-system-analyzer/status/heartbeat      # one read; repeat a few thousand times
 ```
 
+### 25. Event lines without a legend (fixed in 0.4.0, 2026-12-09)
+
+The charts draw every event in the range as a vertical line with a triangle on top, colored by type (started green,
+restarted orange, stopped red, updated and the analyzer's own start gray, marker blue), but nothing on the chart said
+so - only the Events page listed them. The user's screenshot (2026-12-09, ctrlx-bmg-umc · Threads and processes over
+7 days, X7) had seven lines on 12/6-12/7, green ones and grayish ones. They were 7 *stopped* + *started* pairs of the
+service `bmg-umc`, 4.04 h apart, each pair 5 s (one sample) apart (the X7's event list, read before the update; 18):
+on a 7-day chart both lines land on the same or the next pixel, the green one drawn over the red one - green, or a
+red/green mix that looks gray (26). 0.4.0: a legend row under the chart names the types in it with a count ("service
+started ×7, service stopped ×7"), and the mouse at a line shows type, time, app and text of every event within 5 px -
+so such a pair shows both. A service whose processes are all replaced between two samples is one *restarted* event;
+one that is gone for a sample or more is *stopped* + *started* (collector.py).
+
 ## Not tested yet
+
+* **0.4.0** (expand button, presets grayed out by the data, Custom, event legend and box; 2026-12-09): `ui_check`
+  locally and the user's UI check on the dev page; clean snaps installed on the X7 (amd64) and X3 (arm64) 2026-12-09:
+  status, Data Layer (11 nodes), log, `ui_check --device` (admin tour) OK; right after the start only 15 min is
+  selectable. Not yet: the presets once days of data exist and with a medium's older recording, the box with many
+  events close together (lists up to 4), the 0.4.0 snap on the COREvirtual.
 
 * **The anonymous view and the user button** (template 0.8.0, 2026-11-15, in 0.3.0): unit tests (`AnonymousViewTest`)
   and `ui_check` admin + `--role reader` locally only - not through the device's reverse proxy, where `/public/v1` is

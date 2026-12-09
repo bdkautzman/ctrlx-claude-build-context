@@ -2,6 +2,36 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.4.0 (2026-12-09)
+
+The user's notes on the charts and the range bar (2026-12-09):
+
+Tested: unit tests, `ui_check` locally, the user's UI check on the dev page; clean amd64 + arm64 snaps installed on the X7
+and X3 (status, Data Layer, log, `ui_check --device` OK). Not on the COREvirtual (not reachable).
+
+- **Large view behind a button**: each chart's card (or its box in a card with three charts) has an expand button at
+  its top right that opens the chart large in the dialog; its tooltip is the "Click for a large view" hint. A click on
+  the chart no longer opens it, and the zoom-in cursor over the chart and its legend is gone (drag-zoom stays).
+- **Range presets follow the data**: a preset longer than the data so far is grayed out and can't be selected (its
+  tooltip says since when there is data); the shortest (15 min) always works. When the chosen preset doesn't fit (right
+  after a start: the default 1 h), the longest one that does is taken. "The data" = the RAM history or, with a medium
+  selected, its first recorded minute: new `GET /status` field `dataSince` (`Queries.data_since`, the medium's files read
+  at most every 5 min; `test_data_since_reaches_back_to_the_medium`). A preset needs at least its length minus 2 %
+  (min. 2 min), as the oldest history bucket starts at a whole minute / 10 minutes.
+- **Custom range**: a new **Custom** button after the presets; the From / To fields and Apply only show with it (filled
+  with the range shown so far). A drag-zoom selects Custom too.
+- A grayed-out preset doesn't highlight under the mouse (`style.css`; kit.css `.btn:hover` also applies to disabled
+  buttons). The text after the presets ("RAM · every sample (5 s) · data since …") is gone; the place only shows the
+  warning when the device clock is off (the user's notes on the page, 2026-12-09).
+- **Event lines explained**: a legend row under each chart's series legend names the event lines in it ("Events:" with
+  the line symbol, *service started / restarted / stopped*, *app updated*, *analyzer started*, *marker*, and ×N); with
+  the mouse at a line (5 px) a box says what happened - type, time, app and text (up to 4 events, then "+ N more on the
+  Events page") - and the line gets thicker. Only in the chart under the mouse; also in the large view. The Events page
+  shows the same names and symbol in its Type column. KNOWN-ISSUES 25.
+- Tutorial: a step for the charts (button, event lines); the time range step mentions grayed-out presets and Custom.
+  `tests/ui_scenario.py`: presets and Custom, the event box at the analyzer's start line, the button (not a click on the
+  chart) opens the large view; screenshots `range-custom`, `event-hover`, `apps-charts`.
+
 ## 0.3.1 (2026-12-01)
 
 - **Memory leak fixed: every Data Layer read of one of the app's nodes leaked ~70 B of native memory**

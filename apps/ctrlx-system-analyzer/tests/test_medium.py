@@ -7,6 +7,7 @@ import unittest
 
 from app import medium
 from app.medium import MediumRecorder
+from app.queries import Queries
 
 T0 = 1_793_100_000.0   # a whole minute
 INFO = {
@@ -96,6 +97,26 @@ class MediumTest(unittest.TestCase):
         self.assertEqual(times, [T0, T0 + 60])
         base = os.path.join(self.root, "STICK", "ctrlx-system-analyzer", medium.day_of(T0))
         self.assertNotIn("threads", os.listdir(base))   # recording.threads off
+
+    def test_data_since_reaches_back_to_the_medium(self):
+        """The range presets the page allows: the RAM history, or older minutes on the selected medium."""
+        class History:
+            def __init__(self, oldest):
+                self.value = oldest
+
+            def oldest(self):
+                return self.value
+        ram = History(T0 + 7200)
+        queries = Queries(ram, None, None, self.rec, None)
+        self.assertEqual(queries.data_since(), T0 + 7200)        # the medium has nothing yet
+        self.write(("minute", T0, buckets()))
+        self.assertEqual(queries.data_since(), T0 + 7200)        # its first minute is cached for a while ...
+        queries._medium_oldest = None
+        self.assertEqual(queries.data_since(), T0)               # ... then read again
+        self.rec.configure({"recording": {"medium": "", "threads": True}})
+        self.assertEqual(queries.data_since(), T0 + 7200)        # recording off: RAM only
+        ram.value = None
+        self.assertIsNone(queries.data_since())                  # nothing at all yet
 
     def test_off_drops_pending(self):
         self.rec.configure({"recording": {"medium": "STICK", "threads": False}})

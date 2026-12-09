@@ -15,6 +15,7 @@ from app.medium import APP_METRICS, PROC_METRICS, SYSTEM_METRICS, THREAD_METRICS
 
 RESTART_TYPES = ("restarted", "started", "stopped", "analyzer")   # analyzer: its own (re)start
 MAX_EXPORT_CELLS = 2_000_000
+MEDIUM_OLDEST_TTL_S = 300.0    # the medium's first recorded minute changes rarely: read its files every 5 min at most
 
 
 class QueryError(ValueError):
@@ -29,6 +30,20 @@ class Queries:
         self.medium = medium
         self.store = store
         self.started = time.time()
+        self._medium_oldest = None     # (monotonic time read, medium folder, epoch or None)
+
+    # -- how far back the data reaches (the page grays out longer range presets) --------------------------------
+    def data_since(self):
+        """Epoch of the oldest data: the RAM history or, when a medium is selected, its first recorded minute."""
+        known = [self.history.oldest()]
+        if self.medium.available():
+            base, now = self.medium.base_dir(), time.monotonic()
+            cached = self._medium_oldest
+            if cached is None or cached[1] != base or now - cached[0] > MEDIUM_OLDEST_TTL_S:
+                cached = self._medium_oldest = (now, base, self.medium.oldest())
+            known.append(cached[2])
+        known = [t for t in known if t is not None]
+        return min(known) if known else None
 
     # -- series ---------------------------------------------------------------
     def series(self, sids, t0, t1, points=None):

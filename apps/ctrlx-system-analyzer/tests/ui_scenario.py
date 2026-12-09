@@ -10,7 +10,8 @@
 
 Locally the app analyzes the build VM itself (/proc of the VM). prepare() samples every second so the
 charts have some points, and creates a folder in the local stand-in for /media as a "USB stick".
-Screenshots: start, chart-dialog, apps-detail, process, leaks, events-marker, settings, settings-error, dark, about, tutorial
+Screenshots: start, range-custom, event-hover, chart-dialog, apps-detail, apps-charts, process, leaks, events-marker, settings,
+settings-error, dark, about, tutorial
 (local admin); <role>-events; device: overview, apps, leaks, events, about.
 """
 
@@ -69,6 +70,8 @@ def run(ui):
                                    "m => [getComputedStyle(m).borderRadius, getComputedStyle(m).backgroundColor]")
     assert marker[0] == "50%" and marker[1] not in ("rgba(0, 0, 0, 0)", "transparent"), "legend marker " + str(marker)
     chart_hover_keeps_height(ui)
+    range_presets(ui)
+    event_lines(ui)
     chart_dialog(ui)
 
     # apps: open this app itself (it is always there), then its process and threads
@@ -81,6 +84,8 @@ def run(ui):
     page.locator("#ch-app-mem canvas").wait_for()
     page.locator("#proc-table tbody tr.clickable").first.wait_for()
     ui.shot("apps-detail")
+    ui.shot("apps-charts", page.locator("#app-detail .card").first)    # three charts, each with its own button
+    assert page.locator("#app-detail .grid3 .chart-expand:visible").count() == 3
     page.locator("#proc-table tbody tr.clickable").first.click()
     page.locator("#proc-detail:not([hidden]) #ch-proc-cpu").wait_for()
     ui.wait_ready()
@@ -170,11 +175,71 @@ def chart_hover_keeps_height(ui):
     page.mouse.move(2, 2)
 
 
+def range_presets(ui):
+    """Presets longer than the data so far are grayed out (locally: a fresh history, so only 15 min, which was picked
+    instead of the default 1 h); the from/to fields show only with Custom, filled with the range shown so far."""
+    page = ui.page
+    assert not page.is_disabled('[data-preset="900"]') and page.get_attribute('[data-preset="900"]', "aria-pressed") == "true"
+    for preset in ("3600", "21600", "86400", "604800", "2592000"):
+        assert page.is_disabled('[data-preset="{}"]'.format(preset)), "preset {} s is not grayed out".format(preset)
+    assert "Not enough data yet" in page.get_attribute('[data-preset="3600"]', "title")
+    page.hover('[data-preset="3600"]')                  # a grayed-out preset doesn't highlight (user's note)
+    page.wait_for_timeout(300)
+    bg = "b => getComputedStyle(b).backgroundColor"
+    assert page.eval_on_selector('[data-preset="3600"]', bg) == page.eval_on_selector("#btn-custom", bg), "hover on a grayed-out preset"
+    assert page.inner_text("#range-info") == "", "no data source text in the range bar (only a clock warning)"
+    assert page.locator("#custom-range").is_hidden(), "from/to only with Custom"
+    page.click("#btn-custom")
+    page.locator("#custom-range").wait_for()
+    ui.wait_ready()
+    assert page.get_attribute("#btn-custom", "aria-pressed") == "true"
+    assert page.input_value("#range-from") and page.input_value("#range-to"), "from/to keep the range shown so far"
+    ui.shot("range-custom", page.locator(".rangebar"))
+    page.click('[data-preset="900"]')
+    page.locator("#custom-range").wait_for(state="hidden")
+    ui.wait_ready()
+
+
+def event_lines(ui):
+    """The analyzer's own start is an event line in the overview charts: the legend row under a chart names it, the
+    mouse at the line shows what happened (the line is found by moving along the chart: it is close to its right end)."""
+    page = ui.page
+    legend = page.locator("#ch-sys-mem .ev-legend")
+    assert legend.is_visible() and "analyzer started" in legend.inner_text(), "event legend: " + legend.inner_text()
+    over = page.locator("#ch-sys-mem .u-over").bounding_box()
+    tip = page.locator("#ch-sys-mem .ev-tip")
+    y = over["y"] + over["height"] / 2
+    x = over["x"] + over["width"] - 1
+    while x > over["x"] and not tip.is_visible():
+        page.mouse.move(x, y)
+        page.wait_for_timeout(20)
+        x -= 2
+    assert tip.is_visible(), "no event box at the event line"
+    page.mouse.move(x - 3, y)                            # from the edge of the 5 px zone onto the line
+    page.wait_for_timeout(100)
+    assert tip.is_visible(), "the event box closed on the line"
+    text = tip.inner_text()
+    assert "analyzer started" in text and "System Analyzer" in text and "null" not in text, text
+    assert page.locator(".ev-tip:visible").count() == 1, "only the chart under the mouse shows a box"
+    ui.shot("event-hover", page.locator("#ch-sys-mem").locator("xpath=.."))
+    page.mouse.move(2, 2)
+    tip.wait_for(state="hidden")
+
+
 def chart_dialog(ui):
-    """A click on a chart opens it large in a dialog; it follows the data; Esc closes it."""
+    """The button at the top right of a chart's card opens it large in a dialog (a click on the chart does not); it
+    follows the data; Esc closes it."""
     page = ui.page
     small = page.locator("#ch-sys-mem .u-over").bounding_box()
     page.mouse.click(small["x"] + small["width"] / 2, small["y"] + small["height"] / 2)
+    page.wait_for_timeout(300)
+    assert page.locator("#chart-dialog[open]").count() == 0, "a click on the chart must not open the large view"
+    assert page.eval_on_selector("#ch-sys-mem .u-over", "n => getComputedStyle(n).cursor") != "zoom-in"
+    button = page.locator(".card:has(#ch-sys-mem) > .chart-expand")
+    assert page.locator("#ch-sys-mem[title]").count() == 0 and button.get_attribute("title") == "Click for a large view"
+    charts = page.locator("#tab-overview .chart:has(canvas)").count()
+    assert page.locator("#tab-overview .chart-expand:visible").count() == charts, "one button per chart (not on empty ones)"
+    button.click()
     dialog = page.locator("#chart-dialog[open]")
     dialog.wait_for()
     assert "System memory" in page.inner_text("#chart-dialog-title")

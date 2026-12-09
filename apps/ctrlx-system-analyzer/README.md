@@ -99,7 +99,9 @@ shown too (thread leaks). The Data Layer node `analysis/growing` has the *growin
 The Overview also has the analyzer's status card (sampling cost, RAM history, tiers, medium). **Settings** (recording
 medium with a refresh button that looks for media again, all settings) open in a drawer from the top bar (configure
 only). The Apps and Leaks tables sort by a click on a column title: high → low, low → high, unsorted (arrow and bold
-title on the sorted column). **A click on a chart opens it large** in a dialog. The top bar has a light/dark button;
+title on the sorted column). **The button at the top right of a chart opens it large** in a dialog. Vertical lines in
+the charts are events (a triangle on top, the color per type): the row under the chart's legend names them, and the
+mouse at a line shows what happened (type, time, app, text). The top bar has a light/dark button;
 the help menu has the tutorial and **About** (name, version, author, license, AI note).
 
 **Roles** (0.2.0; the kit's view < operate < configure): **view** (`ctrlx-system-analyzer.web.all.r`) sees every page
@@ -114,8 +116,9 @@ server (the plant network, IXON users); the user button in the top bar logs in. 
 is and has **Log out**. An expired login brings the login screen back. Since 0.3.0, kit.js of template 0.8.0;
 `docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access".
 
-Range bar above all tabs: 15 min … 30 days, custom from/to, drag across a chart to zoom; presets
-follow "now" (refresh every 5 s for 15 min … every 4 min for 24 h). Export: apps, processes,
+Range bar above all tabs: 15 min … 30 days (a preset longer than the data so far - RAM history or the medium's
+recording, `GET /status` `dataSince` - is grayed out), **Custom** for a from/to range, drag across a chart to zoom;
+presets follow "now" (refresh every 5 s for 15 min … every 4 min for 24 h). Export: apps, processes,
 threads or system for the range as CSV or JSON.
 
 ## Data Layer (`ctrlx-system-analyzer/...`)

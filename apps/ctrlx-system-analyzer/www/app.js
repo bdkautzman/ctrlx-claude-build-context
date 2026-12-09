@@ -51,6 +51,20 @@
     return ({ restarted: ink.warn, stopped: ink.err, started: ink.ok, updated: ink.muted, marker: ink.accent,
       analyzer: ink.muted })[type] || ink.muted;
   }
+  // event types (collector.py _detect_events, main.py: the analyzer's own start, markers from the Events page) and
+  // their names in the charts' event legend, the hover box and the Events page (user's note 2026-12-09)
+  const EVENT_TYPES = [["started", "service started"], ["restarted", "service restarted"], ["stopped", "service stopped"],
+    ["updated", "app updated"], ["analyzer", "analyzer started"], ["marker", "marker"]];
+  const EVENT_NAME = Object.fromEntries(EVENT_TYPES);
+  function eventName(type) { return EVENT_NAME[type] || type; }
+  // the event's symbol as the chart draws it: a triangle on top of a vertical line
+  function eventMark(type) {
+    const mark = el("span", { class: "ev-mark", "aria-hidden": "true" });
+    mark.style.color = eventColor(type);
+    mark.innerHTML = '<svg viewBox="0 0 10 14" width="10" height="14"><path d="M1 0h8L5 6z" fill="currentColor"/>' +
+      '<path d="M5 2v12" stroke="currentColor" stroke-width="1.5"/></svg>';
+    return mark;
+  }
   const colorOf = new Map();   // entity key -> palette slot (stable while charted)
   let colorClock = 0;
   const colorUsed = new Map(); // entity key -> last time it was charted
@@ -91,7 +105,7 @@
     app: null, proc: null, threads: new Set(), sort: { key: "rssMb", dir: -1 }, leakSort: { key: null, dir: -1 },
     leakLevel: "apps", leakMetric: "anon", leakApp: "", leakEntity: null,
     status: null, overview: null, group: null, analysis: null, events: [],
-    source: null, busy: false, timer: null, clockOffset: 0,
+    busy: false, timer: null, clockOffset: 0, started: false,
   };
 
   // "now" of the device: all data is stamped with the device clock, which may be off (no NTP)
@@ -111,13 +125,45 @@
     const d = new Date(epoch * 1000 - new Date(epoch * 1000).getTimezoneOffset() * 60000);
     return d.toISOString().slice(0, 16);
   }
+  // range bar: the presets, then "Custom" (state.preset null: a from/to range, also after a drag zoom) - only Custom
+  // shows the from/to fields (user's note 2026-12-09)
   function showRangeInputs() {
-    $("range-from").value = toLocalInput(state.from);
-    $("range-to").value = toLocalInput(state.to);
+    const custom = !state.preset;
     for (const b of document.querySelectorAll("[data-preset]")) {
       b.classList.toggle("active", Number(b.dataset.preset) === state.preset);
       b.setAttribute("aria-pressed", Number(b.dataset.preset) === state.preset ? "true" : "false");
     }
+    $("btn-custom").classList.toggle("active", custom);
+    $("btn-custom").setAttribute("aria-pressed", custom ? "true" : "false");
+    $("custom-range").hidden = !custom;
+    if (custom) {
+      $("range-from").value = toLocalInput(state.from);
+      $("range-to").value = toLocalInput(state.to);
+    }
+  }
+  // a preset longer than the data so far (RAM history, or the medium's older minutes: GET /status dataSince) is
+  // grayed out (user's note 2026-12-09); the shortest one always works. A little less than the preset is enough: the
+  // oldest bucket of a history tier starts at a whole minute / 10 minutes.
+  const PRESETS = [...document.querySelectorAll("[data-preset]")].map((b) => Number(b.dataset.preset));
+  function dataSpan() {
+    const since = state.status && state.status.dataSince;
+    return since ? Math.max(0, deviceNow() - since) : 0;
+  }
+  function presetFits(p) { return p === Math.min(...PRESETS) || dataSpan() >= p - Math.max(120, p * 0.02); }
+  function showPresets() {
+    const since = state.status && state.status.dataSince;
+    const why = "Not enough data yet: " + (since ? "data since " + fmtTime(since) + " (" + fmtDuration(dataSpan()) + ")" : "none so far");
+    for (const b of document.querySelectorAll("[data-preset]")) {
+      const fits = presetFits(Number(b.dataset.preset));
+      b.disabled = !fits;
+      b.title = fits ? "" : why;
+    }
+  }
+  // the chosen preset no longer fits (a new start, right after the first one): the longest one that does -> true
+  function fitPreset() {
+    if (!state.preset || presetFits(state.preset)) return false;
+    state.preset = Math.max(...PRESETS.filter(presetFits));
+    return true;
   }
   function rangeQuery() { return "from=" + state.from.toFixed(0) + "&to=" + state.to.toFixed(0); }
   function zoomTo(from, to) {
@@ -135,15 +181,75 @@
     if (!events || !events.length) return;
     const ctx = u.ctx, { left, top, width, height } = u.bbox, dpr = devicePixelRatio || 1;
     ctx.save();
-    ctx.lineWidth = dpr;
     for (const e of events) {
       const x = Math.round(u.valToPos(e.time, "x", true));
       if (x < left || x > left + width) continue;
+      ctx.lineWidth = (u._evHot && u._evHot.has(e) ? 3 : 1) * dpr;   // the line(s) under the mouse: thicker
       ctx.strokeStyle = ctx.fillStyle = eventColor(e.type);
       ctx.beginPath(); ctx.moveTo(x + 0.5, top); ctx.lineTo(x + 0.5, top + height); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(x - 4 * dpr, top); ctx.lineTo(x + 4 * dpr, top); ctx.lineTo(x, top + 6 * dpr); ctx.fill();
     }
     ctx.restore();
+  }
+
+  // the chart's events: a legend row under the series legend (symbol, name, count per type) - the colors alone did
+  // not say what a line is (user's note 2026-12-09)
+  function setEvents(u, events) {
+    u._events = (events || []).filter((e) => e.time >= state.from && e.time <= state.to);
+    u._evKey = null;                                  // the hover box is built anew on the next move
+    let row = u._evLegend;
+    if (!row) {
+      row = u._evLegend = el("div", { class: "ev-legend", title: "Lines in the chart: point at one to see what happened" });
+      u.root.append(row);
+    }
+    const counts = new Map();
+    for (const e of u._events) counts.set(e.type, (counts.get(e.type) || 0) + 1);
+    const types = EVENT_TYPES.map(([t]) => t).filter((t) => counts.has(t))
+      .concat([...counts.keys()].filter((t) => !EVENT_NAME[t]));
+    row.hidden = !types.length;
+    row.replaceChildren(el("span", { class: "ev-legend-title", text: "Events:" }), ...types.map((t) =>
+      el("span", { class: "ev-key" }, eventMark(t),
+        el("span", { text: eventName(t) + (counts.get(t) > 1 ? " ×" + counts.get(t) : "") }))));
+  }
+  // the mouse near an event line (5 px): a box says what happened, the line gets thicker. Only in the chart under the
+  // mouse - the cursor of the other charts follows it (cursor.sync), their boxes don't open.
+  const EVENT_NEAR_PX = 5, EVENT_TIP_MAX = 4;
+  function hoverEvents(u) {
+    const left = u.cursor.left, events = u._events || [];
+    const near = u._hover && left >= 0 ? events.filter((e) => Math.abs(u.valToPos(e.time, "x") - left) <= EVENT_NEAR_PX) : [];
+    let tip = u._evTip;
+    if (!tip) { tip = u._evTip = el("div", { class: "ev-tip", role: "tooltip", hidden: true }); u.over.append(tip); }
+    const key = near.map((e) => e.time + e.type + e.text).join("|");
+    if (key !== u._evKey) {
+      u._evKey = key;
+      u._evHot = new Set(near);
+      requestAnimationFrame(() => { if (u.root.isConnected) u.redraw(false, false); });
+      const items = near.slice(0, EVENT_TIP_MAX).map((e) => el("div", { class: "ev-tip-item" },
+        el("div", { class: "ev-tip-head" }, eventMark(e.type), el("span", { class: "strong", text: eventName(e.type) }),
+          el("span", { class: "muted", text: fmtTime(e.time) })),
+        el("div", { text: (e.appName && e.type !== "analyzer" ? e.appName + " · " : "") + e.text })));
+      if (near.length > EVENT_TIP_MAX) items.push(el("div", { class: "muted", text: "+ " + (near.length - EVENT_TIP_MAX) + " more on the Events page" }));
+      tip.replaceChildren(...items);
+    }
+    tip.hidden = !near.length;
+    if (!near.length) return;
+    const x = u.valToPos(near[0].time, "x"), w = u.over.clientWidth, h = u.over.clientHeight;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    tip.style.left = (x + 12 + tw <= w ? x + 12 : Math.max(0, x - 12 - tw)) + "px";
+    tip.style.top = Math.max(0, Math.min(h - th, u.cursor.top - th / 2)) + "px";
+  }
+  // a uPlot chart with its events (the small chart in a card and the large one in the dialog)
+  function makePlot(spec, width, height, data, node) {
+    const u = new uPlot(chartOpts(spec, width, height), data, node);
+    u.over.addEventListener("mouseenter", () => { u._hover = true; });
+    u.over.addEventListener("mouseleave", () => { u._hover = false; hoverEvents(u); });
+    setEvents(u, spec.events);
+    u.redraw(false, false);
+    return u;
+  }
+  function updatePlot(u, spec, data) {
+    setEvents(u, spec.events);
+    u.setData(data);     // rescales: x always spans the selected range (scales.x.range)
   }
 
   // spec: {unit, series: [{label, color, width, dash, fade}], events, height, fromZero}
@@ -184,8 +290,36 @@
           }
         }],
         draw: [drawEvents],
+        setCursor: [hoverEvents],
       },
     };
+  }
+
+  // the large view opens with a button at the top right of the chart's card (user's note 2026-12-09: no longer a
+  // click on the chart, no zoom cursor over it; the hint is the button's tooltip)
+  const EXPAND_ICON = '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>';
+  function chartTitle(node) {
+    // the card's title (and the chart's own title in a card with several charts, e.g. "nginx · Memory")
+    const card = node.closest(".card"), box = node.parentElement;
+    const h2 = card && card.querySelector("h2"), h3 = box !== card && box.querySelector("h3");
+    return [h2, h3].filter(Boolean).map((n) => n.textContent.trim()).join(" · ");
+  }
+  function expandButton(id, node) {
+    const box = node.parentElement;
+    let btn = box.querySelector(":scope > .chart-expand");
+    if (!btn) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "ic");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      svg.innerHTML = EXPAND_ICON;
+      btn = el("button", { type: "button", class: "tool chart-expand", title: "Click for a large view" }, svg);
+      btn.addEventListener("click", () => openBig(id));
+      box.classList.add("chart-box");
+      box.append(btn);
+    }
+    btn.setAttribute("aria-label", "Large view: " + chartTitle(node));
+    return btn;
   }
 
   // spec: {unit, series: [{label, color, width, dash, fade}], events, height, fromZero, empty}
@@ -195,6 +329,7 @@
     const sig = spec.series.map((s) => s.label + s.color + (s.dash ? "d" : "")).join("|") + spec.unit + (spec.fromZero !== false)
       + ink.muted + ink.line;   // a new theme: a new chart
     let chart = charts[id];
+    expandButton(id, node).hidden = !spec.series.length;
     if (!spec.series.length) {
       if (chart) { chart.u.destroy(); delete charts[id]; }
       node.replaceChildren(el("p", { class: "muted small empty", text: spec.empty || "No data in this range." }));
@@ -202,27 +337,15 @@
     }
     if (big && big.id === id) showBig(spec, data, sig);   // the large view follows the data
     if (chart && chart.sig === sig && chart.node === node) {
-      chart.u._events = spec.events || [];
-      chart.u.setData(data);     // rescales: x always spans the selected range (scales.x.range)
+      updatePlot(chart.u, spec, data);
       Object.assign(chart, { spec, data });
       return;
     }
     if (chart) chart.u.destroy();
     node.replaceChildren();
     const height = spec.height || 200;
-    const u = new uPlot(chartOpts(spec, Math.max(220, node.clientWidth), height), data, node);
-    u._events = spec.events || [];
+    const u = makePlot(spec, Math.max(220, node.clientWidth), height, data, node);
     charts[id] = { u, sig, node, height, spec, data };
-    if (!node.dataset.bigView) {                              // a click (no drag-zoom) opens the large view
-      node.dataset.bigView = "1";
-      node.title = "Click for a large view; drag to zoom into the range";
-      node.addEventListener("pointerdown", (ev) => { node._down = [ev.clientX, ev.clientY]; });
-      node.addEventListener("click", (ev) => {
-        const d = node._down || [ev.clientX, ev.clientY];
-        if (Math.hypot(ev.clientX - d[0], ev.clientY - d[1]) > 4 || ev.target.closest(".u-legend")) return;
-        openBig(id);
-      });
-    }
   }
 
   // ---- large view of a chart: a dialog over the page (user's note 2026-11-11); Esc or a click beside it closes it
@@ -246,23 +369,20 @@
   function openBig(id) {
     const c = charts[id];
     if (!c) return;
-    // title: the card's title (and the chart's own title in a card with several charts, e.g. "nginx · Memory")
     const card = c.node.closest(".card"), box = c.node.parentElement;
-    const h2 = card && card.querySelector("h2"), h3 = box !== card && box.querySelector("h3");
     const sub = box.querySelector(".sub") || (card && card.querySelector(".sub, .card-head .muted"));
-    $("chart-dialog-title").textContent = [h2, h3].filter(Boolean).map((n) => n.textContent.trim()).join(" · ");
+    $("chart-dialog-title").textContent = chartTitle(c.node);
     $("chart-dialog-sub").textContent = sub ? sub.textContent : "";
     big = { id, u: null, sig: "" };
     bigDialog.showModal();
     showBig(c.spec, c.data, c.sig);
   }
   function showBig(spec, data, sig) {
-    if (big.u && big.sig === sig) { big.u._events = spec.events || []; big.u.setData(data); return; }
+    if (big.u && big.sig === sig) { updatePlot(big.u, spec, data); return; }
     if (big.u) big.u.destroy();
     const plot = $("chart-dialog-plot");
     plot.replaceChildren();
-    big.u = new uPlot(chartOpts(spec, Math.max(320, plot.clientWidth), bigHeight()), data, plot);
-    big.u._events = spec.events || [];
+    big.u = makePlot(spec, Math.max(320, plot.clientWidth), bigHeight(), data, plot);
     big.sig = sig;
   }
 
@@ -285,7 +405,6 @@
       if (i === 0) { out.times = r.times; out.tier = r.tier; out.source = r.source; out.step = r.step; out.oldest = r.oldest; }
       Object.assign(out.series, r.series);
     }
-    state.source = out;
     return out;
   }
   // cols: [[sid, "avg"|"min"|"max"], ...] -> uPlot data
@@ -308,6 +427,8 @@
     if (typeof s.serverTime === "number") state.clockOffset = s.serverTime - (asked + Date.now() / 1000) / 2;
     if (!state.status && s.leakMetric) { state.leakMetric = s.leakMetric; $("leak-metric").value = s.leakMetric; }
     state.status = s;
+    showPresets();
+    if (fitPreset() && state.started) refresh(true);
     const c = s.collector;
     const own = c.samples ? (c.avgCpuMs / 10 / c.intervalSeconds) : null;
     const pill = $("pill-sampling");
@@ -684,7 +805,7 @@
     if (!evs.length) { body.replaceChildren(el("tr", {}, el("td", { colspan: "5", class: "muted", text: "No events in this range." }))); return; }
     body.replaceChildren(...evs.map((e) => el("tr", {},
       el("td", { class: "nowrap", text: fmtTime(e.time) }),
-      el("td", {}, el("span", { class: "evdot", style: "background:" + eventColor(e.type) }), document.createTextNode(e.type)),
+      el("td", { class: "nowrap" }, eventMark(e.type), document.createTextNode(eventName(e.type))),
       el("td", { text: e.appName || e.app || "" }), el("td", { class: "muted", text: e.service || "" }), el("td", { text: e.text }))));
   }
 
@@ -754,12 +875,8 @@
         try { state.analysis = await loadAnalysis("apps", state.leakMetric, ""); } catch (e) { state.analysis = null; }
       }
       await renderTab();
-      const src = state.source;
-      $("range-info").textContent = src && src.times
-        ? (src.source === "medium" ? "from the medium · 1-minute values" : "RAM · " + (src.tier === "raw" ? "every sample (" + src.step + " s)" : src.tier === "minute" ? "1-minute values" : "10-minute values"))
-          + (src.oldest && src.oldest > state.from + 60 ? " · data since " + fmtTime(src.oldest) : "")
-          + (clockNote() ? " · " + clockNote() : "")
-        : clockNote();
+      // only a warning when the device clock is off (user's note 2026-12-09: no data source / resolution text here)
+      $("range-info").textContent = clockNote();
     } catch (e) {
       if (e.status !== 401) showBanner("Cannot load data: " + e.message);
     } finally {
@@ -791,12 +908,16 @@
       text: "This tour shows the System Analyzer: CPU and memory of every app on this device. Step through it with the " +
         "arrows (or the ← → keys); the control of each step blinks. Everything stays usable while the tour is open." },
     { title: "Time range", target: () => document.querySelector(".rangebar"),
-      text: "Every chart and table shows this range. Pick a preset, enter from/to, or drag across a chart to zoom in." },
+      text: "Every chart and table shows this range. Pick a preset (grayed out while there is less data than that), " +
+        "Custom for a from/to range, or drag across a chart to zoom in." },
     { title: "Pages", target: () => $("tabs"),
       text: "Overview, the apps with their processes and threads, memory growth (leaks) and events. Each page has its own " +
         "address (…/#apps), so it can be bookmarked." },
     { title: "Overview", page: "overview", target: () => $("tiles"),
       text: "The device now: CPU, memory, pressure, the number of apps and the analyzer's own load." },
+    { title: "Charts", page: "overview", target: () => document.querySelector("#tab-overview .chart-expand:not([hidden])"),
+      text: "This button opens a chart large. Vertical lines with a triangle are events (restarts, updates, markers): " +
+        "the row under the chart says which, and pointing at a line shows what happened." },
     { title: "Analyzer", page: "overview", target: () => $("analyzer-card"),
       text: "The analyzer itself: samples, the RAM history, the device clock and the recording on an external medium." },
     { title: "Apps", page: "apps", target: () => $("apps-table"),
@@ -828,6 +949,12 @@
   for (const b of document.querySelectorAll("[data-preset]")) {
     b.addEventListener("click", () => { state.preset = Number(b.dataset.preset); refresh(true); });
   }
+  $("btn-custom").addEventListener("click", () => {   // keeps the range shown so far, in the from/to fields
+    if (!state.preset) return;
+    updateRange();
+    state.preset = null;
+    refresh(true);
+  });
   $("btn-apply").addEventListener("click", () => {
     const from = new Date($("range-from").value).getTime() / 1000, to = new Date($("range-to").value).getTime() / 1000;
     if (!(to > from)) { showBanner("The start of the range must be before its end."); return; }
@@ -854,12 +981,9 @@
   $("btn-export").addEventListener("click", exportData);
 
   (async function init() {
-    await refreshStatus();
-    // right after the app started, a 1 h range would squeeze the data into its right edge
-    const tiers = state.status ? state.status.history.tiers : [];
-    const oldest = Math.min(...tiers.filter((t) => t.oldest).map((t) => t.oldest));
-    if (isFinite(oldest) && deviceNow() - oldest < 900) state.preset = 900;
+    await refreshStatus();   // right after the app started, a 1 h range doesn't fit yet: 15 min (fitPreset)
     Kit.setupTabs({ onShow: (page) => { state.tab = page; refresh(true); } });   // refreshes the shown page
+    state.started = true;
     if (location.hash === "#settings") settings.open();
     setInterval(() => { if (Kit.hasSession) refreshStatus(); }, 10000);   // not while the login screen waits
     // logged in, logged out (kit.js): the role (markers) changes at once; the data timer starts again
