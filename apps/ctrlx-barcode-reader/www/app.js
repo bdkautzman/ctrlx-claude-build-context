@@ -44,10 +44,8 @@
 
   // ---- status / permissions ---------------------------------------------------
   async function refreshStatus() {
-    const s = await Kit.refreshStatus();   // title, version, Data Layer pill, role pill, [data-role] elements, colors
+    const s = await Kit.refreshStatus();   // title, version, role pill, [data-role] elements, colors (libraries: About)
     if (!s) return;
-    const libs = s.libraries || {};
-    $("conn").title = "Data Layer connection of this app · " + Object.entries(libs).map(([k, v]) => k + " " + v).join(", ");
     updateRegionButtons();
   }
 
@@ -207,7 +205,7 @@
   function renderResult(r) {
     const state = resultState(r);
     const badge = $("result-badge");
-    badge.className = "badge badge-" + state;
+    badge.className = "badge result-badge badge-" + { ok: "ok", noread: "warn", error: "err" }[state];   // kit.css badges
     badge.textContent = { ok: r.count > 1 ? r.count + " CODES" : "OK", noread: "NO READ", error: "ERROR" }[state];
     const list = $("codes");
     if (r.codes.length) {
@@ -348,7 +346,8 @@
     try { list = await api("GET", "/history"); } catch (e) { return; }
     historySeq = list.length ? list[0].sequence : 0;
     $("history-count").textContent = list.length ? "(" + list.length + ")" : "";
-    $("history-tab-count").textContent = list.length ? String(list.length) : "";
+    $("history-tab-count").textContent = String(list.length);
+    $("history-tab-count").hidden = !list.length;
     const keep = new Set(list.map((r) => r.sequence));
     for (const [seq, url] of thumbs) if (!keep.has(seq)) { URL.revokeObjectURL(url); thumbs.delete(seq); }
     const body = $("history-body");
@@ -361,7 +360,7 @@
       const codes = el("td", { class: "codes-cell" });
       if (r.codes.length) r.codes.forEach((c, i) => { if (i) codes.append(document.createTextNode("  ")); codes.append(el("span", { class: "fmt", text: c.label }), document.createTextNode(c.text)); });
       else codes.append(el("span", { class: "st-" + state, text: r.error || "no read" }));
-      const tr = el("tr", { tabindex: "0", class: r.sequence === (viewSeq || (shown && shown.result && shown.result.sequence)) ? "selected" : "" },
+      const tr = el("tr", { tabindex: "0", class: "clickable" + (r.sequence === (viewSeq || (shown && shown.result && shown.result.sequence)) ? " selected" : "") },
         el("td", { class: "num", text: String(r.sequence) }), el("td", { text: fmtTime(r.timestamp) }),
         el("td", { text: sourceText(r) }), el("td", {}, img), codes, el("td", { class: "num", text: fmtMs(r.durationMs) }));
       tr.onclick = () => pinHistory(r);
@@ -512,7 +511,6 @@
         "you in with your ctrlX user for more."
         : can("operate") ? "Operator: you may read codes and run the camera, but not change the settings or the region."
         : "View only: you see the reads, but can't start any. Ask an administrator for more." },
-    { title: "Data Layer", target: () => $("conn"), text: "The connection of this app to the ctrlX Data Layer." },
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode. Each browser keeps its own choice." },
     { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),

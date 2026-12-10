@@ -80,9 +80,9 @@
     </section>
   </main>
 
-  <dialog id="node-dialog" aria-labelledby="node-h">
-    <form id="node-form" method="dialog" novalidate>
-      <h2 id="node-h">Add node</h2>
+  <dialog id="node-dialog" class="dialog dialog-form" aria-labelledby="node-h">
+    <form id="node-form" class="dialog-body" method="dialog" novalidate>
+      <div class="card-head dialog-head"><h2 id="node-h">Add node</h2></div>
       <p class="muted small">Defined in <code>kvd/nodes.json</code> (app data) of <b id="n-core"></b> - the Key Value Database
         creates it right away and keeps its value across restarts.</p>
       <p class="note small">KVD restarts its nodes for every change: <b>all KVD nodes of this core are unavailable for about

@@ -25,7 +25,6 @@
     <div class="topbar-right">
       <!-- only shown to users who may not do everything ("View only", "Operator") -->
       <span id="role" class="pill pill-role" hidden></span>
-      <span id="conn" class="pill pill-unknown" title="Data Layer connection of this app">Data Layer: …</span>
       <!-- hidden until /status says the user may change settings (read-only users never see it) -->
       <button type="button" id="btn-settings" class="btn btn-small btn-with-icon" data-role="configure" hidden title="Settings"
               aria-label="Settings" aria-controls="drawer" aria-expanded="false"><svg class="ic"><use href="#i-sliders"/></svg><span class="btn-label">Settings</span></button>
@@ -79,9 +78,9 @@
     </form>
   </aside>
 
-  <dialog id="add-dialog" aria-labelledby="add-h">
-    <form id="add-form" method="dialog" novalidate>
-      <h2 id="add-h">Add core</h2>
+  <dialog id="add-dialog" class="dialog dialog-form" aria-labelledby="add-h">
+    <form id="add-form" class="dialog-body" method="dialog" novalidate>
+      <div class="card-head dialog-head"><h2 id="add-h">Add core</h2></div>
       <div class="fields fields-dialog">
         <div class="field"><label for="a-name">Name
             <span class="info" tabindex="0" role="img" aria-label="Name format"

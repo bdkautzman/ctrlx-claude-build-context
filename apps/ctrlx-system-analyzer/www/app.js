@@ -1,7 +1,8 @@
 // System Analyzer web UI - this app's page. Plain JS, no build step, no CDN (devices are often offline).
-// Charts: uPlot (vendor/, MIT). Colors: a fixed categorical order (validated for color-vision deficiencies); an entity
-// keeps its color while it is charted, it never follows its rank. Axes, grid and event lines take the page's theme
-// colors (kit.css) and the charts are rebuilt when the theme or the Styling colors change.
+// Charts: Kit.chart (kit.js, uPlot in vendor/, MIT) - axes, legend, event lines, the large view, light/dark, Start /
+// Pause and Reset zoom come from the kit; a drag zooms every chart (a custom range, fetched anew). Colors: a fixed
+// categorical order (Kit.PALETTE, validated for color-vision deficiencies); an entity keeps its color while it is
+// charted, it never follows its rank.
 // The shared parts (token + API calls, roles, settings drawer, tabs, help menu + tutorial, About, light/dark, the
 // login screen) are in kit.js - see the list at its top. Roles: view < operate < configure (GET /status says which
 // one the user has).
@@ -35,11 +36,9 @@
   const UNIT_FMT = { "MB": fmtMb, "%": fmtPct, "": fmtCount };
 
   // ---- colors: series from a fixed categorical palette; axes, grid, events from the theme (kit.css variables) ----
-  const PALETTE = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
-  const probe = el("span", { hidden: true });
-  document.body.append(probe);
-  function cssColor(name) { probe.style.color = "var(" + name + ")"; return getComputedStyle(probe).color; }   // -> rgb()
-  let ink = {};
+  const PALETTE = Kit.PALETTE;
+  const cssColor = Kit.cssColor;   // -> rgb()
+  let ink = {};                    // the event marks of the Events page
   function readInk() {
     const before = JSON.stringify(ink);
     ink = { muted: cssColor("--muted"), line: cssColor("--line"), ok: cssColor("--ok"), warn: cssColor("--warn"),
@@ -174,226 +173,74 @@
     refresh(true);
   }
 
-  // ---- charts --------------------------------------------------------------
-  const charts = {};
-  function drawEvents(u) {
-    const events = u._events;
-    if (!events || !events.length) return;
-    const ctx = u.ctx, { left, top, width, height } = u.bbox, dpr = devicePixelRatio || 1;
-    ctx.save();
-    for (const e of events) {
-      const x = Math.round(u.valToPos(e.time, "x", true));
-      if (x < left || x > left + width) continue;
-      ctx.lineWidth = (u._evHot && u._evHot.has(e) ? 3 : 1) * dpr;   // the line(s) under the mouse: thicker
-      ctx.strokeStyle = ctx.fillStyle = eventColor(e.type);
-      ctx.beginPath(); ctx.moveTo(x + 0.5, top); ctx.lineTo(x + 0.5, top + height); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(x - 4 * dpr, top); ctx.lineTo(x + 4 * dpr, top); ctx.lineTo(x, top + 6 * dpr); ctx.fill();
+  // ---- charts: Kit.chart --------------------------------------------------------------------------------------------
+  const charts = {};             // id -> {chart, sig, node}
+  let beforeZoom = null;         // the range before the first drag zoom: {preset, from, to} (Reset zoom goes back)
+  const EVENT_VAR = { restarted: "--warn", stopped: "--err", started: "--ok", updated: "--muted", marker: "--accent",
+    analyzer: "--muted" };
+  const EVENT_ORDER = EVENT_TYPES.map(([t]) => t);
+  // the events of the range as Kit.chart events (a line, the hover box, the legend row "Events:" with counts), in the
+  // order of EVENT_TYPES - the colors alone did not say what a line is (user's note 2026-12-09)
+  function chartEvents(events) {
+    const rank = (t) => { const i = EVENT_ORDER.indexOf(t); return i < 0 ? EVENT_ORDER.length : i; };
+    return (events || []).filter((e) => e.time >= state.from && e.time <= state.to)
+      .sort((a, b) => rank(a.type) - rank(b.type) || a.time - b.time)
+      .map((e) => ({ time: e.time, label: eventName(e.type), color: EVENT_VAR[e.type] || "--muted",
+        text: (e.appName && e.type !== "analyzer" ? e.appName + " · " : "") + e.text }));
+  }
+  // a drag over a chart: every chart shows that range (cursor sync "sa"); Reset zoom or Start: the range before
+  function chartZoom(from, to) {
+    if (from === null) {
+      const b = beforeZoom;
+      endZoom();
+      if (b) { state.preset = b.preset; state.from = b.from; state.to = b.to; refresh(true); }
+      return;
     }
-    ctx.restore();
+    if (!beforeZoom) beforeZoom = { preset: state.preset, from: state.from, to: state.to };
+    for (const c of Object.values(charts)) c.chart.setZoomed(true);
+    zoomTo(from, to);
   }
-
-  // the chart's events: a legend row under the series legend (symbol, name, count per type) - the colors alone did
-  // not say what a line is (user's note 2026-12-09)
-  function setEvents(u, events) {
-    u._events = (events || []).filter((e) => e.time >= state.from && e.time <= state.to);
-    u._evKey = null;                                  // the hover box is built anew on the next move
-    let row = u._evLegend;
-    if (!row) {
-      row = u._evLegend = el("div", { class: "ev-legend", title: "Lines in the chart: point at one to see what happened" });
-      u.root.append(row);
-    }
-    const counts = new Map();
-    for (const e of u._events) counts.set(e.type, (counts.get(e.type) || 0) + 1);
-    const types = EVENT_TYPES.map(([t]) => t).filter((t) => counts.has(t))
-      .concat([...counts.keys()].filter((t) => !EVENT_NAME[t]));
-    row.hidden = !types.length;
-    row.replaceChildren(el("span", { class: "ev-legend-title", text: "Events:" }), ...types.map((t) =>
-      el("span", { class: "ev-key" }, eventMark(t),
-        el("span", { text: eventName(t) + (counts.get(t) > 1 ? " ×" + counts.get(t) : "") }))));
+  function endZoom() {   // a preset or a range from the range bar: nothing to go back to
+    beforeZoom = null;
+    for (const c of Object.values(charts)) c.chart.setZoomed(false);
   }
-  // the mouse near an event line (5 px): a box says what happened, the line gets thicker. Only in the chart under the
-  // mouse - the cursor of the other charts follows it (cursor.sync), their boxes don't open.
-  const EVENT_NEAR_PX = 5, EVENT_TIP_MAX = 4;
-  function hoverEvents(u) {
-    const left = u.cursor.left, events = u._events || [];
-    const near = u._hover && left >= 0 ? events.filter((e) => Math.abs(u.valToPos(e.time, "x") - left) <= EVENT_NEAR_PX) : [];
-    let tip = u._evTip;
-    if (!tip) { tip = u._evTip = el("div", { class: "ev-tip", role: "tooltip", hidden: true }); u.over.append(tip); }
-    const key = near.map((e) => e.time + e.type + e.text).join("|");
-    if (key !== u._evKey) {
-      u._evKey = key;
-      u._evHot = new Set(near);
-      requestAnimationFrame(() => { if (u.root.isConnected) u.redraw(false, false); });
-      const items = near.slice(0, EVENT_TIP_MAX).map((e) => el("div", { class: "ev-tip-item" },
-        el("div", { class: "ev-tip-head" }, eventMark(e.type), el("span", { class: "strong", text: eventName(e.type) }),
-          el("span", { class: "muted", text: fmtTime(e.time) })),
-        el("div", { text: (e.appName && e.type !== "analyzer" ? e.appName + " · " : "") + e.text })));
-      if (near.length > EVENT_TIP_MAX) items.push(el("div", { class: "muted", text: "+ " + (near.length - EVENT_TIP_MAX) + " more on the Events page" }));
-      tip.replaceChildren(...items);
-    }
-    tip.hidden = !near.length;
-    if (!near.length) return;
-    const x = u.valToPos(near[0].time, "x"), w = u.over.clientWidth, h = u.over.clientHeight;
-    const tw = tip.offsetWidth, th = tip.offsetHeight;
-    tip.style.left = (x + 12 + tw <= w ? x + 12 : Math.max(0, x - 12 - tw)) + "px";
-    tip.style.top = Math.max(0, Math.min(h - th, u.cursor.top - th / 2)) + "px";
-  }
-  // a uPlot chart with its events (the small chart in a card and the large one in the dialog)
-  function makePlot(spec, width, height, data, node) {
-    const u = new uPlot(chartOpts(spec, width, height), data, node);
-    u.over.addEventListener("mouseenter", () => { u._hover = true; });
-    u.over.addEventListener("mouseleave", () => { u._hover = false; hoverEvents(u); });
-    setEvents(u, spec.events);
-    u.redraw(false, false);
-    return u;
-  }
-  function updatePlot(u, spec, data) {
-    setEvents(u, spec.events);
-    u.setData(data);     // rescales: x always spans the selected range (scales.x.range)
-  }
-
-  // spec: {unit, series: [{label, color, width, dash, fade}], events, height, fromZero}
-  // uPlot options of a chart; the large view in the dialog uses the same with another size
-  function chartOpts(spec, width, height) {
-    const fmt = UNIT_FMT[spec.unit] || fmtCount;
-    const strokes = [null].concat(spec.series.map((s) => (s.fade ? alpha(s.color, 0.45) : s.color)));
-    return {
-      width, height,
-      cursor: { sync: { key: "sa" }, drag: { x: true, y: false, setScale: false }, points: { size: 6 } },
-      scales: {
-        x: { time: true, range: () => [state.from, state.to] },
-        y: { range: (u, min, max) => {
-          if (min === null || max === null) return [0, 1];
-          if (spec.fromZero === false) { const pad = (max - min) * 0.1 || Math.abs(max) * 0.05 || 1; return [min - pad, max + pad]; }
-          return [Math.min(0, min), max > 0 ? max * 1.08 : 1];
-        } },
-      },
-      axes: [
-        { stroke: ink.muted, grid: { stroke: ink.line, width: 1 }, ticks: { stroke: ink.line, width: 1 } },
-        { stroke: ink.muted, grid: { stroke: ink.line, width: 1 }, ticks: { show: false }, size: 52,
-          values: (u, vals) => vals.map((v) => fmt(v)) },
-      ],
-      series: [{ value: (u, v) => (v === null || v === undefined ? "–" : fmtTime(v)) }].concat(spec.series.map((s, i) => ({
-        label: s.label, stroke: strokes[i + 1], width: s.width || 2, dash: s.dash,
-        points: { show: false }, spanGaps: false,
-        value: (u, v) => (v === null || v === undefined ? "–" : fmt(v) + (spec.unit ? " " + spec.unit : "")),
-      }))),
-      // legend: a solid circle per line (no border; style.css rounds it); fixed value widths in style.css keep the
-      // card's height while the cursor shows values (user's notes 2026-11-11)
-      legend: { live: true, markers: { width: 0, fill: (u, i) => strokes[i] } },
-      hooks: {
-        setSelect: [(u) => {
-          if (u.select.width > 4) {
-            const a = u.posToVal(u.select.left, "x"), b = u.posToVal(u.select.left + u.select.width, "x");
-            u.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false);
-            zoomTo(a, b);
-          }
-        }],
-        draw: [drawEvents],
-        setCursor: [hoverEvents],
-      },
-    };
-  }
-
-  // the large view opens with a button at the top right of the chart's card (user's note 2026-12-09: no longer a
-  // click on the chart, no zoom cursor over it; the hint is the button's tooltip)
-  const EXPAND_ICON = '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>';
+  // the large view's title: the card's title (and the chart's own in a card with several charts, "nginx · Memory")
   function chartTitle(node) {
-    // the card's title (and the chart's own title in a card with several charts, e.g. "nginx · Memory")
     const card = node.closest(".card"), box = node.parentElement;
     const h2 = card && card.querySelector("h2"), h3 = box !== card && box.querySelector("h3");
     return [h2, h3].filter(Boolean).map((n) => n.textContent.trim()).join(" · ");
   }
-  function expandButton(id, node) {
-    const box = node.parentElement;
-    let btn = box.querySelector(":scope > .chart-expand");
-    if (!btn) {
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("class", "ic");
-      svg.setAttribute("viewBox", "0 0 24 24");
-      svg.setAttribute("aria-hidden", "true");
-      svg.innerHTML = EXPAND_ICON;
-      btn = el("button", { type: "button", class: "tool chart-expand", title: "Click for a large view" }, svg);
-      btn.addEventListener("click", () => openBig(id));
-      box.classList.add("chart-box");
-      box.append(btn);
-    }
-    btn.setAttribute("aria-label", "Large view: " + chartTitle(node));
-    return btn;
+  function chartSub(node) {
+    const card = node.closest(".card"), box = node.parentElement;
+    const sub = box.querySelector(".sub") || (card && card.querySelector(".sub, .card-head .muted"));
+    return sub ? sub.textContent : "";
   }
-
   // spec: {unit, series: [{label, color, width, dash, fade}], events, height, fromZero, empty}
   function renderChart(id, spec, data) {
     const node = $(id);
     if (!node || node.offsetParent === null) return;
-    const sig = spec.series.map((s) => s.label + s.color + (s.dash ? "d" : "")).join("|") + spec.unit + (spec.fromZero !== false)
-      + ink.muted + ink.line;   // a new theme: a new chart
-    let chart = charts[id];
-    expandButton(id, node).hidden = !spec.series.length;
+    let c = charts[id];
     if (!spec.series.length) {
-      if (chart) { chart.u.destroy(); delete charts[id]; }
-      node.replaceChildren(el("p", { class: "muted small empty", text: spec.empty || "No data in this range." }));
+      if (c) { c.chart.destroy(); delete charts[id]; }
+      node.replaceChildren(el("p", { class: "chart-empty", text: spec.empty || "No data in this range." }));
       return;
     }
-    if (big && big.id === id) showBig(spec, data, sig);   // the large view follows the data
-    if (chart && chart.sig === sig && chart.node === node) {
-      updatePlot(chart.u, spec, data);
-      Object.assign(chart, { spec, data });
-      return;
+    const series = spec.series.map((s) => ({ label: s.label, color: s.fade ? alpha(s.color, 0.45) : s.color,
+      width: s.width, dash: s.dash }));
+    const sig = JSON.stringify([series, spec.unit, spec.fromZero !== false, spec.height || 200]);
+    if (!c || c.sig !== sig || c.node !== node) {     // other lines: a new chart
+      if (c) c.chart.destroy();
+      const chart = Kit.chart(node, { series, unit: spec.unit, fmt: UNIT_FMT[spec.unit] || fmtCount,
+        height: spec.height || 200, fromZero: spec.fromZero !== false, range: () => [state.from, state.to],
+        sync: "sa", onZoom: chartZoom, empty: "No data in this range.",
+        title: () => chartTitle(node), subtitle: () => chartSub(node) });
+      if (beforeZoom) chart.setZoomed(true);
+      c = charts[id] = { chart, sig, node };
     }
-    if (chart) chart.u.destroy();
-    node.replaceChildren();
-    const height = spec.height || 200;
-    const u = makePlot(spec, Math.max(220, node.clientWidth), height, data, node);
-    charts[id] = { u, sig, node, height, spec, data };
+    c.chart.set(data, chartEvents(spec.events));
   }
-
-  // ---- large view of a chart: a dialog over the page (user's note 2026-11-11); Esc or a click beside it closes it
-  let big = null;   // {id, u, sig}
-  const bigDialog = el("dialog", { id: "chart-dialog", class: "dialog chart-dialog", "aria-labelledby": "chart-dialog-title" },
-    el("div", { class: "dialog-body" },
-      el("div", { class: "card-head dialog-head" },
-        el("div", {}, el("h2", { id: "chart-dialog-title" }), el("p", { class: "sub", id: "chart-dialog-sub" })),
-        el("button", { type: "button", class: "tool tool-bare", id: "chart-dialog-close", title: "Close", "aria-label": "Close" }, Kit.icon("close"))),
-      el("div", { id: "chart-dialog-plot" })));
-  document.body.append(bigDialog);
-  $("chart-dialog-close").onclick = () => bigDialog.close();
-  // a click beside the dialog (on the backdrop) closes it; a zoom drag that ends there does not
-  bigDialog.addEventListener("pointerdown", (ev) => { bigDialog._downOutside = ev.target === bigDialog; });
-  bigDialog.addEventListener("click", (ev) => { if (ev.target === bigDialog && bigDialog._downOutside) bigDialog.close(); });
-  bigDialog.addEventListener("close", () => { if (big && big.u) big.u.destroy(); big = null; $("chart-dialog-plot").replaceChildren(); });
-  window.addEventListener("resize", () => {
-    if (big && big.u) big.u.setSize({ width: $("chart-dialog-plot").clientWidth, height: bigHeight() });
-  });
-  const bigHeight = () => Math.max(260, Math.min(640, Math.round(innerHeight * 0.62)));
-  function openBig(id) {
-    const c = charts[id];
-    if (!c) return;
-    const card = c.node.closest(".card"), box = c.node.parentElement;
-    const sub = box.querySelector(".sub") || (card && card.querySelector(".sub, .card-head .muted"));
-    $("chart-dialog-title").textContent = chartTitle(c.node);
-    $("chart-dialog-sub").textContent = sub ? sub.textContent : "";
-    big = { id, u: null, sig: "" };
-    bigDialog.showModal();
-    showBig(c.spec, c.data, c.sig);
-  }
-  function showBig(spec, data, sig) {
-    if (big.u && big.sig === sig) { updatePlot(big.u, spec, data); return; }
-    if (big.u) big.u.destroy();
-    const plot = $("chart-dialog-plot");
-    plot.replaceChildren();
-    big.u = makePlot(spec, Math.max(320, plot.clientWidth), bigHeight(), data, plot);
-    big.sig = sig;
-  }
-
-  function resizeCharts() {
-    for (const c of Object.values(charts)) {
-      if (c.node.offsetParent !== null) c.u.setSize({ width: Math.max(220, c.node.clientWidth), height: c.height });
-    }
-  }
-  window.addEventListener("resize", () => { clearTimeout(resizeCharts.t); resizeCharts.t = setTimeout(resizeCharts, 150); });
-  // light/dark or new Styling colors: charts are drawn on a canvas - rebuild them in the new colors
-  function onInk() { if (readInk()) { for (const id of Object.keys(charts)) { charts[id].u.destroy(); delete charts[id]; } refresh(false); } }
+  // light/dark or new Styling colors: the charts rebuild themselves (kit.js); the Events page's marks follow
+  function onInk() { if (readInk()) refresh(false); }
   document.addEventListener("kit:theme", onInk);
   document.addEventListener("kit:style", onInk);
 
@@ -422,7 +269,7 @@
   // ---- status / pills --------------------------------------------------------
   async function refreshStatus() {
     const asked = Date.now() / 1000;
-    const s = await Kit.refreshStatus();   // title, version, Data Layer pill, role pill, [data-role] elements, colors
+    const s = await Kit.refreshStatus();   // title, version, role pill, [data-role] elements, colors
     if (!s) return;
     if (typeof s.serverTime === "number") state.clockOffset = s.serverTime - (asked + Date.now() / 1000) / 2;
     if (!state.status && s.leakMetric) { state.leakMetric = s.leakMetric; $("leak-metric").value = s.leakMetric; }
@@ -849,7 +696,6 @@
     else if (state.tab === "apps") await renderApps();
     else if (state.tab === "leaks") await renderLeaks();
     else if (state.tab === "events") renderEvents();
-    resizeCharts();
   }
 
   function refreshEveryMs() {
@@ -947,10 +793,11 @@
 
   // ---- start ---------------------------------------------------------------
   for (const b of document.querySelectorAll("[data-preset]")) {
-    b.addEventListener("click", () => { state.preset = Number(b.dataset.preset); refresh(true); });
+    b.addEventListener("click", () => { endZoom(); state.preset = Number(b.dataset.preset); refresh(true); });
   }
   $("btn-custom").addEventListener("click", () => {   // keeps the range shown so far, in the from/to fields
     if (!state.preset) return;
+    endZoom();
     updateRange();
     state.preset = null;
     refresh(true);
@@ -959,6 +806,7 @@
     const from = new Date($("range-from").value).getTime() / 1000, to = new Date($("range-to").value).getTime() / 1000;
     if (!(to > from)) { showBanner("The start of the range must be before its end."); return; }
     showBanner("");
+    endZoom();
     zoomTo(from, to);
   });
   setupSortable("apps-table", state.sort, renderAppsTable);

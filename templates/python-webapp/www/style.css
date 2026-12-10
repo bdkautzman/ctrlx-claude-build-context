@@ -1,9 +1,8 @@
-/* Styles of this app's page. The shared ones (colors, top bar, cards, buttons, forms, settings drawer,
-   help menu, tutorial) are in kit.css, which index.html loads first. */
+/* Styles of this app's page, on top of kit.css (index.html loads it first): the shared parts - colors, top bar,
+   cards, buttons, forms, tables, key figures, badges, settings drawer, help menu, tutorial - are there
+   (www/kit-gallery.html shows them all). Only what is this app's own goes here. */
 
-table.values { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.values th, .values td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.values th { font-weight: 500; color: var(--muted); font-size: 12px; }
+table.values { table-layout: fixed; }               /* kit.css table.data: header, lines, padding */
 .values th:nth-child(2) { width: 70px; }
 .values th:nth-child(4) { width: 64px; }
 .values td.addr { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }

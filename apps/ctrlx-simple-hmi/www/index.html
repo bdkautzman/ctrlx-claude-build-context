@@ -22,7 +22,6 @@
     <div class="topbar-right">
       <!-- only shown to users who may not do everything ("View only", "Operator") -->
       <span id="role" class="pill pill-role" hidden></span>
-      <span id="conn" class="pill pill-unknown" title="Data Layer connection">Data Layer: …</span>
       <!-- data-role="configure": only users who may change settings see it (kit.js) -->
       <button type="button" id="btn-settings" class="btn btn-small btn-with-icon" data-role="configure" hidden
               title="Settings" aria-label="Settings" aria-controls="drawer" aria-expanded="false"><svg class="ic"><use href="#i-sliders"/></svg><span class="btn-label">Settings</span></button>
@@ -46,7 +45,7 @@
   <nav class="tabs" id="tabs" aria-label="Pages">
     <a href="#motion">Motion</a>
     <!-- the badge: alarms in the list (alarms.js; red with an error, orange with warnings only) -->
-    <a href="#alarms" id="tab-alarms">Alarms<span id="alarm-badge" class="tab-badge" hidden></span></a>
+    <a href="#alarms" id="tab-alarms">Alarms<span id="alarm-badge" class="tab-count tab-count-warn" hidden></span></a>
     <a href="#recipes">Recipes</a>
   </nav>
 
@@ -204,7 +203,7 @@
           <button type="button" class="btn chart-btn" data-part="zoomIn" title="Zoom in: a shorter time range"><svg class="ic"><use href="#i-zoom-in"/></svg></button>
           <button type="button" class="btn chart-btn" data-part="zoomOut" title="Zoom out: a longer time range (up to 10 min)"><svg class="ic"><use href="#i-zoom-out"/></svg></button>
           <span class="tools-gap"></span>
-          <button type="button" class="btn chart-btn" data-part="play" title="Live: the chart follows the PLC"><svg class="ic ic-fill"><use href="#i-run"/></svg></button>
+          <button type="button" class="btn chart-btn" data-part="play" title="Start: the chart follows the PLC"><svg class="ic ic-fill"><use href="#i-run"/></svg></button>
           <button type="button" class="btn chart-btn" data-part="pause" title="Pause: hold the chart (the values keep coming)"><svg class="ic ic-fill"><use href="#i-pause"/></svg></button>
           <span class="tools-gap tools-gap-wide"></span>
           <button type="button" class="btn chart-btn btn-round" data-part="edit" title="Chart options: time range and value axis"><svg class="ic"><use href="#i-pencil"/></svg></button>
@@ -285,19 +284,6 @@
     </div>
   </dialog>
 
-  <!-- "Are you sure?" of the recipe actions (recipes.js ask()) -->
-  <dialog id="confirm-dialog" class="dialog confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
-    <form method="dialog" class="dialog-body">
-      <div class="card-head dialog-head"><h2 id="confirm-title"></h2></div>
-      <p id="confirm-text"></p>
-      <ul id="confirm-list" class="confirm-list" hidden></ul>
-      <div class="actions">
-        <button type="submit" value="ok" class="btn btn-primary" id="confirm-ok">OK</button>
-        <button type="submit" value="cancel" class="btn" id="confirm-cancel">Cancel</button>
-      </div>
-    </form>
-  </dialog>
-
   <!-- chart options of one axis (pencil button): this browser keeps them -->
   <dialog id="chart-dialog" class="dialog" aria-labelledby="chart-dialog-title">
     <form method="dialog" class="dialog-body" id="chart-form">
@@ -375,7 +361,7 @@
     </form>
   </aside>
 
-  <script src="vendor/uPlot.iife.min.js"></script>
+  <script src="vendor/uPlot.iife.min.js"></script>   <!-- this page's own charts (app.js), not Kit.chart -->
   <script src="kit.js"></script>
   <script src="app.js"></script>
   <script src="alarms.js"></script>

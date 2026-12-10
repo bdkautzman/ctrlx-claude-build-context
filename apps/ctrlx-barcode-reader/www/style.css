@@ -1,24 +1,20 @@
-/* Styles of the Barcode Reader page. The shared ones (colors, top bar, cards, buttons, forms, settings drawer, help
-   menu, tutorial, dialogs, light/dark) are in kit.css, which index.html loads first. Colors: only kit.css variables, so
+/* Styles of the Barcode Reader page, on top of kit.css (loaded first; the same file in every app - its parts:
+   kit-gallery.html of the template): colors, top bar, cards, buttons, forms, tables, badges, toolbar, settings drawer,
+   help menu, tutorial, dialogs, light/dark. Colors: only kit.css variables, so
    dark mode works; the image stage stays dark in both modes (it frames camera images). */
 :root {
-  --selected: color-mix(in srgb, var(--accent) 12%, var(--card));
   --stage: #2b2f33;
 }
 .page { padding: 16px 20px 32px; }
 .field label.checkbox { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); margin: 0; }
 
 /* ---- barcode reader: layout -------------------------------------------------- */
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 16px; align-items: start; }
 .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .history-card { grid-column: 1 / -1; }
 @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---- viewer ------------------------------------------------------------------ */
-.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.tb-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
-.tb-fill { flex: 1; }
 .btn-toggle[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: var(--accent); color: var(--accent); }
 .btn-toggle.live-on[aria-pressed="true"] .ic { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
@@ -43,11 +39,7 @@
 .img-info { margin: 8px 0 0; font-variant-numeric: tabular-nums; min-height: 1.45em; }
 
 /* ---- result ------------------------------------------------------------------- */
-.badge { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .03em; }
-.badge-ok { background: color-mix(in srgb, var(--ok) 14%, var(--card)); color: var(--ok); }
-.badge-noread { background: color-mix(in srgb, var(--warn) 14%, var(--card)); color: var(--warn); }
-.badge-error { background: color-mix(in srgb, var(--err) 12%, var(--card)); color: var(--err); }
-.badge-none { color: var(--muted); }
+.result-badge { font-weight: 700; letter-spacing: .03em; }   /* kit.css .badge (-ok, -warn, -err), bold: the read's result */
 .codes { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .codes li { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
 .codes .fmt { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
@@ -57,14 +49,9 @@
 .storage-line { margin: 10px 0 0; }
 
 /* ---- history ------------------------------------------------------------------ */
-.table-wrap { overflow-x: auto; }
-.history { width: 100%; border-collapse: collapse; font-size: 13px; }
-.history th, .history td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.history th { font-weight: 600; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.history .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.history tbody tr { cursor: pointer; }
-.history tbody tr:hover { background: var(--hover); }
-.history tbody tr.selected { background: var(--selected); }
+/* kit.css table.data (clickable, selected rows); here only what the history adds */
+.history { font-size: 13px; }
+.history .num { white-space: nowrap; }
 .history .thumb { display: block; width: 72px; height: 54px; object-fit: cover; border-radius: 3px; background: var(--stage); }
 .history .codes-cell { overflow-wrap: anywhere; }
 .history .codes-cell .fmt { color: var(--muted); font-size: 11px; margin-right: 4px; }
@@ -77,8 +64,6 @@
 .formats h4 { grid-column: 1 / -1; margin: 6px 0 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
 .formats label.checkbox { padding: 0; font-size: 13px; }
 .formats-actions { grid-column: 1 / -1; display: flex; gap: 6px; margin-top: 4px; }
-.with-button { display: flex; gap: 6px; }
-.with-button input, .with-button select { flex: 1; min-width: 0; }
 .found { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
 .found li { padding: 5px 8px; cursor: pointer; font-size: 13px; }
 .found li + li { border-top: 1px solid var(--line); }

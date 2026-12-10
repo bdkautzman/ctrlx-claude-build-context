@@ -41,8 +41,24 @@ T_AUTHOR = "ACME Automation"
 T_URL = "https://example.com"
 TEXT_EXT = {".py", ".json", ".yaml", ".yml", ".toml", ".md", ".sh", ".html", ".js", ".css", ".svg", ".txt", ""}
 KIT_TOML = os.path.join(KIT, "kit.toml")
+# the UI kit gallery (all kit.css / kit.js parts on one page, development only): stays in the template
+TEMPLATE_ONLY_WWW = {"kit-gallery.html", "kit-gallery.js"}
 DEFAULT_LICENSE = "MIT"
 SPDX_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]*")
+
+
+_COMMON_IGNORE = shutil.ignore_patterns(".dev", ".ui-check", "__pycache__", "*.pyc", "*.snap")
+
+
+def template_ignore(directory, names):
+    """shutil.copytree ignore: what of the template does not go into a new app."""
+    skip = set(_COMMON_IGNORE(directory, names))
+    if os.path.abspath(directory) == os.path.abspath(TEMPLATE):
+        # snapcraft build output and local venv of the template (after a template build)
+        skip |= {n for n in names if n in ("parts", "stage", "prime", "overlay", ".venv", ".craft")}
+    if os.path.abspath(directory) == os.path.join(os.path.abspath(TEMPLATE), "www"):
+        skip |= {n for n in names if n in TEMPLATE_ONLY_WWW}
+    return skip
 
 
 def load_kit_defaults(path=KIT_TOML):
@@ -124,16 +140,7 @@ def main():
     dest = os.path.join(args.dest, name)
     if os.path.exists(dest):
         sys.exit("already exists: " + dest)
-    common = shutil.ignore_patterns(".dev", ".ui-check", "__pycache__", "*.pyc", "*.snap")
-
-    def ignore(directory, names):
-        skip = set(common(directory, names))
-        if os.path.abspath(directory) == os.path.abspath(TEMPLATE):
-            # snapcraft build output and local venv of the template (after a template build)
-            skip |= {n for n in names if n in ("parts", "stage", "prime", "overlay", ".venv", ".craft")}
-        return skip
-
-    shutil.copytree(TEMPLATE, dest, ignore=ignore)
+    shutil.copytree(TEMPLATE, dest, ignore=template_ignore)
 
     replacements = [(T_NAME, name), (T_TITLE, title), (T_AUTHOR, author), (T_URL, url)]
     for root, _, files in os.walk(dest):

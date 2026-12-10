@@ -32,7 +32,7 @@
     const n = sum ? sum.counts.error + sum.counts.warning + sum.counts.notification : 0;
     b.hidden = !n;
     b.textContent = n ? String(n) : "";
-    b.classList.toggle("badge-error", !!sum && sum.counts.error > 0);
+    b.classList.toggle("tab-count-err", !!sum && sum.counts.error > 0);   // kit.css: red with an error, else orange
     const parts = [];
     if (sum && sum.counts.error) parts.push(sum.counts.error + (sum.counts.error === 1 ? " error" : " errors") +
       (sum.unacknowledged ? " (" + sum.unacknowledged + " not acknowledged)" : ""));

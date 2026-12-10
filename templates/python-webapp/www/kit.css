@@ -1,7 +1,10 @@
 /* Shared styles of the kit's apps (templates/python-webapp/www/kit.css): ctrlX-like colors, top bar, cards, buttons,
-   forms, settings drawer, help menu, tutorial, info tooltips, light/dark theme. Load it before style.css (the app's
-   own styles); keep app styles out of this file, so a newer kit.css from the template can replace it. No external
-   fonts/CDNs.
+   forms, settings drawer, help menu, tutorial, info tooltips, light/dark theme, and the parts several apps built
+   for themselves before (template 0.10.0): tables, key figures, badges, segmented buttons, toolbars, meters, notes,
+   code blocks, the "Are you sure?" dialog (Kit.confirm). All of them on one page: www/kit-gallery.html (run-local.sh,
+   then /<snap>/kit-gallery.html). Load it before style.css (the app's own styles); keep app styles out of this file,
+   and don't change it in an app: every app has the same kit.css, so a newer one from the template can replace it
+   (an app builds its own parts on top of it, in style.css). No external fonts/CDNs.
    Colors: the base colors below are the defaults of the settings "style" (kit.js Kit.applyStyle sets the configured
    ones on <html>); everything else is derived from them with color-mix(), so any palette works. <html data-theme=
    "light"|"dark"> (kit.js, the top bar button) picks the light or the dark pair. App styles use the variables only. */
@@ -20,6 +23,7 @@
   --line-strong: color-mix(in srgb, var(--text) 26%, var(--card));
   --hover: color-mix(in srgb, var(--text) 5%, var(--card));
   --field: var(--card);
+  --selected: color-mix(in srgb, var(--accent) 12%, var(--card));   /* the chosen row / item of a list */
   --ok: #00884a;
   --warn: #c76b00;
   --err: #c8102e;
@@ -49,6 +53,14 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
 .mono, code { font-family: var(--mono); font-size: 12px; }
 [hidden] { display: none !important; }
 .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ic-fill { fill: currentColor; stroke: none; }                       /* a filled icon (an app's own symbol) */
+.num { text-align: right; font-variant-numeric: tabular-nums; }      /* numbers: right-aligned, digits of one width */
+.nowrap { white-space: nowrap; }
+.spacer { flex: 1; }                                                 /* in a flex row: pushes what follows to the end */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }  /* for screen readers only */
+.text-ok { color: var(--ok); }
+.text-warn { color: var(--warn); }
+.text-err { color: var(--err); }
 
 /* ---- top bar ------------------------------------------------------------------------------------ */
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -64,12 +76,16 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
   overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
 .pill-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--card)); }
 .pill-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--card)); }
+.pill-err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--card)); }
+.pill-accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--card)); }
 .pill-unknown, .pill-role { color: var(--muted); }
 .pill-role { background: var(--hover); }
 
 .banner { margin: 12px 20px 0; padding: 10px 14px; border-radius: var(--radius);
   background: color-mix(in srgb, var(--err) 6%, var(--card)); border: 1px solid color-mix(in srgb, var(--err) 35%, var(--card));
   color: var(--err); }
+.banner-warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, var(--card));
+  border-color: color-mix(in srgb, var(--warn) 35%, var(--card)); }
 
 /* ---- pages: tabs under the top bar (kit.js Kit.setupTabs; user's choice 2026-11-09). Narrow: the row scrolls. ---- */
 .tabs { display: flex; gap: 4px; padding: 0 16px; background: var(--card); border-bottom: 1px solid var(--line);
@@ -78,6 +94,11 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
   color: var(--muted); text-decoration: none; white-space: nowrap; }
 .tabs a:hover { color: var(--text); background: var(--hover); }
 .tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+/* a number on a tab (open alarms, forbidden hosts): <span class="tab-count tab-count-err">3</span> in the <a> */
+.tab-count { min-width: 18px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 18px;
+  text-align: center; font-variant-numeric: tabular-nums; color: var(--card); background: var(--muted); }
+.tab-count-warn { background: var(--warn); }
+.tab-count-err { background: var(--err); }
 
 /* ---- layout ------------------------------------------------------------------------------------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; padding: 16px 20px 32px; }
@@ -90,18 +111,44 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
 
 /* ---- buttons, forms ----------------------------------------------------------------------------- */
 .btn { padding: 6px 14px; border-radius: 4px; border: 1px solid var(--line-strong); background: var(--card); font: inherit;
-  color: var(--text); cursor: pointer; text-decoration: none; }
-.btn:hover { background: var(--hover); }
+  color: var(--text); cursor: pointer; text-decoration: none; white-space: nowrap; }
+/* hover: never on a disabled button (user's UI note 2026-12-09); :where() keeps the specificity of .btn:hover, so an
+   app's own .btn-x:hover in style.css still wins - give it the same :where(:not(:disabled)) */
+.btn:where(:not(:disabled)):hover { background: var(--hover); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.btn-primary:hover { background: color-mix(in srgb, var(--accent) 88%, black); }
+.btn-primary:where(:not(:disabled)):hover { background: color-mix(in srgb, var(--accent) 88%, black); }
 .btn-ghost { border-color: transparent; color: var(--muted); }
+/* danger (Remove, Delete): red text and border; + .btn-primary filled red (the OK of "Delete …?"), + .btn-ghost text only */
+.btn-danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--card)); }
+.btn-danger:where(:not(:disabled)):hover { background: color-mix(in srgb, var(--err) 7%, var(--card)); }
+.btn-primary.btn-danger { color: #fff; background: var(--err); border-color: var(--err); }
+.btn-primary.btn-danger:where(:not(:disabled)):hover { background: color-mix(in srgb, var(--err) 88%, black); }
+.btn-ghost.btn-danger { border-color: transparent; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn-small { padding: 3px 8px; font-size: 12px; }
 .btn-with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .btn-with-icon .ic { width: 14px; height: 14px; }
+/* an icon-only button as high as a text field (Kit.icon inside; title + aria-label say what it does) */
+.btn-square { width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; flex: none; }
+.btn-square.btn-small { width: 26px; height: 26px; }
+.btn-square .ic { width: 16px; height: 16px; }
+/* segmented buttons: one choice of a few - <div class="seg" role="group" aria-label="…"> with .btn.btn-seg buttons;
+   the chosen one has aria-pressed="true" (or .active) */
+.seg { display: inline-flex; }
+.seg > .btn { border-radius: 0; }
+.seg > .btn + .btn { margin-left: -1px; }
+.seg > .btn:first-child { border-radius: 4px 0 0 4px; }
+.seg > .btn:last-child { border-radius: 0 4px 4px 0; }
+.seg > .btn:only-child { border-radius: 4px; }
+.seg > .btn:focus-visible { position: relative; z-index: 2; }
+.btn-seg[aria-pressed="true"], .btn-seg.active { position: relative; z-index: 1; background: var(--accent);
+  border-color: var(--accent); color: var(--accent-ink); }
+.btn-seg[aria-pressed="true"]:where(:not(:disabled)):hover, .btn-seg.active:where(:not(:disabled)):hover {
+  background: color-mix(in srgb, var(--accent) 88%, black); }
 .tool { display: inline-grid; place-items: center; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; }
 .tool-bare { width: 32px; height: 32px; border-radius: 4px; flex: none; }
-.tool:hover { background: var(--hover); }
+.tool:where(:not(:disabled)):hover { background: var(--hover); }
+.tool:disabled { opacity: .5; cursor: default; }
 
 .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 20px; }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px 12px; margin: 0; grid-column: 1 / -1; }
@@ -114,11 +161,16 @@ legend { font-weight: 600; padding: 0 6px; }
 .field .help { font-size: 12px; color: var(--muted); margin-top: 3px; }   /* help text an app puts under a field */
 .field-wide { grid-column: 1 / -1; }   /* an app's own control that needs the whole row (field() -> wide: true) */
 .field.invalid input, .field.invalid select { border-color: var(--err); }
-input[type=text], input[type=number], input[type=password], select {
+input[type=text], input[type=number], input[type=password], input[type=search], input[type=email], input[type=url],
+input[type=date], input[type=time], input[type=datetime-local], select, textarea {
   width: 100%; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px; font: inherit;
   background: var(--field); color: var(--text); }
-input:focus, select:focus, button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 50%, var(--card)); outline-offset: 1px; }
-input:disabled, select:disabled { background: var(--hover); color: var(--muted); }
+textarea { display: block; resize: vertical; font-family: var(--mono); font-size: 13px; }   /* JSON, lists: monospace */
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 50%, var(--card)); outline-offset: 1px; }
+input:disabled, select:disabled, textarea:disabled { background: var(--hover); color: var(--muted); }
+/* a field and its button in one row (a medium + "Look for media", an address + "Find") */
+.with-button { display: flex; gap: 6px; }
+.with-button > input, .with-button > select, .with-button > textarea { flex: 1; min-width: 0; }
 .checkbox { display: flex; align-items: center; gap: 8px; padding-top: 18px; }
 
 /* true/false: a switch (kit.js Kit.switchInput; user's choice 2026-11-09, the kit's standard for every true/false
@@ -178,6 +230,75 @@ input:disabled, select:disabled { background: var(--hover); color: var(--muted);
 .drawer-note { margin: 0 0 16px; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .drawer, .drawer.open { transition: none; } }
 
+/* ---- a row of controls above a table or a chart: search field, segmented buttons, buttons; wraps when narrow ---- */
+.toolbar { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.toolbar input[type=search] { flex: 1 1 220px; width: auto; min-width: 160px; }
+.toolbar select { width: auto; }
+.toolbar-sep { width: 1px; align-self: stretch; margin: 2px 2px; background: var(--line); }
+
+/* ---- tables: <div class="table-wrap"><table class="data"> - a muted header, a line under each row, no frames. td.num:
+   numbers; tr.clickable: a row that opens something, tr.selected: the open one; the header stays on top while the rows
+   scroll (a .table-wrap with a max-height, or the page). Sortable columns: <th data-sort> + Kit.setupSortable. ---- */
+.table-wrap { overflow-x: auto; max-width: 100%; }
+table.data { width: 100%; border-collapse: collapse; }
+.data th, .data td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.data th { position: sticky; top: 0; z-index: 1; background: var(--card); font-weight: 500; font-size: 12px;
+  color: var(--muted); white-space: nowrap; }
+.data .num { text-align: right; }
+.data tr.clickable { cursor: pointer; }
+.data tr.clickable:hover > td { background: var(--hover); }
+.data tr.selected > td { background: var(--selected); }
+.data tr.clickable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.empty-state { margin: 24px 4px; text-align: center; color: var(--muted); }   /* "No entries yet", in place of a list */
+
+/* ---- key figures: <div class="stats"> with <div class="stat"> = .stat-label, .stat-value, .stat-sub (optional);
+   .stat-ok / -warn / -err color the bar on the left and the value, .stat-accent only the bar ---- */
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.stat { min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--line-strong);
+  border-radius: 4px; background: var(--card); }
+.stat-label { font-size: 12px; color: var(--muted); }
+.stat-value { font-size: 22px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat-sub { font-size: 12px; color: var(--muted); }
+.stat-accent { border-left-color: var(--accent); }
+.stat-ok { border-left-color: var(--ok); }
+.stat-warn { border-left-color: var(--warn); }
+.stat-err { border-left-color: var(--err); }
+.stat-ok .stat-value { color: var(--ok); }
+.stat-warn .stat-value { color: var(--warn); }
+.stat-err .stat-value { color: var(--err); }
+
+/* ---- badges: a state in a table or a list, small (.pill: the top bar's). Color + word, never the color alone. ---- */
+.badge { display: inline-block; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 12px;
+  line-height: 18px; white-space: nowrap; vertical-align: middle; color: var(--muted); background: var(--card); }
+.badge-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--card)); background: color-mix(in srgb, var(--ok) 8%, var(--card)); }
+.badge-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--card)); background: color-mix(in srgb, var(--warn) 8%, var(--card)); }
+.badge-err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--card)); background: color-mix(in srgb, var(--err) 8%, var(--card)); }
+.badge-accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--card)); background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+/* pills, badges, tab counts: the text centered on its letters, not on the font's line box (user's note 2026-12-09:
+   "not centered vertically" - Segoe UI sits low in it); same heights; browsers without text-box keep the rules above */
+@supports (text-box: trim-both cap alphabetic) {
+  .pill, .badge, .tab-count { text-box: trim-both cap alphabetic; line-height: 1; }
+  .pill { padding-top: 6px; padding-bottom: 6px; }
+  .badge, .tab-count { padding-top: 5px; padding-bottom: 5px; }
+}
+
+/* ---- a bar for a share or a progress: <div class="meter"><div class="meter-bar" style="width: 40%"></div></div>;
+   .meter-warn / .meter-err on .meter (e.g. above a limit) ---- */
+.meter { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.meter-bar { height: 100%; width: 0; background: var(--accent); transition: width .4s ease; }
+.meter-warn > .meter-bar { background: var(--warn); }
+.meter-err > .meter-bar { background: var(--err); }
+@media (prefers-reduced-motion: reduce) { .meter-bar { transition: none; } }
+
+/* ---- notes in a card or a dialog: .note = needs attention (warn), .note-info = plain information ---- */
+.note { margin: 0 0 12px; padding: 8px 10px; border-radius: 4px; font-size: 13px; color: var(--text);
+  background: color-mix(in srgb, var(--warn) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--card)); }
+.note-info { background: var(--hover); border-color: var(--line); }
+
+/* ---- a value or a file as text (JSON, a log): <pre class="code"> ---- */
+pre.code { margin: 0; padding: 10px 12px; background: var(--hover); border: 1px solid var(--line); border-radius: var(--radius);
+  font-family: var(--mono); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
+
 /* ---- help menu -------------------------------------------------------------------------------- */
 .menu-wrap { position: relative; display: flex; }
 .topbar-right .btn-help, .topbar-right .btn-theme, .topbar-right .btn-user { width: 30px; justify-content: center; padding: 0; }
@@ -203,6 +324,58 @@ input:disabled, select:disabled { background: var(--hover); color: var(--muted);
 .about-ai { display: flex; gap: 8px; align-items: flex-start; margin: 16px 6px 0 0; padding: 8px 10px; font-size: 13px;
   border-left: 3px solid var(--accent); border-radius: 4px; background: var(--hover); }
 .about-ai .ic { width: 16px; height: 16px; margin-top: 1px; color: var(--accent); }
+/* "Are you sure?" (Kit.confirm): the question, an optional list of what it affects, OK / Cancel */
+.confirm-dialog { width: min(480px, calc(100% - 32px)); }
+.confirm-dialog p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.confirm-list { margin: 4px 0 0; padding-left: 20px; max-height: 40vh; overflow: auto; font-size: 13px; overflow-wrap: anywhere; }
+
+/* connection lost (Kit, user's request 2026-12-09): a modal dialog over the whole page instead of a banner; the
+   page under it can't be used until the app answers again */
+.conn-dialog { width: min(480px, calc(100% - 32px)); }
+.conn-dialog::backdrop { background: rgb(0 0 0 / .45); }
+.conn-dialog .dialog-head { justify-content: flex-start; gap: 10px; }
+.conn-dialog .dialog-head .ic { width: 22px; height: 22px; color: var(--warn); flex: none; }
+.conn-dialog p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.conn-retry { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding-top: 12px;
+  border-top: 1px solid var(--line); }
+.conn-retry .muted { flex: 1; font-size: 13px; }
+.conn-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--warn); animation: conn-pulse 1.4s ease-in-out infinite; }
+@keyframes conn-pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .conn-dot { animation: none; } }
+
+/* charts (Kit.chart, uPlot in www/vendor/; from the System Analyzer, 2026-12-09) */
+.chart { min-height: 200px; width: 100%; }
+.chart-empty { margin: 0; padding: 40px 0; text-align: center; color: var(--muted); font-size: 13px; }
+.chart-empty-box { position: relative; }   /* the text and Reset zoom (zoomed into a range without data) */
+.uplot { font-family: inherit; }
+.uplot .u-legend { font-size: 12px; text-align: left; margin-top: 4px; }
+.uplot .u-legend .u-series th { font-weight: 400; color: var(--muted); }
+.uplot .u-legend .u-value { color: var(--text); font-variant-numeric: tabular-nums; }
+/* legend: solid circles; the values keep their width, so pointing at the chart does not change the card's height */
+.uplot .u-legend .u-marker { border-radius: 50%; width: 10px; height: 10px; }
+.uplot .u-legend .u-series .u-value { display: inline-block; min-width: 8ch; }
+.uplot .u-legend .u-series:first-child .u-value { min-width: 19ch; }
+.u-select { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* the large view: a button at the top right of the chart's card (or of the box the chart is in) */
+.chart-box { position: relative; }
+.chart-box > :first-child { padding-right: 34px; }    /* the title line keeps clear of the button */
+.chart-expand { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 4px; color: var(--muted); }
+.chart-expand:hover, .chart-expand:focus-visible { color: var(--text); }
+.chart-dialog { width: min(1400px, calc(100% - 32px)); }
+.chart-dialog .dialog-head { align-items: flex-start; }   /* a title with its subtitle (opts.subtitle) */
+.chart-dialog .sub { margin: 2px 0 0; }
+/* the chart's own buttons (Start | Pause, Reset zoom) in the band at its top right, above the plot (user's notes
+   2026-12-09); the large-view button stays at the card's top right */
+.chart-toolbar { position: absolute; top: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 6px; }
+/* event lines in a chart: a legend row under the series legend, a box at the line under the mouse */
+.ev-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; font-size: 12px; color: var(--muted);
+  margin: 2px 0 0; padding: 0 4px; }
+.ev-key { display: inline-flex; align-items: center; gap: 5px; color: var(--text); }
+.ev-mark { display: inline-flex; flex: none; }
+.ev-tip { position: absolute; z-index: 5; pointer-events: none; display: grid; gap: 6px; width: max-content; max-width: 300px;
+  padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--card); color: var(--text);
+  font-size: 12px; line-height: 1.4; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
+.ev-tip-head { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 
 /* ---- login (kit.js): a dialog; .login-required = no anonymous view: the page behind it stays covered ---------- */
 .login-dialog { width: min(380px, calc(100% - 32px)); }

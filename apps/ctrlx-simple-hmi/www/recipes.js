@@ -40,17 +40,9 @@
     p.className = "recipe-msg" + (kind ? " msg-" + kind : "");
     if (text && kind !== "error") msgTimer = setTimeout(() => msg(""), 8000);
   }
-  function ask(title, text, items, okLabel) {
-    const d = $("confirm-dialog");
-    $("confirm-title").textContent = title;
-    $("confirm-text").textContent = text;
-    $("confirm-list").replaceChildren(...(items || []).map((t) => el("li", { text: t })));
-    $("confirm-list").hidden = !(items && items.length);
-    $("confirm-ok").textContent = okLabel || "OK";
-    d.returnValue = "";
-    d.showModal();
-    $("confirm-cancel").focus();
-    return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue === "ok"), { once: true }));
+  // "Are you sure?": the kit's dialog (Kit.confirm, from this page's first version); Delete and Replace are red
+  function ask(title, text, items, okLabel, danger) {
+    return Kit.confirm({ title, text, items, ok: okLabel || "OK", danger: !!danger });
   }
 
   // ---- data ------------------------------------------------------------------------------------------------------------
@@ -402,7 +394,7 @@
   $("recipe-delete").onclick = () => run(async () => {
     const r = recipe();
     if (!r || !await ask("Delete recipe", "Delete “" + r.name + "” (ID " + r.id + ")? This can't be undone - " +
-      "unless it is in a downloaded CSV file.", [], "Delete")) return;
+      "unless it is in a downloaded CSV file.", [], "Delete", true)) return;
     const list = sorted(filtered()), i = list.findIndex((x) => x.id === r.id);
     try {
       await api("DELETE", "/recipes/" + r.id);
@@ -464,7 +456,7 @@
     if (!file) return;
     const n = data.recipes.length;
     if (!await ask("Upload recipes", "Replace " + (n === 1 ? "the 1 recipe" : "all " + n + " recipes") + " with the content of “" +
-      file.name + "”? Columns: " + "ID, Name and the values as in a downloaded file.", [], "Replace")) return;
+      file.name + "”? Columns: " + "ID, Name and the values as in a downloaded file.", [], "Replace", true)) return;
     try {
       const res = await Kit.upload("PUT", "/recipes/import", file);
       selected = null;

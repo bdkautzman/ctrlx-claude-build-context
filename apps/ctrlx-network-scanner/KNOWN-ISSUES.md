@@ -189,6 +189,9 @@ Logbook (no error lines) checked with each new version.
 
 ## Not tested yet
 
+* **0.4.0** (2026-12-09, kit.js / kit.css of template 0.10.0: connection-lost dialog, no Data Layer pill,
+  `Kit.confirm`): `check.sh` and `ui_check` admin + `--role reader` locally; clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both
+  (RSS 41.5 / 39.7 MB). No scan run on a device with 0.4.0.
 * **The anonymous view and the user button** (template 0.8.0, 2026-11-15, in 0.3.0): unit tests (`AnonymousViewTest`)
   and `ui_check` admin + `--role reader` locally only - not through the device's reverse proxy, where `/public/v1` is
   unrestricted, and not through IXON.

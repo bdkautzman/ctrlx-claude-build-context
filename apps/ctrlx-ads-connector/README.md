@@ -101,6 +101,16 @@ the Data Layer node `controllers/summary`.
 Writes into the PLC run with the app's ADS route - not with rights of the person in the browser: give "Operate" and
 "Configure" only to people who may change the PLC's values. Writable Data Layer nodes can be written by every
 Data Layer client with write permission on `ctrlx-ads-connector/connections/...` (ctrlX Settings → Users & Permissions).
+The top bar of both pages has a light/dark button; the help menu has the tutorial and **About** (name, version,
+author, license, AI note).
+
+Opened without the ctrlX menu (an IXON web view, a bookmark: `https://<core>/ctrlx-ads-connector/`) or the PLC
+browser's address, the page shows a login screen for a ctrlX user (or takes the ctrlX UI's login of the same tab). With
+**Settings → Access → Allow anonymous view access** on (default off), it shows the controllers, the node list and the
+PLC browser with its values without a login instead, view only - to anyone who reaches the device's web server (the
+plant network, IXON users); nothing can be written; the user button in the top bar logs in. Logged in, the user button
+shows who it is and has **Log out**. An expired login brings the login screen back. Since 0.3.0, kit.js of template
+0.10.0; `docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access".
 
 ## Configuration (app data)
 
@@ -113,6 +123,7 @@ configurations:
   "general": { "logLevel": "INFO", "heartbeatIntervalMs": 1000 },
   "ads": { "localNetId": "", "timeoutMs": 1000 },
   "browser": { "refreshMs": 1000 },
+  "access": { "anonymousView": false },
   "controllers": [
     { "name": "Line-1-CX", "host": "192.168.1.187", "amsNetId": "", "amsPort": 851, "pollIntervalMs": 100,
       "enabled": true }
@@ -170,6 +181,8 @@ python3 -m unittest discover -s tests -t .     # tests, any PC, no pyads needed 
 ./run-local.sh                                  # http://127.0.0.1:8080/ctrlx-ads-connector/ (no Data Layer)
 #   a controller with the host "fake-plc" is the demo PLC (local runs only); Alt+click -> notes (/ui-feedback)
 APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh        # the same, reachable through the VM's port forwarding
+./run-local.sh --login                          # like a page opened without the ctrlX menu: the login screen
+#   users kit-admin, kit-configure, kit-operate, kit-view, kit-none (no permission); password = user name
 ../../tools/check.sh .
 PYTHONPATH=$PWD/.dev/pylib python3 ../../tools/ui_check.py .   # start page, dialogs, nodes, widget, browser, tutorial
 ./build-snap-amd64.sh && ../../tools/ctrlx.py --device x7 install ./*_amd64.snap --service
@@ -186,7 +199,8 @@ the session can take over traffic of TwinCAT XAE on the host (gotchas #115). Tes
 | `src/app/plc_nodes.py` | the Data Layer nodes of PLC variables (browse / metadata / read / write for the wildcard node) |
 | `src/app/datalayer_service.py` | provider glue + the `connections/**` wildcard node (gotchas #88) |
 | `src/app/dev_fake_plc.py` | dev only, primed out of the snap: fake TwinCAT PLC (tests, UI check, run-local) |
-| `src/app/web_server.py` | routes |
+| `src/app/web_server.py` | routes (`self._require(role)`); `/public/v1`: the anonymous view while `access.anonymousView` is on, else 404 (the page then shows its login screen) |
+| `src/app/dev_login.py` | dev only (`run-local.sh --login`): stand-in for the ctrlX login with fixed dev users |
 | `www/` | `index.html`/`app.js` tiles, node list, dialogs; `browse.html`/`browse.js` PLC browser; `widgets.js`; `common.js` |
 | `wheels/requirements.txt` | pyads 3.6.0 with the sha256 of the x86_64 and aarch64 wheels (snap part `wheels`) |
 | `tests/` | unit tests (`fixtures/`: raw tables of a real CX); `ui_scenario.py` for `tools/ui_check.py` |

@@ -26,7 +26,6 @@
     <div class="topbar-right">
       <!-- only shown to users who may not do everything ("View only", "Operator") -->
       <span id="role" class="pill pill-role" hidden></span>
-      <span id="conn" class="pill pill-unknown" title="Data Layer connection of this app">Data Layer: …</span>
       <!-- data-role="configure": only users who may change settings see it (kit.js) -->
       <button type="button" id="btn-settings" class="btn btn-small btn-with-icon" data-role="configure" hidden
               title="Settings" aria-label="Settings" aria-controls="drawer" aria-expanded="false"><svg class="ic"><use href="#i-sliders"/></svg><span class="btn-label">Settings</span></button>
@@ -74,12 +73,12 @@
           <span class="info" tabindex="0" role="img" aria-label="About Data Layer nodes"
                 data-tip="PLC variables in the ctrlX Data Layer of this device, below ctrlx-ads-connector/connections/<controller>/. Each node has the type of its PLC variable. Add them in the PLC browser of a controller."></span></h2>
       </div>
-      <div class="nodes-tools">
+      <div class="toolbar">
         <input id="nodes-filter" type="search" placeholder="Filter by address or PLC variable" aria-label="Filter nodes" autocomplete="off">
         <select id="nodes-controller" aria-label="Controller"><option value="">All controllers</option></select>
       </div>
       <div class="table-wrap">
-        <table class="nodes" id="nodes-table">
+        <table class="data nodes" id="nodes-table">
           <thead><tr><th data-sort="address" data-text>Data Layer address</th><th data-sort="symbol" data-text>PLC variable</th><th data-sort="type" data-text>Type</th><th data-sort="value">Value</th><th data-sort="access" data-text>Access</th><th></th></tr></thead>
           <tbody id="nodes-body"><tr class="empty"><td colspan="6">Loading…</td></tr></tbody>
         </table>
@@ -109,9 +108,9 @@
   </aside>
 
   <!-- add / edit a controller (configure) -->
-  <dialog id="controller-dialog" aria-labelledby="controller-h">
-    <form id="controller-form" method="dialog" novalidate>
-      <h2 id="controller-h">Add controller</h2>
+  <dialog id="controller-dialog" class="dialog dialog-form" aria-labelledby="controller-h">
+    <form id="controller-form" class="dialog-body" method="dialog" novalidate>
+      <div class="card-head dialog-head"><h2 id="controller-h">Add controller</h2></div>
       <div class="fields fields-dialog">
         <div class="field"><label for="c-name">Name
             <span class="info" tabindex="0" role="img" aria-label="Name format"
@@ -149,9 +148,9 @@
   </dialog>
 
   <!-- add a route ON the controller (configure) -->
-  <dialog id="route-dialog" aria-labelledby="route-h">
-    <form id="route-form" method="dialog" novalidate>
-      <h2 id="route-h">Add route on <span id="r-ctrl"></span></h2>
+  <dialog id="route-dialog" class="dialog dialog-form" aria-labelledby="route-h">
+    <form id="route-form" class="dialog-body" method="dialog" novalidate>
+      <div class="card-head dialog-head"><h2 id="route-h">Add route on <span id="r-ctrl"></span></h2></div>
       <p class="small">The controller gets a route to this device: AMS Net ID <code id="r-netid"></code> at <code id="r-ip"></code>
         (TwinCAT's own “Add route” request, UDP port 48899).</p>
       <p class="note small">This changes the route table of the controller. It needs a user of the controller's operating

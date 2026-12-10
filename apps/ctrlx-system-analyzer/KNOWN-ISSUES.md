@@ -279,6 +279,10 @@ one that is gone for a sample or more is *stopped* + *started* (collector.py).
 
 ## Not tested yet
 
+* **0.5.0** (2026-12-09: the charts on `Kit.chart`, Start / Pause and Reset zoom per chart, kit.js / kit.css of
+  template 0.10.0): `check.sh` and `ui_check` locally; clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both (overview, apps,
+  leaks, events; 27 apps on the X7; RSS 58.6 / 55.8 MB). Not tested on a device: the large view with days of data
+  (both analyzers restarted with the install, so only minutes of history).
 * **0.4.0** (expand button, presets grayed out by the data, Custom, event legend and box; 2026-12-09): `ui_check`
   locally and the user's UI check on the dev page; clean snaps installed on the X7 (amd64) and X3 (arm64) 2026-12-09:
   status, Data Layer (11 nodes), log, `ui_check --device` (admin tour) OK; right after the start only 15 min is

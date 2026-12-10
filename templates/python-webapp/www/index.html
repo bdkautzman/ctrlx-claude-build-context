@@ -21,7 +21,6 @@
     <div class="topbar-right">
       <!-- only shown to users who may not do everything ("View only", "Operator") -->
       <span id="role" class="pill pill-role" hidden></span>
-      <span id="conn" class="pill pill-unknown" title="Data Layer connection">Data Layer: …</span>
       <!-- data-role="configure": only users who may change settings see it (kit.js) -->
       <button type="button" id="btn-settings" class="btn btn-small btn-with-icon" data-role="configure" hidden
               title="Settings" aria-label="Settings" aria-controls="drawer" aria-expanded="false"><svg class="ic"><use href="#i-sliders"/></svg><span class="btn-label">Settings</span></button>
@@ -67,7 +66,7 @@
   <div class="page grid" data-page="values" hidden>
     <section class="card" id="values-card" aria-labelledby="values-h">
       <h2 id="values-h">Data Layer values</h2>
-      <table class="values">
+      <table class="data values">
         <thead><tr><th>Address</th><th>Type</th><th>Value</th><th></th></tr></thead>
         <tbody id="values-body"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
       </table>

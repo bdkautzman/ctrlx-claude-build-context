@@ -23,6 +23,10 @@ APP_AI_NOTE = "This app was created with the help of AI."
 # URL prefix the reverse proxy forwards to us (package-manifest services.proxyMapping[].url)
 URL_PREFIX = "/" + SNAP_NAME
 API_PREFIX = URL_PREFIX + "/api/v1"
+# Read-only routes without login (an anonymous view, opt-in per app): NOT below /api, which is "restricted" in the
+# manifest (the reverse proxy then wants a token). The template answers 404 there, so the page shows its login
+# screen: web_server.py _public(), auth.py, docs/ctrlx/web-ui-and-reverse-proxy.md "Login and remote access".
+PUBLIC_PREFIX = URL_PREFIX + "/public/v1"
 
 # Root of all Data Layer nodes this app provides
 DATALAYER_ROOT = SNAP_NAME
@@ -74,13 +78,18 @@ DEFAULT_SETTINGS_FILE = os.path.join(DEFAULTS_DIR, "settings.json")
 # Local development web server (only used outside the snap)
 DEV_HTTP_HOST = os.environ.get("APP_DEV_HTTP_HOST", "127.0.0.1")
 DEV_HTTP_PORT = int(os.environ.get("APP_DEV_HTTP_PORT", "8080"))
+# Dev-only login, like a device opened without the ctrlX menu (IXON web view): APP_DEV_LOGIN=1 (run-local.sh --login).
+# The API then needs a token, as behind the reverse proxy, and the dev server stands in for the identity manager's
+# login with fixed dev users (app/dev_login.py). NEVER has any effect inside the snap.
+DEV_LOGIN = (not IN_SNAP) and os.environ.get("APP_DEV_LOGIN") == "1"
 # Outside the snap there is no reverse proxy validating tokens. Set APP_DEV_NO_AUTH=1 to let
-# the local dev server treat every request as admin. NEVER has any effect inside the snap.
-DEV_NO_AUTH = (not IN_SNAP) and os.environ.get("APP_DEV_NO_AUTH") == "1"
+# the local dev server treat every request as admin. NEVER has any effect inside the snap. Off with DEV_LOGIN.
+DEV_NO_AUTH = (not IN_SNAP) and os.environ.get("APP_DEV_NO_AUTH") == "1" and not DEV_LOGIN
 # Dev-only UI feedback overlay (app/dev_feedback.py, skill /ui-feedback): run-local.sh sets APP_DEV_FEEDBACK to the
-# kit's tools/ui-feedback/overlay.js. Only together with DEV_NO_AUTH, so never in the snap; ui_check.py removes it.
+# kit's tools/ui-feedback/overlay.js. Only together with DEV_NO_AUTH or DEV_LOGIN, so never in the snap; ui_check.py
+# removes it.
 _FEEDBACK_JS = os.environ.get("APP_DEV_FEEDBACK", "")
-DEV_FEEDBACK_JS = _FEEDBACK_JS if DEV_NO_AUTH and _FEEDBACK_JS not in ("", "0") else ""
+DEV_FEEDBACK_JS = _FEEDBACK_JS if (DEV_NO_AUTH or DEV_LOGIN) and _FEEDBACK_JS not in ("", "0") else ""
 DEV_FEEDBACK_FILE = os.path.join(SNAP_DATA, "feedback.json")     # <project>/.dev/feedback.json
 
 # Data Layer connection. In the snap: "ipc://" (no credentials needed).

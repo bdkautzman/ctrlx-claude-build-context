@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UI kit</title>
+  <!-- The kit's shared UI parts on one page (kit.css + kit.js, template 0.10.0): every part an app builds its page from,
+       light and dark, with the class names to use. Development only: run-local.sh, then /<snap>/kit-gallery.html.
+       tools/new_app.py doesn't copy it into a new app. No app code and no data here (only GET /status for the colors). -->
+  <link rel="stylesheet" href="kit.css">
+  <link rel="icon" href="data:,">
+  <style>
+    /* the gallery's own layout (not part of the kit) */
+    .gallery { grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); align-items: start; }
+    .demo-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+    .demo-label { width: 70px; flex: none; font-size: 12px; color: var(--muted); }
+    .classes { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+    .classes code { color: var(--text); background: var(--hover); padding: 0 4px; border-radius: 3px; }
+    .demo-tabs { margin: 0 -16px 12px; }
+    .demo .banner { margin: 0 0 8px; }
+    .meter-row { display: grid; grid-template-columns: 70px 1fr 44px; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; }
+    .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+    .icons figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px;
+      border: 1px solid var(--line); border-radius: 4px; font-size: 12px; color: var(--muted); }
+    .icons .ic { color: var(--text); }
+    .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; }
+    .swatch { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+    .swatch i { width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--line); flex: none; }
+    .items-table .c-act { width: 1%; white-space: nowrap; }
+    .items-table td.addr { font-family: var(--mono); font-size: 12px; }
+  </style>
+</head>
+<body data-ui-ready="false">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>UI kit</h1>
+      <span id="app-title" class="muted"></span>
+      <span id="app-version" class="muted"></span>
+    </div>
+    <div class="topbar-right">
+      <a class="btn btn-small btn-with-icon" href="./"><svg class="ic"><use href="#i-left"/></svg><span class="btn-label">The app</span></a>
+      <button type="button" id="btn-theme" class="btn btn-small btn-theme" title="Switch to dark mode"
+              aria-label="Dark mode" aria-pressed="false"><svg class="ic"><use href="#i-moon"/></svg></button>
+    </div>
+  </header>
+  <div id="banner" class="banner" hidden></div>
+
+  <main class="grid gallery">
+    <section class="card card-wide demo" id="g-buttons">
+      <h2>Buttons</h2>
+      <div class="demo-row"><span class="demo-label">enabled</span><span id="buttons-on" class="demo-row" style="margin:0"></span></div>
+      <div class="demo-row"><span class="demo-label">disabled</span><span id="buttons-off" class="demo-row" style="margin:0"></span></div>
+      <p class="classes"><code>btn</code> + <code>btn-primary</code> (the main action, one per form) / <code>btn-ghost</code> /
+        <code>btn-danger</code> (Remove, Delete; with <code>btn-primary</code>: the OK of "Delete …?") ·
+        <code>btn-small</code> · <code>btn-with-icon</code> · <code>btn-square</code> (icon only, as high as a field) ·
+        <code>tool tool-bare</code> (Close in a card or dialog). Disabled: grayed out, no hover.</p>
+    </section>
+
+    <section class="card demo" id="g-seg">
+      <h2>Segmented buttons</h2>
+      <div class="demo-row">
+        <div class="seg" role="group" aria-label="Time range" id="seg-range">
+          <button type="button" class="btn btn-seg" aria-pressed="false">1 h</button>
+          <button type="button" class="btn btn-seg" aria-pressed="true">6 h</button>
+          <button type="button" class="btn btn-seg" aria-pressed="false">24 h</button>
+          <button type="button" class="btn btn-seg" aria-pressed="false" disabled title="Not recorded yet">7 d</button>
+        </div>
+      </div>
+      <div class="demo-row">
+        <div class="seg" role="group" aria-label="Size" id="seg-small">
+          <button type="button" class="btn btn-small btn-seg" aria-pressed="true">All</button>
+          <button type="button" class="btn btn-small btn-seg" aria-pressed="false">Errors</button>
+          <button type="button" class="btn btn-small btn-seg" aria-pressed="false">Warnings</button>
+        </div>
+      </div>
+      <p class="classes"><code>seg</code> (role="group") with <code>btn btn-seg</code>; the chosen one
+        <code>aria-pressed="true"</code>. One choice of a few: a time range, a filter.</p>
+    </section>
+
+    <section class="card demo" id="g-states">
+      <h2>Pills, badges, tab counts</h2>
+      <div class="demo-row">
+        <span class="pill pill-ok">Camera: connected</span><span class="pill pill-warn">Camera: connecting…</span>
+        <span class="pill pill-err">Error</span><span class="pill pill-accent">Simulation</span>
+        <span class="pill pill-role">View only</span>
+      </div>
+      <div class="demo-row">
+        <span class="badge">unknown</span><span class="badge badge-ok">running</span><span class="badge badge-warn">stopped</span>
+        <span class="badge badge-err">failed</span><span class="badge badge-accent">new</span>
+      </div>
+      <nav class="tabs demo-tabs" aria-label="Example tabs">
+        <a href="#g-states" aria-current="page">Overview</a>
+        <a href="#g-states">Alarms <span class="tab-count tab-count-err">3</span></a>
+        <a href="#g-states">Warnings <span class="tab-count tab-count-warn">12</span></a>
+        <a href="#g-states">Log <span class="tab-count">5</span></a>
+      </nav>
+      <p class="classes"><code>pill pill-ok|warn|err|accent|role</code>: the top bar's states ·
+        <code>badge badge-ok|warn|err|accent</code>: a state in a table or list (color + word) ·
+        <code>tab-count tab-count-warn|err</code> in a tab.</p>
+    </section>
+
+    <section class="card demo" id="g-stats">
+      <h2>Key figures</h2>
+      <div class="stats">
+        <div class="stat stat-accent"><div class="stat-label">Hosts</div><div class="stat-value">42</div><div class="stat-sub">3 new today</div></div>
+        <div class="stat stat-ok"><div class="stat-label">Online</div><div class="stat-value">39</div></div>
+        <div class="stat stat-warn"><div class="stat-label">Warnings</div><div class="stat-value">5</div></div>
+        <div class="stat stat-err"><div class="stat-label">Forbidden</div><div class="stat-value">3</div><div class="stat-sub">ports 23, 445</div></div>
+        <div class="stat"><div class="stat-label">Uptime</div><div class="stat-value" id="stat-uptime">–</div></div>
+      </div>
+      <p class="classes"><code>stats</code> with <code>stat</code> = <code>stat-label</code>, <code>stat-value</code>,
+        <code>stat-sub</code>; <code>stat-ok|warn|err</code> color the bar and the value, <code>stat-accent</code> the bar.</p>
+    </section>
+
+    <section class="card demo" id="g-meters">
+      <h2>Meters</h2>
+      <div class="meter-row"><span>CPU</span><div class="meter"><div class="meter-bar" style="width: 23%"></div></div><span class="num">23 %</span></div>
+      <div class="meter-row"><span>Memory</span><div class="meter meter-warn"><div class="meter-bar" style="width: 81%"></div></div><span class="num">81 %</span></div>
+      <div class="meter-row"><span>Flash</span><div class="meter meter-err"><div class="meter-bar" style="width: 96%"></div></div><span class="num">96 %</span></div>
+      <div class="meter-row"><span>Scan</span><div class="meter"><div class="meter-bar" id="meter-scan" style="width: 0%"></div></div><span class="num" id="meter-scan-text">0 %</span></div>
+      <p class="classes"><code>meter</code> + <code>meter-bar</code> (style width); <code>meter-warn|err</code> on
+        <code>meter</code>. A share or a progress.</p>
+    </section>
+
+    <section class="card demo" id="g-notes">
+      <h2>Notes and banners</h2>
+      <p class="note">The camera is used by another app: the image is 5 s old.</p>
+      <p class="note note-info">Values are read every 100 ms; the chart keeps the last 10 minutes.</p>
+      <div class="banner">Cannot reach the app: no connection</div>
+      <div class="banner banner-warn">PLC not running: values are not updated.</div>
+      <p class="about-ai"><svg class="ic"><use href="#i-info"/></svg><span>An information with an icon (the About dialog).</span></p>
+      <p class="classes"><code>note</code> (needs attention) / <code>note note-info</code> in a card or dialog ·
+        <code>banner</code> (#banner, kit.js: connection errors) / <code>banner banner-warn</code> under the top bar.</p>
+    </section>
+
+    <section class="card demo" id="g-text">
+      <h2>Text</h2>
+      <p>Normal text, <span class="muted">muted</span>, <span class="small">small</span>, <code>code</code>,
+        <span class="mono">mono 192.168.1.5</span>.</p>
+      <p><span class="text-ok">OK: saved</span> · <span class="text-warn">no read</span> · <span class="text-err">write rejected</span>
+        <span class="info" tabindex="0" data-tip="An info tooltip: hover, keyboard focus or a tap shows it." aria-label="Info"></span></p>
+      <dl class="kv">
+        <dt>Uptime</dt><dd id="kv-uptime">–</dd>
+        <dt>Last read</dt><dd id="kv-time">–</dd>
+        <dt>Size</dt><dd id="kv-bytes">–</dd>
+        <dt>REAL 0.1</dt><dd id="kv-f32">–</dd>
+      </dl>
+      <p class="classes"><code>muted</code> · <code>small</code> · <code>mono</code> · <code>text-ok|warn|err</code> ·
+        <code>num</code> · <code>info</code> (tooltip) · <code>kv</code> (dl). Kit.fmtDuration, Kit.fmtTime, Kit.fmtBytes, Kit.f32.</p>
+    </section>
+
+    <section class="card card-wide demo" id="g-forms">
+      <h2>Form fields</h2>
+      <div class="fields">
+        <div class="field"><div class="field-label"><label for="f-name">Name</label><span class="info" tabindex="0" data-tip="Help text of a field: an info tooltip, not text under the field." aria-label="Help"></span></div>
+          <input type="text" id="f-name" value="Conveyor 1"></div>
+        <div class="field"><div class="field-label"><label for="f-int">Interval [ms]</label></div><input type="number" id="f-int" value="100"></div>
+        <div class="field"><div class="field-label"><label for="f-level">Log level</label></div>
+          <select id="f-level"><option>DEBUG</option><option selected>INFO</option><option>WARNING</option></select></div>
+        <div class="field"><div class="field-label"><label for="f-when">From</label></div><input type="datetime-local" id="f-when" value="2026-12-09T08:00"></div>
+        <div class="field"><div class="field-label"><label for="f-search">Search</label></div><input type="search" id="f-search" placeholder="Name or address"></div>
+        <div class="field"><div class="field-label"><label id="f-sw-label">Enabled</label></div><div id="f-sw"></div></div>
+        <div class="field"><div class="field-label"><label for="f-medium">Medium</label></div>
+          <div class="with-button"><select id="f-medium"><option>SD card · 12.4 GB free</option><option>USB stick · read-only</option></select>
+            <button type="button" class="btn btn-square" title="Look for media again" aria-label="Look for media again"><svg class="ic"><use href="#i-refresh"/></svg></button></div></div>
+        <div class="field invalid"><div class="field-label"><label for="f-bad">Port</label></div><input type="number" id="f-bad" value="70000">
+          <p class="error small" style="margin:3px 0 0">must be 1 … 65535</p></div>
+        <div class="field"><div class="field-label"><label for="f-off">Serial number</label></div><input type="text" id="f-off" value="R911-0042" disabled></div>
+        <div class="field field-wide"><div class="field-label"><label for="f-json">Value (JSON)</label></div>
+          <textarea id="f-json" rows="3">{"setpoint": 12.5, "limits": [0, 100]}</textarea></div>
+      </div>
+      <div class="actions"><button type="button" class="btn btn-primary">Save</button><button type="button" class="btn">Revert</button>
+        <button type="button" class="btn btn-ghost">Reset to defaults</button></div>
+      <p class="classes"><code>fields</code> grid of <code>field</code> (<code>field-label</code> + label, <code>info</code>);
+        <code>field-wide</code>: the whole row; <code>field invalid</code>; <code>with-button</code>: a field and its button;
+        true/false: Kit.switchInput; <code>actions</code>: the buttons under a form. Text, number, search, date/time,
+        select and textarea (monospace) look the same.</p>
+    </section>
+
+    <section class="card card-wide demo" id="g-table">
+      <h2>Table with toolbar</h2>
+      <div class="toolbar">
+        <input type="search" id="t-search" placeholder="Filter by name or address" aria-label="Filter">
+        <div class="seg" role="group" aria-label="State" id="t-state">
+          <button type="button" class="btn btn-seg" data-state="" aria-pressed="true">All</button>
+          <button type="button" class="btn btn-seg" data-state="running" aria-pressed="false">Running</button>
+          <button type="button" class="btn btn-seg" data-state="failed" aria-pressed="false">Failed</button>
+        </div>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-square" id="t-refresh" title="Read again" aria-label="Read again"><svg class="ic"><use href="#i-refresh"/></svg></button>
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <button type="button" class="btn btn-with-icon" id="t-add"><svg class="ic"><use href="#i-plus"/></svg>Add</button>
+      </div>
+      <div class="table-wrap">
+        <table class="data items-table" id="t-table">
+          <thead><tr><th data-sort="name" data-text>Name</th><th>Address</th><th data-sort="state" data-text>State</th>
+            <th data-sort="seen">Last seen</th><th data-sort="bytes" class="num">Size</th><th class="c-act"><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody id="t-body"></tbody>
+        </table>
+      </div>
+      <p class="empty-state" id="t-empty" hidden>No entry matches the filter.</p>
+      <p class="classes"><code>toolbar</code> (a search field, <code>seg</code>, <code>spacer</code>, <code>toolbar-sep</code>,
+        buttons) · <code>table-wrap</code> + <code>table data</code>; <code>th data-sort</code> + Kit.setupSortable;
+        <code>num</code>; <code>tr.clickable</code> / <code>tr.selected</code> · <code>empty-state</code> · Delete asks with Kit.confirm.</p>
+    </section>
+
+    <section class="card card-wide demo" id="g-chart">
+      <div class="card-head"><h2>Chart</h2></div>
+      <div id="c-mem"></div>
+      <p class="muted small">Example data, a new point every 2 s. The buttons at the chart's top right: Start | Pause
+        (paused, the picture holds still while the values keep coming) and Reset zoom. Drag over the chart to zoom in
+        (it pauses), double click = Reset zoom; point at an event line; the button at the card's top right opens the
+        large view.</p>
+      <p class="classes">Kit.chart(node, {series: [{label, color, dash}], unit, height, fromZero, range, onZoom, sync, empty})
+        → chart; chart.set(data, events), data = [[time s…], [y…], …] (null = a gap), events = [{time, label, text,
+        color}]; chart.play(), chart.pause(), chart.resetZoom(); events "kit:pause", "kit:zoom" on the node. uPlot
+        (www/vendor/, MIT, in fossinfo), loaded on first use; theme colors, legend, resize, large view. Series colors:
+        Kit.PALETTE in order (checked for color-vision deficiencies) or a kit variable such as "--accent".</p>
+    </section>
+
+    <section class="card demo" id="g-chart-x">
+      <div class="card-head"><h2>Chart, not over time</h2></div>
+      <div id="c-cam"></div>
+      <p class="classes">Kit.chart(node, {time: false, xLabel, xUnit, …}): x is a position, an angle, … - a number axis,
+        Reset zoom only (no Start / Pause). Example: a cam profile, slave position over the master's angle.</p>
+    </section>
+
+    <section class="card demo" id="g-dialogs">
+      <h2>"Are you sure?"</h2>
+      <div class="demo-row">
+        <button type="button" class="btn" id="d-ask">Apply the recipe…</button>
+        <button type="button" class="btn btn-danger btn-with-icon" id="d-delete"><svg class="ic"><use href="#i-trash"/></svg>Delete…</button>
+      </div>
+      <p>Answer: <span id="d-answer" class="muted">–</span></p>
+      <p class="classes">Kit.confirm({title, text, items, ok, danger}) → Promise true/false: a kit dialog instead of the
+        browser's confirm(). Danger: a red OK, Cancel has the focus. Esc, Cancel or a click beside it = no.</p>
+    </section>
+
+    <section class="card demo" id="g-conn">
+      <h2>Connection lost</h2>
+      <div class="demo-row">
+        <button type="button" class="btn" id="n-offline">No connection for 10 s</button>
+        <button type="button" class="btn" id="n-noapp">App not answering for 10 s</button>
+      </div>
+      <p class="classes">kit.js on its own: a request without an answer (or the reverse proxy's 502/503/504) and a
+        second try 1.5 s later → a modal dialog with the controller's address; nothing else on the page can be used.
+        It tries again every 3 s and closes when the app answers ("kit:online", Kit.offline). The buttons fake the
+        network here for 10 s.</p>
+    </section>
+
+    <section class="card demo" id="g-code">
+      <h2>Code block</h2>
+      <pre class="code" id="code-sample"></pre>
+      <p class="classes"><code>pre class="code"</code>: a value, JSON, a log - wraps long lines, scrolls when long.</p>
+    </section>
+
+    <section class="card demo" id="g-colors">
+      <h2>Colors</h2>
+      <div class="swatches" id="swatches"></div>
+      <p class="classes">kit.css variables (apps use only these: dark mode and the configured colors follow);
+        Kit.cssColor("--accent") gives rgb() for a canvas or chart, read again on "kit:theme" / "kit:style".</p>
+    </section>
+
+    <section class="card card-wide demo" id="g-icons">
+      <h2>Icons</h2>
+      <div class="icons" id="icons"></div>
+      <p class="classes">Kit.icon("name") or <code>&lt;svg class="ic"&gt;&lt;use href="#i-name"/&gt;&lt;/svg&gt;</code>;
+        <code>ic-fill</code> for a filled symbol of the app's own.</p>
+    </section>
+  </main>
+
+  <script src="kit.js"></script>
+  <script src="kit-gallery.js"></script>
+</body>
+</html>

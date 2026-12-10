@@ -7,7 +7,6 @@
   <!-- Relative URLs only: the page is served below /<snap-name>/ by the ctrlX reverse proxy.
        kit.css / kit.js: the kit's shared UI parts (from the template, don't edit them here); style.css / app.js: this app. -->
   <link rel="stylesheet" href="kit.css">
-  <link rel="stylesheet" href="vendor/uPlot.min.css">
   <link rel="stylesheet" href="style.css">
   <link rel="icon" href="data:,">
 </head>
@@ -24,7 +23,6 @@
       <span id="role" class="pill pill-role" hidden></span>
       <span id="pill-sampling" class="pill pill-unknown" title="Sampling of /proc and the analyzer's own CPU load">Sampling: …</span>
       <span id="pill-medium" class="pill pill-unknown" title="Long-term recording on an external medium">Medium: …</span>
-      <span id="conn" class="pill pill-unknown" title="Data Layer connection">Data Layer: …</span>
       <!-- data-role="configure": only users who may change settings see it (kit.js) -->
       <button type="button" id="btn-settings" class="btn btn-small btn-with-icon" data-role="configure" hidden
               title="Settings" aria-label="Settings" aria-controls="drawer" aria-expanded="false"><svg class="ic"><use href="#i-sliders"/></svg><span class="btn-label">Settings</span></button>
@@ -52,7 +50,7 @@
   <div id="banner" class="banner" hidden></div>
 
   <nav class="rangebar" aria-label="Time range">
-    <div class="presets" role="group" aria-label="Range presets">
+    <div class="seg" role="group" aria-label="Range presets">
       <button type="button" class="btn btn-seg" data-preset="900">15 min</button>
       <button type="button" class="btn btn-seg" data-preset="3600">1 h</button>
       <button type="button" class="btn btn-seg" data-preset="21600">6 h</button>
@@ -221,7 +219,6 @@
     </form>
   </aside>
 
-  <script src="vendor/uPlot.iife.min.js"></script>
   <script src="kit.js"></script>
   <script src="app.js"></script>
 </body>

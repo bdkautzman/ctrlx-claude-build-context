@@ -1,22 +1,15 @@
-/* Styles of the System Analyzer page. The shared ones (colors, top bar, tabs, cards, buttons, forms, settings drawer,
-   help menu, tutorial, dialogs, light/dark) are in kit.css, which index.html loads first. Colors: only kit.css
-   variables, so dark mode works (the charts read them in app.js). */
+/* Styles of the System Analyzer page, on top of kit.css (loaded first; the same file in every app - its parts:
+   kit-gallery.html of the template): colors, top bar, tabs, cards, buttons, segments, forms, tables, charts
+   (Kit.chart), settings drawer, help menu, tutorial, dialogs, light/dark. Colors: only kit.css variables, so dark
+   mode works. */
 h2 { margin: 0 0 2px; }
 h3 { font-size: 13px; margin: 0; font-weight: 600; }
 .strong { font-weight: 600; }
-.nowrap { white-space: nowrap; }
 .sub { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
-.spacer { flex: 1; }
 
 /* range bar: one row of controls above all charts */
 .rangebar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 10px 20px;
   background: var(--card); border-bottom: 1px solid var(--line); }
-.presets { display: inline-flex; }
-.btn-seg { border-radius: 0; margin-left: -1px; }
-.btn-seg:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
-.btn-seg:last-child { border-radius: 0 4px 4px 0; }
-.btn-seg.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); position: relative; }
-.btn-seg:disabled:hover { background: var(--card); }    /* a grayed-out preset: no hover (kit.css .btn:hover) */
 .custom-range { display: inline-flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .custom-range[hidden] { display: none; }
 label.inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
@@ -40,66 +33,26 @@ main { padding: 16px 20px 32px; }
 .tile-value { font-size: 22px; font-weight: 600; margin-top: 2px; }
 .tile-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
-/* charts (uPlot) */
-.chart { min-height: 200px; width: 100%; }
+/* charts (Kit.chart) */
 .chart-tall { min-height: 280px; }
-.chart .empty { padding: 40px 0; text-align: center; }
-.uplot { font-family: inherit; }
-.uplot .u-legend { font-size: 12px; text-align: left; margin-top: 4px; }
-.uplot .u-legend .u-series th { font-weight: 400; color: var(--muted); }
-.uplot .u-legend .u-value { color: var(--text); font-variant-numeric: tabular-nums; }
-.u-select { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-/* legend: solid circles; the values keep their width, so hovering a chart (time and values shown) wraps the legend
-   as before and the card keeps its height (user's notes 2026-11-11) */
-.uplot .u-legend .u-marker { border-radius: 50%; width: 10px; height: 10px; }
-.uplot .u-legend .u-series .u-value { display: inline-block; min-width: 8ch; }
-.uplot .u-legend .u-series:first-child .u-value { min-width: 19ch; }
-/* the large view: a button at the top right of the chart's card (or of its box in a card with several charts) */
-.chart-box { position: relative; }
-.chart-box > :first-child { padding-right: 34px; }    /* the title line keeps clear of the button */
-.chart-expand { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 4px; color: var(--muted); }
-.chart-expand:hover, .chart-expand:focus-visible { color: var(--text); }
-.chart-expand[hidden] { display: none; }
-.grid3 .chart-expand { top: -5px; right: 0; }
-/* events in a chart: a legend row under the series legend, a box over the line under the mouse */
-.ev-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; font-size: 12px; color: var(--muted);
-  margin: 2px 0 0; padding: 0 4px; }
-.ev-legend[hidden] { display: none; }
-.ev-key { display: inline-flex; align-items: center; gap: 5px; color: var(--text); }
-.ev-mark { display: inline-flex; flex: none; }
-.data .ev-mark { margin-right: 6px; vertical-align: middle; }
-.ev-tip { position: absolute; z-index: 5; pointer-events: none; display: grid; gap: 6px; width: max-content; max-width: 300px;
-  padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--card); color: var(--text);
-  font-size: 12px; line-height: 1.4; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
-.ev-tip[hidden] { display: none; }
-.ev-tip-head { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.chart-dialog { width: min(1400px, calc(100% - 32px)); }
-.chart-dialog .dialog-head { align-items: flex-start; }
-.chart-dialog .sub { margin: 2px 0 0; }
+.grid3 .chart-expand { top: -5px; right: 0; }   /* the large-view button of a chart in a card with several charts */
+.data .ev-mark { margin-right: 6px; vertical-align: middle; }   /* the Events page: the mark the charts draw */
 .btn-refresh { flex: none; width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; }
 
 /* tables */
-.table-wrap { overflow-x: auto; }
-table.data { width: 100%; border-collapse: collapse; }
-.data th, .data td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
-.data th { font-weight: 500; color: var(--muted); font-size: 12px; position: sticky; top: 0; background: var(--card); }
+.data th, .data td { white-space: nowrap; }   /* kit.css table.data; names and numbers stay on one line */
 .data th[data-sort] { cursor: pointer; user-select: none; }
 .data th[data-sort]:hover { color: var(--text); }
 .data th.sorted { color: var(--text); font-weight: 700; }
 .data th[data-dir="down"]::after { content: " ↓"; }      /* high to low */
 .data th[data-dir="up"]::after { content: " ↑"; }        /* low to high */
-.data .num { text-align: right; font-variant-numeric: tabular-nums; }
-.data tr.clickable { cursor: pointer; }
-.data tr.clickable:hover td { background: var(--hover); }
-.data tr.selected td { background: color-mix(in srgb, var(--accent) 9%, var(--card)); }
 .data td.rt { color: var(--accent); font-weight: 600; }
 #proc-detail .table-wrap { margin-top: 12px; max-height: 360px; overflow-y: auto; }
 .tag { margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--hover); color: var(--muted); }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-left: 6px; vertical-align: middle; }
 .warn-text { color: var(--warn); font-weight: 600; }
 
-/* verdict badges: status = color + symbol + word */
-.badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+/* verdict badges (kit.css .badge): status = color + symbol + word */
 .badge-growing { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--card)); background: color-mix(in srgb, var(--warn) 8%, var(--card)); font-weight: 600; }
 .badge-possible { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, var(--card)); }
 .badge-stable { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, var(--card)); }
@@ -115,12 +68,9 @@ table.data { width: 100%; border-collapse: collapse; }
 
 .kv { margin: 12px 0 0; }
 
-input[type=datetime-local] { width: 100%; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px;
-  font: inherit; background: var(--field); color: var(--text); }
 #marker-text { flex: 1; min-width: 200px; }
 #marker-form { margin-top: 12px; }
-.btn-seg.active:hover { background: color-mix(in srgb, var(--accent) 88%, black); }
-.with-button { display: flex; gap: 6px; }            /* settings drawer: the medium + "Look for media" */
+/* settings drawer: the medium + "Look for media" */
 .with-button select { flex: 1; min-width: 0; }
 
 @media (max-width: 600px) {

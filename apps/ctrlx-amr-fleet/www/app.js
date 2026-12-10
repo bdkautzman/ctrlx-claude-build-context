@@ -968,7 +968,8 @@
       updateFleetPill("");
     } catch (e) {
       updateFleetPill(e.message);
-      delay = e.sessionLost ? 100 : 2000;   // 401: the next call waits in kit.js until the login is done
+      delay = e.sessionLost ? 100 : e.offline ? 3000 : 2000;   // 401: the next call waits in kit.js until the login is
+      // done; no connection: kit.js shows its dialog and tries again by itself
     }
     if (!firstFleetAnswer) { firstFleetAnswer = true; dirty = true; }
     if (document.hidden) delay = Math.max(delay, 2000);
@@ -976,8 +977,7 @@
   }
 
   async function refreshStatus() {
-    const s = await Kit.refreshStatus();   // title, version, Data Layer pill, role pill, [data-role] elements, colors
-    if (s) $("conn").title = s.datalayer.error || "Data Layer connection";
+    await Kit.refreshStatus();   // title, version, role pill, [data-role] elements, colors
   }
 
   // What the view needs (GET /view-config, also for read-only users): units, AMR size, colors.
@@ -1424,8 +1424,10 @@
     if (file.size > mapFiles.maxBytes) { mapUploadMessage([file.name + ": larger than " + formatBytes(mapFiles.maxBytes)]); return; }
     const existing = mapFiles.maps.find((m) => m.name === name);
     const replace = !!existing && existing.source !== "bundled";
-    if (replace && !confirm(name + " is in the app data already. Replace it?")) return;
-    if (existing && !replace && !confirm(name + " is also bundled with the app. Upload it anyway? The app then uses your file.")) return;
+    if (replace && !await Kit.confirm({ title: "Replace the map?", items: [name], text: "This map is in the app data already.",
+      ok: "Replace", danger: true })) return;
+    if (existing && !replace && !await Kit.confirm({ title: "Upload the map anyway?", items: [name],
+      text: "A map of this name is bundled with the app. The app then uses your file.", ok: "Upload" })) return;
     const upload = $("btn-map-upload");
     upload.disabled = true;
     try {
@@ -1555,9 +1557,9 @@
     { title: "Overview map", panel: false, when: () => !!mapInfo, target: () => (mini.hidden ? $("btn-minimap") : mini),
       text: () => "The whole map with all AMRs; the frame is the part you see. Click or drag in it to move the " +
         "view." + (mini.hidden ? " It is switched off at the moment - the blinking button shows it." : "") },
-    { title: "Status", target: () => ["sim-badge", "fleet-pill", "conn"].map($),
-      text: "Whether the AMR data is current (number of AMRs, “live” or the time since the last update), " +
-        "“Simulation” while the AMRs come from the built-in simulation, and the Data Layer connection." },
+    { title: "Status", target: () => ["sim-badge", "fleet-pill"].map($),
+      text: "Whether the AMR data is current (number of AMRs, “live” or the time since the last update), and " +
+        "“Simulation” while the AMRs come from the built-in simulation." },
     { title: "Settings", when: () => can("configure"), target: () => $("btn-settings"),
       text: "Map file and units, the fleet data, colors, the path history and the simulation. Only users who " +
         "may change settings see this button." },

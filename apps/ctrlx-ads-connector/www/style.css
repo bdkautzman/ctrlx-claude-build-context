@@ -1,20 +1,13 @@
-/* Styles of the ADS Connector pages (start page with controllers + Data Layer nodes, PLC browser). The shared ones
-   (colors, top bar, tabs, cards, buttons, forms, info tooltips, settings drawer, help menu, tutorial, dialogs,
-   light/dark) are in kit.css, which the pages load first. Colors: only kit.css variables, so dark mode works.
+/* Styles of the ADS Connector pages (start page with controllers + Data Layer nodes, PLC browser), on top of kit.css
+   (loaded first; the same file in every app - its parts: kit-gallery.html of the template): colors, top bar, tabs,
+   cards, buttons, forms, tables, toolbar, notes, info tooltips, settings drawer, help menu, tutorial, dialogs,
+   light/dark. Colors: only kit.css variables, so dark mode works.
    Tiles, tree and details follow Core Connector's pages. */
 :root {
-  --selected: color-mix(in srgb, var(--accent) 12%, var(--card));
   --config: #8250df;
 }
 main h3 { font-size: 13px; margin: 16px 0 6px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .crumb-sep { color: var(--muted); font-weight: 400; margin: 0 8px; }
-.banner-warn { background: color-mix(in srgb, var(--warn) 8%, var(--card)); border-color: color-mix(in srgb, var(--warn) 35%, var(--card)); color: var(--warn); }
-.btn-danger { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--card)); }
-.btn-danger:hover { background: color-mix(in srgb, var(--err) 6%, var(--card)); }
-textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px; font-family: var(--mono);
-  font-size: 12px; resize: vertical; background: var(--field); color: var(--text); }
-input[type=search] { width: 100%; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px; font: inherit;
-  background: var(--field); color: var(--text); }
 .tile:focus-visible, .row:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 50%, var(--card)); outline-offset: 1px; }
 
 /* TwinCAT / PLC states: RUN green, STOP / CONFIG / others orange or violet */
@@ -29,11 +22,7 @@ input[type=search] { width: 100%; padding: 6px 8px; border: 1px solid var(--line
 
 /* ---- start page --------------------------------------------------------- */
 .page { padding: 16px 20px 32px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; min-width: 0; }
-.card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
-.kv dt { color: var(--muted); }
-.kv dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+.kv dd { min-width: 0; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin: 4px 0 8px; }
 .tile { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; background: var(--card);
@@ -58,14 +47,9 @@ input[type=search] { width: 100%; padding: 6px 8px; border: 1px solid var(--line
 .browse-link .ic { width: 16px; height: 16px; }
 .browse-link:hover { text-decoration: underline; }
 
-/* Data Layer nodes table */
-.nodes-tools { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px; flex-wrap: wrap; }
-.nodes-tools input[type=search] { flex: 1; min-width: 160px; width: auto; }
-.nodes-tools select { width: auto; }
-.table-wrap { overflow-x: auto; }
-table.nodes { width: 100%; border-collapse: collapse; font-size: 13px; }
-.nodes th, .nodes td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.nodes th { font-weight: 500; color: var(--muted); font-size: 12px; white-space: nowrap; }
+/* Data Layer nodes table: kit.css toolbar and table.data; here what the nodes add */
+.nodes { font-size: 13px; }
+.nodes td { vertical-align: top; }
 .nodes td.addr, .nodes td.sym { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; min-width: 140px; }
 .nodes td.sym a { color: var(--text); text-decoration: none; }
 .nodes td.sym a:hover { color: var(--accent); text-decoration: underline; }
@@ -77,10 +61,8 @@ table.nodes { width: 100%; border-collapse: collapse; font-size: 13px; }
 .access { font-size: 11px; padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .access-rw { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, var(--card)); }
 
-/* ---- dialogs ------------------------------------------------------------- */
-dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; width: min(580px, calc(100vw - 32px));
-  background: var(--card); color: var(--text); }
-dialog::backdrop { background: rgb(0 0 0 / .35); }
+/* ---- dialogs (kit.css .dialog): Add controller, Add route, Add to Data Layer - two field columns ---- */
+.dialog-form { width: min(580px, calc(100% - 32px)); }
 .fields-dialog { grid-template-columns: 1fr 1fr; }
 .field-row { display: flex; gap: 6px; }
 .field-row input { flex: 1; min-width: 0; }
@@ -88,7 +70,6 @@ dialog::backdrop { background: rgb(0 0 0 / .35); }
 .found.ok { color: var(--ok); }
 .found.bad { color: var(--warn); }
 .address-preview { margin: 14px 0 0; overflow-wrap: anywhere; }
-.note { margin: 0 0 14px; padding: 6px 10px; border-radius: 4px; background: color-mix(in srgb, var(--warn) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--card)); color: var(--text); }
 .plan-list { margin: 8px 0 0; padding-left: 18px; max-height: 150px; overflow: auto; font-family: var(--mono); font-size: 12px; }
 @media (max-width: 520px) { .fields-dialog { grid-template-columns: 1fr; } }
 #controller-dialog, #route-dialog { overflow: visible; }   /* tooltips may reach out of the small dialogs */
@@ -157,24 +138,18 @@ pre.value.error { color: var(--warn); }
 .addr-row .addr-field { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; }
 .dl-add { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 20px; }
 
-@media (prefers-reduced-motion: reduce) { .tour-ring.blink { animation: none; } }
 
 @media (max-width: 760px) {
-  .topbar { padding: 8px 12px; }
   .page { padding: 12px; }
   .browse-page { height: auto; overflow: visible; }
   .browser { grid-template-columns: 1fr; }
   .tree-pane { border-right: 0; border-bottom: 1px solid var(--line); }
   .tree { max-height: 55vh; }
   .detail-pane { overflow: visible; }
-  .btn-label { display: none; }
   .crumb-sep, .brand-name { display: none; }
-  .tour { bottom: 8px; width: calc(100% - 16px); }
-  .tour.at-top { top: 8px; }
 }
 /* phone width: one row of top bar (no version, buttons side by side) */
 @media (max-width: 600px) {
-  #app-version { display: none; }
   .topbar { gap: 8px; }
   .topbar-right { flex-wrap: nowrap; gap: 6px; }
   .nodes th:nth-child(3), .nodes td:nth-child(3) { display: none; }

@@ -37,7 +37,21 @@ TwinCAT controllers (controllers.py) and the Data Layer nodes of PLC variables (
   POST   /nodes                               configure  the same: add them (settings "nodes")
   POST   /nodes/delete                        configure  {controller, addresses: [...]}
 All /api paths are "restricted" in the manifest -> the proxy validates the token.
-Dev only (run-local.sh, never in the snap): /<snap>/__dev/feedback[.js] for the UI feedback overlay, dev_feedback.py.
+  ANY  /<snap>/public/v1/...         the anonymous view (_public; the user's choice 2026-12-09: as in the other kit
+                                     apps): a page opened without the ctrlX menu (an IXON web view, a bookmark)
+                                     has no token; kit.js asks GET /public/v1/status - 404: the login screen; 200: the
+                                     page without login, view only. Only while the setting access.anonymousView is on
+                                     (read on every request, so switching it off closes the routes at once): every GET
+                                     route above that needs only the view role, and the POST routes in
+                                     PUBLIC_READ_POSTS (they only read), the same handlers as on /api/v1 - always as
+                                     the view role: the path is NOT restricted, nobody checked a token there, so _public
+                                     drops the Authorization header and _require() never reads one (auth.py). Everything
+                                     else (writes, operate/configure routes, the setting off) answers 404. GET routes
+                                     must not change anything (the anonymous view may call them).
+                                     docs/ctrlx/web-ui-and-reverse-proxy.md "Login and remote access"
+Dev only (run-local.sh, never in the snap): /<snap>/__dev/feedback[.js] for the UI feedback overlay, dev_feedback.py;
+GET /<snap>/public/v1/status with APP_DEV_NO_AUTH=1 (the page then needs no token); POST/DELETE
+/identity-manager/api/v2/auth/token, the stand-in for the device's login with APP_DEV_LOGIN=1, dev_login.py.
 
 Helpers for your own routes (Handler): _query() (query parameters), _send_bytes() (binary data and file
 downloads with a file name), _receive_file() (an upload streamed into the app data, never held in memory),
@@ -49,18 +63,35 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import socketserver
 import threading
 import time
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from app import ads_link, appdata_commands, auth, config, dev_feedback
+from app import ads_link, appdata_commands, auth, config, dev_feedback, dev_login
 from app.ads_types import AdsTypeError
 from app.controllers import ControllerUnavailable
 from app.datalayer_nodes import NodeWriteError
 from app.settings_store import SettingsError
 
 log = logging.getLogger("web")
+
+# Anonymous view (setting access.anonymousView, module docstring): POST routes that only read (the body carries what
+# a URL can't, e.g. a list of paths) and may be called below /public/v1 too - compiled regexes of the route. Every
+# other POST, PUT and DELETE answers 404 there. Here: the PLC browser's values of tree rows (a list of paths).
+PUBLIC_READ_POSTS = (re.compile(r"/controllers/[^/]+/values"),)
+
+
+def anonymous_view_allowed(store):
+    """Setting access.anonymousView, read on every public request: switching it off closes the routes at once."""
+    return store.get().get("access", {}).get("anonymousView") is True
+
+
+def public_route_allowed(method, route):
+    """May the anonymous view call this (if its role is view)? GET, or a POST listed in PUBLIC_READ_POSTS."""
+    return method == "GET" or (method == "POST" and any(r.fullmatch(route) for r in PUBLIC_READ_POSTS))
+
 
 MAX_BODY_BYTES = 1024 * 1024        # JSON bodies; uploads (_receive_file) have their own limit
 CHUNK_BYTES = 256 * 1024
@@ -181,6 +212,9 @@ class WebServer:
                      config.URL_PREFIX)
             if config.DEV_NO_AUTH:
                 log.warning("APP_DEV_NO_AUTH=1: all requests are treated as admin (dev only)")
+            if config.DEV_LOGIN:
+                log.warning("APP_DEV_LOGIN=1: the API needs a token; dev login users %s, the password is the user name "
+                            "(dev only)", ", ".join(dev_login.USERS))
             if dev_feedback.enabled():
                 log.info("UI feedback overlay on: Alt+click an element of the page -> %s (skill /ui-feedback)",
                          config.DEV_FEEDBACK_FILE)
@@ -290,9 +324,14 @@ def _make_handler(store, datalayer, manager):
 
         def _dispatch(self, method):
             path = self._path()
+            self._anonymous = False                  # True only inside _public (one request at a time per handler)
             try:
                 if path.startswith(config.API_PREFIX + "/") or path == config.API_PREFIX:
                     self._api(method, path[len(config.API_PREFIX):])
+                elif path.startswith(config.PUBLIC_PREFIX + "/") or path == config.PUBLIC_PREFIX:
+                    self._public(method, path[len(config.PUBLIC_PREFIX):])
+                elif path == dev_login.ROUTE and config.DEV_LOGIN:
+                    self._dev_login(method)
                 elif path == config.URL_PREFIX:
                     self.send_response(301)
                     self.send_header("Location", config.URL_PREFIX + "/")
@@ -369,43 +408,86 @@ def _make_handler(store, datalayer, manager):
             self._problem(404, "Not found")
 
         # -- API ----------------------------------------------------------
+        # -- dev only: stand-in for the identity manager's login (dev_login.py, APP_DEV_LOGIN=1) ---------------
+        def _dev_login(self, method):
+            if method == "POST":
+                try:
+                    body = self._read_json()
+                except ValueError:
+                    body = None
+                status, answer = dev_login.login(body)
+                return self._send_json(status, answer)
+            if method == "DELETE":
+                return self._send_json(204, None)
+            self._problem(405, "Method not allowed")
+
+        # -- status: GET /api/v1/status (the caller's role); the anonymous view: GET /public/v1/status -----------
+        def _status_body(self, scopes):
+            """scopes None = anonymous (a public route): the view role, no user, no token read."""
+            anonymous = scopes is None
+            return {
+                "app": config.SNAP_NAME,
+                "title": config.APP_TITLE,
+                "version": config.app_version(),
+                "uptimeSeconds": int(time.monotonic() - _START_TIME),
+                "settings": store.status(),
+                "datalayer": datalayer.status(),
+                "user": "" if anonymous else auth.user_name(self.headers),
+                "role": auth.VIEW if anonymous else auth.role_of(scopes),   # view | operate | configure
+                "canOperate": not anonymous and auth.allows(scopes, auth.OPERATE),
+                "canConfigure": not anonymous and auth.allows(scopes, auth.CONFIGURE),
+                "anonymous": anonymous,                     # kit.js: the anonymous view ("View only", the user button)
+                "style": store.get().get("style"),      # page colors for every role (kit.js Kit.applyStyle)
+                "about": {"author": config.APP_AUTHOR, "url": config.APP_URL,       # help menu -> About
+                          "license": config.APP_LICENSE, "ai": config.APP_AI_NOTE},
+                "browserRefreshMs": store.get()["browser"]["refreshMs"],   # the browser page, every role
+                "ads": {"error": ads_link.available()},                    # pyads + AdsLib.so loadable?
+            }
+
+        # -- the caller's scopes: the token on /api/v1, the view role on /public/v1 (anonymous view) ----------
+        def _require(self, role):
+            """Every API route calls this (not auth.require): the caller's scopes, else AuthError (401 no token, 403
+            role missing). Anonymous view (_public): the view role, the Authorization header is never read; a route
+            that needs more answers 404, as if it didn't exist."""
+            if self._anonymous:
+                if role != auth.VIEW:
+                    raise auth.AuthError(404, "Not found")
+                return {config.SCOPE_VIEW}
+            return auth.require(self.headers, role)
+
+        # -- public routes (module docstring): the anonymous view, while the setting access.anonymousView is on -----
+        def _public(self, method, route):
+            # Never read the Authorization header here: this path is not restricted, nobody checked the token.
+            if config.DEV_NO_AUTH and route == "/status" and method == "GET":
+                # dev only, no login at all (run-local.sh): the page finds out here that /api needs no token
+                return self._send_json(200, self._status_body({config.SCOPE_ADMIN}))
+            if not anonymous_view_allowed(store) or not public_route_allowed(method, route):
+                return self._problem(404, "Not found")              # as if the routes didn't exist
+            del self.headers["Authorization"]   # a made-up token could claim any scope here: gone (and never read)
+            self._anonymous = True
+            self._api(method, route)
+
         def _api(self, method, route):
             if route == "/appdata/save" and method == "POST":
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 status, body = appdata_commands.handle_save(self._read_body(), store)
                 return self._send_json(status, body)
             if route == "/appdata/load" and method == "POST":
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 status, body = appdata_commands.handle_load(self._read_body(), store)
                 return self._send_json(status, body)
 
             if route == "/status" and method == "GET":
-                scopes = auth.require(self.headers, auth.VIEW)
-                return self._send_json(200, {
-                    "app": config.SNAP_NAME,
-                    "title": config.APP_TITLE,
-                    "version": config.app_version(),
-                    "uptimeSeconds": int(time.monotonic() - _START_TIME),
-                    "settings": store.status(),
-                    "datalayer": datalayer.status(),
-                    "user": auth.user_name(self.headers),
-                    "role": auth.role_of(scopes),           # view | operate | configure
-                    "canOperate": auth.allows(scopes, auth.OPERATE),
-                    "canConfigure": auth.allows(scopes, auth.CONFIGURE),
-                    "style": store.get().get("style"),      # page colors for every role (kit.js Kit.applyStyle)
-                    "about": {"author": config.APP_AUTHOR, "url": config.APP_URL,       # help menu -> About
-                              "license": config.APP_LICENSE, "ai": config.APP_AI_NOTE},
-                    "browserRefreshMs": store.get()["browser"]["refreshMs"],   # the browser page, every role
-                    "ads": {"error": ads_link.available()},                    # pyads + AdsLib.so loadable?
-                })
+                scopes = self._require(auth.VIEW)
+                return self._send_json(200, self._status_body(None if self._anonymous else scopes))
 
             # settings: only for users who may change them (view/operate users don't see them at all; when the
             # page needs a setting to show its data, give it to them through a view route of its own)
             if route == "/settings" and method == "GET":
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 return self._send_json(200, store.get_redacted())
             if route == "/settings" and method == "PUT":
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 try:
                     store.update(self._read_json())
                 except SettingsError as exc:
@@ -413,31 +495,32 @@ def _make_handler(store, datalayer, manager):
                 log.info("Settings changed via web UI by %s", auth.user_name(self.headers) or "?")
                 return self._send_json(200, store.get_redacted())
             if route == "/settings/meta" and method == "GET":
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 return self._send_json(200, {"defaults": store.defaults(), "rules": store.rules(),
                                                  "types": store.types()})
             if route == "/settings/reset" and method == "POST":
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 store.reset_to_defaults(persist=True)
                 log.info("Settings reset to defaults via web UI by %s", auth.user_name(self.headers) or "?")
                 return self._send_json(200, store.get_redacted())
 
             if route == "/values" and method == "GET":
-                scopes = auth.require(self.headers, auth.VIEW)
+                scopes = self._require(auth.VIEW)
                 values = {}
                 for name, entry in datalayer.registry.snapshot().items():
                     if auth.allows(scopes, entry.pop("viewRole")):
                         write_role = entry.pop("writeRole")
-                        entry["canWrite"] = entry["writable"] and auth.allows(scopes, write_role)
+                        entry["canWrite"] = (entry["writable"] and not self._anonymous    # no writes without login
+                                             and auth.allows(scopes, write_role))
                         values[name] = entry
                 return self._send_json(200, values)
             if route.startswith("/values/") and method == "PUT":
-                auth.require(self.headers, auth.VIEW)
+                self._require(auth.VIEW)
                 name = route[len("/values/"):]
                 spec = datalayer.registry.spec(name)
                 if spec is None:
                     return self._problem(404, "Write rejected", "unknown node " + name)
-                auth.require(self.headers, spec.write_role)
+                self._require(spec.write_role)
                 body = self._read_json()
                 if not isinstance(body, dict) or "value" not in body:
                     return self._problem(400, "Body must be {\"value\": ...}")
@@ -449,13 +532,13 @@ def _make_handler(store, datalayer, manager):
                 return self._send_json(200, {"name": name, "value": value})
 
             if route == "/controllers" and method == "GET":
-                auth.require(self.headers, auth.VIEW)
+                self._require(auth.VIEW)
                 return self._send_json(200, manager.snapshot())
             if route == "/controllers" and method == "POST":
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 return self._send_json(*add_controller(store, self._read_json()))
             if route == "/discover" and method == "POST":
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 body = self._read_json()
                 host = body.get("host") if isinstance(body, dict) else None
                 if not isinstance(host, str) or not host.strip():
@@ -464,17 +547,17 @@ def _make_handler(store, datalayer, manager):
                 info["localIp"] = ads_link.local_ip_for(host.strip()) or None
                 return self._send_json(200, info)
             if route == "/nodes" and method == "GET":
-                auth.require(self.headers, auth.VIEW)
+                self._require(auth.VIEW)
                 return self._send_json(200, manager.nodes.snapshot(self._query().get("controller")))
             if route in ("/nodes", "/nodes/plan") and method == "POST":
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 return self._send_json(*add_nodes(store, manager, self._read_json(), route == "/nodes/plan"))
             if route == "/nodes/delete" and method == "POST":
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 return self._send_json(*delete_nodes(store, self._read_json()))
             parts = route.strip("/").split("/")
             if len(parts) == 2 and parts[0] == "controllers" and method in ("PUT", "DELETE"):
-                auth.require(self.headers, auth.CONFIGURE)
+                self._require(auth.CONFIGURE)
                 if method == "PUT":
                     return self._send_json(*edit_controller(store, parts[1], self._read_json()))
                 return self._send_json(*delete_controller(store, parts[1]))
@@ -485,7 +568,7 @@ def _make_handler(store, datalayer, manager):
         def _controller_api(self, method, name, rest):
             """PLC browser of one controller; writing = operate, adding a route = configure."""
             needed = {("PUT", "symbol"): auth.OPERATE, ("POST", "route"): auth.CONFIGURE}.get((method, rest), auth.VIEW)
-            auth.require(self.headers, needed)
+            self._require(needed)
             controller = manager.get(name)
             if controller is None:
                 return self._problem(404, "No controller named " + name)

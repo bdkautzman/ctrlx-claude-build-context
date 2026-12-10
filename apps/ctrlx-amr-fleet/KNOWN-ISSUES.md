@@ -367,6 +367,9 @@ Logbook (no error lines) checked with each new version.
 
 ## Not tested yet
 
+* **1.3.0** (2026-12-09, kit.js / kit.css of template 0.10.0: connection-lost dialog, no Data Layer pill,
+  `Kit.confirm`): `check.sh` and `ui_check` admin + `--role reader` locally; clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both
+  (RSS 38.9 / 52.1 MB). The dialog at a real network loss (cable, VPN) is not seen yet. The FOSS list in these snaps still names ctrlx-fbs 2.5.1 (shipped: 2.7.0, gotchas #118); fixed with the next version (user, 2026-12-10).
 * **1.2.0** (2026-11-15, kit.js / kit.css of template 0.8.0: the user button with Log out, the "View only" pill, the
   top bar divider): `check.sh`, `ui_check` admin + `--role reader` (login, account dialog, anonymous view, 390 px)
   locally and the user's look through the dev proxy; on the X7 and X3 since 2026-11-15 (33) - not through IXON (the

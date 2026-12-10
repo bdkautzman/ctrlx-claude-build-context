@@ -35,7 +35,7 @@ ctrlX OS 4.6 app (snap, `core24`) written in Python:
 | `src/app/dev_login.py` | dev only (`run-local.sh --login`): stand-in for the ctrlX login with fixed dev users |
 | `src/app/settings_store.py` | load/validate/persist/watch settings in app data |
 | `src/app/appdata_commands.py` | Solutions save/load phases |
-| `www/` | web UI (plain HTML/JS/CSS, no CDN): `index.html` + `app.js` + `style.css` = this app's page; `kit.js` + `kit.css` = the kit's shared parts (leave them as they are); `widgets.js` + `widget.svg` = home screen widget |
+| `www/` | web UI (plain HTML/JS/CSS, no CDN): `index.html` + `app.js` + `style.css` = this app's page; `kit.js` + `kit.css` = the kit's shared parts, the same in every app (leave them as they are); `kit-gallery.html` + `kit-gallery.js` = all kit parts on one page with their class names (template only, development: `/ctrlx-acme-template/kit-gallery.html`); `vendor/` = uPlot 1.6.32 for `Kit.chart` (MIT, in `fossinfo.json`, part of the kit: copied like kit.js); `widgets.js` + `widget.svg` = home screen widget |
 | `validation/` | slot/plug, unix socket, port descriptions (Bosch app validation) |
 | `tests/` | unit tests incl. a fake `ctrlxdatalayer`; `ui_scenario.py` for `tools/ui_check.py` |
 
@@ -43,7 +43,7 @@ ctrlX OS 4.6 app (snap, `core24`) written in Python:
 
 ```bash
 python3 -m unittest discover -s tests -t .     # tests, any PC
-./run-local.sh                                  # http://127.0.0.1:8080/ctrlx-acme-template/
+./run-local.sh                                  # http://127.0.0.1:8080/ctrlx-acme-template/  (UI kit: .../kit-gallery.html)
 #   there: Alt+click an element -> note in .dev/feedback.json; skill /ui-feedback fixes the notes (dev only)
 APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh        # the same, reachable through the VM's port forwarding
 ./run-local.sh --login                          # like a page opened without the ctrlX menu: the login screen

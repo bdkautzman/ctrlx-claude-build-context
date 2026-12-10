@@ -2,6 +2,23 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 1.3.0 (2026-12-09)
+
+- Replace a map / upload one that is there already: asks with `Kit.confirm` instead of the browser's `confirm()`.
+- The status refresh retries every 3 s while the connection is lost (the dialog) and goes on by itself after it.
+- **UI kit of template 0.10.0** (one kit basis for every app, the user's request 2026-12-09): `www/kit.js`,
+  `www/kit.css` and `www/vendor/` (uPlot 1.6.32, MIT, listed in `fossinfo.json`; loaded only for a chart) are the
+  template's, byte for byte; the app's own `style.css` lost every rule the kit has now. A **lost connection** to the
+  controller is a dialog over the whole page (it names the controller's address and asks to check that it is
+  reachable; nothing under it can be used; it closes by itself once the app answers) instead of the red banner, and
+  the polls pause meanwhile. **No "Data Layer" pill** in the top bar and no tutorial step for it. A disabled button
+  no longer highlights under the mouse; the text in pills and badges is centered on the letters.
+
+Tested: `tools/check.sh`, `ui_check` admin + `--role reader` locally (headless); the user's UI check OK (2026-12-09).
+Clean builds amd64 + arm64 2026-12-10, installed with `--service` on the **X7** (amd64) and the **X3** (arm64): state
+running, heartbeat counting, settings kept, log clean, device back in OPERATING, `ui_check --device` OK on both.
+RSS a few minutes after the start: 38.9 MB (X7), 52.1 MB (X3).
+
 ## 1.2.1 (2026-12-01)
 
 - **Memory leak fixed: every Data Layer read of one of the app's nodes leaked ~70 B of native memory**

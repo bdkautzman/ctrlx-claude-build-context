@@ -327,9 +327,13 @@ def map_file(ui):
             page.wait_for_function("/uploaded/.test(document.getElementById('map-upload-note').textContent)")
             assert page.input_value("#f-map-file") == "UI_test_hall.txt"
             assert "UI test hall.txt uploaded as UI_test_hall.txt" in page.inner_text("#map-upload-note")
-            page.once("dialog", lambda d: d.accept() if "Replace" in d.message else d.dismiss())
             page.evaluate("document.getElementById('map-upload-note').textContent = ''")
-            page.set_input_files("#map-upload-file", hall)              # again: replace after the question
+            page.set_input_files("#map-upload-file", hall)              # again: replace after the question (Kit.confirm)
+            page.locator("#confirm-dialog[open]").wait_for()
+            assert page.inner_text("#confirm-title") == "Replace the map?", page.inner_text("#confirm-title")
+            assert "UI_test_hall.txt" in page.inner_text("#confirm-list")
+            ui.shot("map-replace", page.locator("#confirm-dialog"))
+            page.click("#confirm-ok")
             page.wait_for_function("/uploaded/.test(document.getElementById('map-upload-note').textContent)")
         assert page.locator("#map-upload-errors").is_hidden()
         page.evaluate("document.getElementById('f-map-file').closest('fieldset').scrollIntoView()")

@@ -87,12 +87,12 @@ def run(ui):
     row22 = detail.locator("table.ports tr", has_text="tcp/22")
     if row22.count():
         row22.get_by_role("button", name="Expected").click()
-        page.locator("#res-hosts td.detail table.ports tr", has_text="tcp/22").locator(".badge.ok").wait_for()
+        page.locator("#res-hosts td.detail table.ports tr", has_text="tcp/22").locator(".badge.badge-ok").wait_for()
         settings = ui.api("GET", "/settings")
         assert any("tcp/22" in e["ports"] for e in settings["lists"]["whitelist"]), "whitelist entry added"
-    page.click('.seg-btn[data-filter="forbidden"]')
+    page.click('.btn-seg[data-filter="forbidden"]')
     ui.shot("results-forbidden")
-    page.click('.seg-btn[data-filter="all"]')
+    page.click('.btn-seg[data-filter="all"]')
 
     # downloads through fetch() + Authorization (PDF, CSV)
     for button, ext, magic in (("#btn-res-pdf", ".pdf", b"%PDF-"), ("#btn-res-csv", ".csv", b"\xef\xbb\xbfscan,")):

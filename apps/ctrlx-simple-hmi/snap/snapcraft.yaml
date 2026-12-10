@@ -12,7 +12,7 @@
 
 name: ctrlx-simple-hmi
 title: Simple HMI
-version: 0.2.2
+version: 0.3.0
 license: MIT          # SPDX id - the same as APP_LICENSE in src/app/config.py and the LICENSE file (tests/test_about.py)
 summary: ctrlX OS app template with web UI, Data Layer nodes and app-data settings
 description: |

@@ -122,9 +122,10 @@ def widget(ui):
     page.route(url, lambda route: route.fulfill(status=200, content_type="text/html", body=WIDGET_PAGE))
     page.add_init_script("sessionStorage.setItem('idm_token', {})".format(json.dumps(ui.app.token or "")))
     page.goto(url, wait_until="load")                      # token in sessionStorage first, as in the ctrlX UI
+    rows = 2 if ui.local else 1        # locally this device + the fake cores; a device may have no other core (the X7)
     page.wait_for_function(
-        "(() => { const w = document.querySelector('ctrlx-core-connector-widget');"
-        " return w && w.shadowRoot && w.shadowRoot.querySelectorAll('li').length >= 2; })()")
+        "(n) => { const w = document.querySelector('ctrlx-core-connector-widget');"
+        " return w && w.shadowRoot && w.shadowRoot.querySelectorAll('li').length >= n; }", arg=rows)
     path = ui.out + "/{}-widget.png".format(ui.prefix)
     page.locator("#tile").screenshot(path=path)
     ui.shots.append(path)
@@ -147,8 +148,10 @@ def browse_device(ui):
     ui.shot("browse")
     if page.locator("#btn-add-node").is_visible():         # KVD runs on this device: its controls (nothing is changed)
         assert page.inner_text("#kvd-pill") == "Editable"
-        kvd_nodes = sorted(p for p in ui.api("GET", "/cores/_local/kvd").get("nodes") or [] if "*" not in p)
-        if kvd_nodes:                                      # open one through the address field (may be in a folder)
+        kvd = ui.api("GET", "/cores/_local/kvd")
+        kvd_nodes = sorted(p for p in kvd.get("nodes") or [] if "*" not in p)
+        if kvd_nodes and kvd.get("running"):               # open one through the address field (may be in a folder);
+            # a stopped KVD (installed, not running - the X7 2026-12-10) has none of its nodes in the Data Layer
             page.fill("#goto", kvd_nodes[0])
             page.press("#goto", "Enter")
             row = page.locator('.row.selected[data-path="{}"]'.format(kvd_nodes[0]))

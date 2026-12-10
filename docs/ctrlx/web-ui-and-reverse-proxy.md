@@ -170,11 +170,11 @@ the proxy pass decoded claims as headers (format not verified in this kit - see 
 
 What every app of the kit built the same way lives there instead of in each `app.js` (the user's request
 2026-11-07: features several apps need are built once, in the kit): token handling and `Kit.api` (with the
-request limit), `Kit.download` / `Kit.upload`, `Kit.refreshStatus` (title, version, Data Layer pill, role pill,
-`data-role` elements), the **settings drawer** (`Kit.setupSettings`: form generated from `GET /settings/meta`,
+request limit), `Kit.download` / `Kit.upload`, `Kit.refreshStatus` (title, version, role pill, `data-role`
+elements), the connection-lost dialog (below), the **settings drawer** (`Kit.setupSettings`: form generated from `GET /settings/meta`,
 slides in from the right, configure role only), the **help menu + tutorial** (`Kit.setupHelp(steps)`: a card that
 steps through the page's controls and rings each one, "Show me" actions, ← → keys; from ctrlx-amr-fleet and
-ctrlx-core-connector), `Kit.ready`, `Kit.poll` (skips while the tab is hidden), icons (`Kit.icon`, `<use href="#i-...">`),
+ctrlx-core-connector), `Kit.ready`, `Kit.poll` (skips while the tab is hidden or the connection is lost), icons (`Kit.icon`, `<use href="#i-...">`),
 the login screen, log out and the anonymous view (template 0.7.0, "Login and remote access" above).
 The list of functions is at the top of `kit.js`.
 
@@ -199,6 +199,40 @@ Since 2026-11-09 (user's request):
 
 * An app keeps its own code in `app.js` / `style.css` and leaves `kit.js` / `kit.css` as they came from the
   template, so a newer version can be copied over. Something every app needs → change it in the template.
+* **One kit basis** (user's request 2026-12-09, `decisions.md`): `kit.js` / `kit.css` are the same files in every app;
+  an app builds its own parts on top of them and never repeats or overrides a kit rule in `style.css` (a kit fix then
+  reaches every app by copying the two files). Before an app builds a table, a status badge, key figures, segmented
+  buttons, a toolbar, a meter, a note or an "Are you sure?" question, it uses the kit's: **`www/kit-gallery.html`** of
+  the template shows every part with its class names, light and dark (`./run-local.sh`, then
+  `/<snap>/kit-gallery.html`). A part a second app needs goes into the kit (and the gallery), not into a second
+  `style.css`.
+* Kit parts of template 0.10.0 (from the apps): `table.data` in `.table-wrap` (+ `.num`, `tr.clickable`,
+  `tr.selected`, `.empty-state`, `Kit.setupSortable`), `.toolbar`, `.stats` / `.stat`, `.badge` (in tables and lists;
+  `.pill` is the top bar's), `.tab-count`, `.seg` + `.btn-seg` (`aria-pressed`), `.btn-danger`, `.btn-square`,
+  `.with-button`, `.meter`, `.note` / `.note-info`, `.banner-warn`, `pre.code`, `Kit.confirm` (never the browser's
+  `confirm()`), `Kit.fmtTime` / `fmtBytes` / `f32` / `cssColor` / `svg`, and **`Kit.chart`** (user's request
+  2026-12-09, from the System Analyzer): a chart with uPlot in `www/vendor/` (part of the kit, copied with it; the
+  app lists uPlot in its `fossinfo.json` like the template). An app doesn't call uPlot itself. Every chart has its
+  buttons at its own top right (user's notes 2026-12-09): Start | Pause for a chart over time, Reset zoom (an icon)
+  for every chart; an app doesn't build its own zoom-out or live/pause buttons. An app that fetches the zoomed range
+  itself (the System Analyzer) takes the drag with `onZoom(from, to)`, gets Reset zoom with `setZoomed(true)` and
+  `onZoom(null, null)`, and ties several charts' cursors with `sync`. All seven apps use the kit as it is since
+  2026-12-09. One exception, the user's choice 2026-12-09: the Simple HMI draws its axis charts itself (uPlot from
+  `vendor/`, legend look from kit.css `.uplot`) because its Start / Pause belong in the axis' head row with its zoom
+  in / out and options buttons, not at the chart's top right.
+* **A lost connection is a modal dialog, never a banner** (user's request 2026-12-09): kit.js notices it on every
+  request (no answer; a 502/503/504 that is not the app's own JSON = the reverse proxy, the app's socket is gone;
+  HTML where the API answers JSON = no route, gotchas #38), checks again after 1.5 s, then covers the page with a
+  dialog that names the controller's address (`location.hostname`) and what to check; it retries every 3 s and
+  closes when the app answers (`kit:online`). An app's own 502/503/504 problem JSON (a PLC or a camera not
+  answering) is an ordinary error, not a lost connection. Apps don't show "Cannot reach the app" themselves:
+  errors with `err.offline` need no banner.
+* No Data Layer pill in the top bar (user's request 2026-12-09, whatever the state): the app's own page shows its
+  Data Layer state where it matters (the template: the Overview's status card).
+* A disabled button doesn't highlight under the mouse (user's UI note 2026-12-09): kit.css hovers only
+  `:where(:not(:disabled))`. An app's own button class with a hover color in `style.css` does the same
+  (`.btn-x:where(:not(:disabled)):hover`); `:where()` keeps the specificity of a plain `:hover`, so the app's rule
+  still wins over kit.css.
 * `index.html` holds the markup kit.js works with (top bar buttons, help menu, drawer); its comments name the ids.
 * An app needs its own control in the drawer (a list editor, a file upload, a "Discover" button): `Kit.setupSettings`
   `field(path, rule, def, id)` returns it for one setting, `afterBuild` / `onLoaded` / `beforeSave` / `onRevert` add

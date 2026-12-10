@@ -2,7 +2,8 @@
 // Parameters, Status and a chart of its actual position. Plain JS, no build step, no CDN (devices are often offline).
 // The Alarms and Recipes pages are in alarms.js and recipes.js: they get the values of every refresh through the
 // event "hmi:update" ({snap, cfg}) and the helpers in window.SimpleHmi.
-// Charts: uPlot (vendor/, MIT).
+// Charts: this page's own uPlot chart (vendor/, MIT), not Kit.chart: zoom in / out, Start / Pause and the chart options
+// in one row in the axis' head (the user's request 2026-12-09); a drag zooms in and holds the picture.
 // Data: GET /hmi?since=<seq> every POLL_MS - the values of both axes and only the chart points after <seq>
 // (src/app/hmi.py reads the PLC every plc.sampleIntervalMs). Writes: PUT /hmi/<axis>/<value> (operate role; view
 // users see the same page with the controls disabled).
@@ -29,12 +30,8 @@
   const axes = {};              // axis id -> {axis, node, parts, chart, view, ...}
 
   // ---- numbers ---------------------------------------------------------------------------------------------------
-  // PLC REALs (float32) with the fewest digits that give the same float32: 0.1, not 0.10000000149011612
-  function f32(x) {
-    if (typeof x !== "number" || !isFinite(x)) return x;
-    for (let p = 1; p <= 9; p++) { const s = Number(x.toPrecision(p)); if (Math.fround(s) === x) return s; }
-    return x;
-  }
+  // PLC REALs (float32) with the fewest digits that give the same float32: 0.1, not 0.10000000149011612 (kit.js)
+  const f32 = Kit.f32;
   const fmtNum = (v) => (v === null || v === undefined ? "–" : String(Number(f32(v).toFixed(3))));
   const two = (n) => String(n).padStart(2, "0");
   function fmtStamp(sec) {
@@ -44,7 +41,7 @@
 
   // ---- this browser's chart options --------------------------------------------------------------------------------
   function loadView(id) {
-    const view = { window: 60, live: true, end: null, yAuto: true, yMin: 0, yMax: 360 };
+    const view = { window: 60, live: true, end: null, yAuto: true, yMin: 0, yMax: 360 };   // live / end: not kept
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY + id) || "{}");
       if (WINDOWS.includes(saved.window)) view.window = saved.window;
@@ -68,8 +65,9 @@
     parts.title.textContent = axis.title;
     node.setAttribute("aria-labelledby", parts.title.id);
     parts.tools.setAttribute("aria-label", axis.title + " chart");
-    for (const [part, label] of [["zoomIn", "Zoom in"], ["zoomOut", "Zoom out"], ["play", "Live"], ["pause", "Pause"],
-      ["edit", "Chart options"]]) parts[part].setAttribute("aria-label", label + " (" + axis.title + ")");
+    for (const [part, label] of [["zoomIn", "Zoom in"], ["zoomOut", "Zoom out"], ["play", "Start"], ["pause", "Pause"],
+      ["edit", "Chart options"]])
+      parts[part].setAttribute("aria-label", label + " (" + axis.title + ")");
     parts.mode.setAttribute("aria-labelledby", parts.modeLabel.id + " " + parts.modeValue.id);
     parts.modeMenu.setAttribute("aria-labelledby", parts.modeLabel.id);
     parts.positionLabel.htmlFor = parts.position.id;
@@ -359,20 +357,18 @@
       drawCharts();
       document.dispatchEvent(new CustomEvent("hmi:update", { detail: { snap: s, cfg } }));
     } catch (e) {
-      // kit.js shows "Cannot reach the app" (or the login): the next poll tries again
+      // kit.js shows the login, or its dialog while the connection is lost: the next poll tries again
     } finally {
       busy = false;
     }
   }
 
-  // ---- charts --------------------------------------------------------------------------------------------------------------
-  const probe = el("span", { hidden: true });
-  document.body.append(probe);
-  function cssColor(name) { probe.style.color = "var(" + name + ")"; return getComputedStyle(probe).color; }
+  // ---- charts: this page's own uPlot chart (vendor/, MIT), not Kit.chart - its Start / Pause sit in the axis' head row
+  // with zoom in / out and the options (the user's request 2026-12-09); look and legend from kit.css (.uplot)
   let ink = {};
   function readInk() {
     const before = JSON.stringify(ink);
-    ink = { muted: cssColor("--muted"), line: cssColor("--line"), accent: cssColor("--accent") };
+    ink = { muted: Kit.cssColor("--muted"), line: Kit.cssColor("--line"), accent: Kit.cssColor("--accent") };
     return JSON.stringify(ink) !== before;
   }
   readInk();
@@ -413,7 +409,7 @@
       ],
       legend: { live: true, markers: { width: 0, fill: () => ink.accent } },   // a filled dot in the line's color
       hooks: {
-        // drag across the chart: zoom into that range (and hold it)
+        // drag across the chart: zoom into that range and hold it (Start goes back to the chosen range, live)
         setSelect: [(u) => {
           if (u.select.width > 4) {
             const t0 = u.posToVal(u.select.left, "x"), t1 = u.posToVal(u.select.left + u.select.width, "x");
@@ -431,6 +427,10 @@
   function drawChart(a, force) {
     const node = a.parts.chart;
     if (node.offsetParent === null) return;          // another page is shown
+    if (!buf.t.length) {                             // nothing yet: a line of text instead of an empty frame
+      if (!a.chart && !node.querySelector(".chart-empty")) node.replaceChildren(el("p", { class: "chart-empty", text: "No values from the PLC yet." }));
+      return;
+    }
     const data = [buf.t, buf[a.axis.id]];
     if (!a.chart) {
       node.replaceChildren();
@@ -440,7 +440,7 @@
     if (a.view.live || force) a.chart.setData(data);   // held: the picture stays as it is
   }
   function drawCharts() { for (const a of Object.values(axes)) drawChart(a, false); }
-  function rebuildCharts() {
+  function rebuildCharts() {                           // new colors or settings (the series label)
     for (const a of Object.values(axes)) { if (a.chart) { a.chart.destroy(); a.chart = null; } }
     drawCharts();
   }
@@ -455,7 +455,7 @@
     }
   });
 
-  // ---- chart tools: zoom in/out, live/pause, options ------------------------------------------------------------------
+  // ---- chart tools in the axis' head: zoom in / out, Start / Pause, options ---------------------------------------------
   function updateTools(a) {
     const p = a.parts, w = a.view.window;
     p.zoomIn.disabled = w <= WINDOWS[0];
@@ -642,10 +642,10 @@
       text: "Filled: TRUE in the PLC. While Error is TRUE, its number and text are shown below the lamps." },
     { title: "Chart", target: () => $("master-chart"),
       text: "The actual position over time; the last 10 minutes are kept. Point at the line for the value, drag across the " +
-        "chart to zoom into a range." },
+        "chart to zoom into a range (the chart then holds; Start goes back)." },
     { title: "Chart tools", target: () => $("master-tools"),
-      text: "Zoom in and out (10 s … 10 min), Live: the chart follows the PLC, Pause: it holds the picture while the values " +
-        "keep coming, and the pencil: time range and value axis (this browser keeps them)." },
+      text: "Zoom in and out (10 s … 10 min), Start: the chart follows the PLC, Pause: it holds the picture while the " +
+        "values keep coming, and the pencil: time range and value axis (this browser keeps them)." },
     { title: "Alarms", target: () => $("tab-alarms"), act: () => { location.hash = "#alarms"; },
       text: () => "Per axis an error while the PLC's Error variable is TRUE and a warning while the velocity setpoint is " +
         "above the limit. An error stays in the list until it is gone and acknowledged" +
@@ -668,8 +668,6 @@
         "logs you in with your ctrlX user for more."
         : can("operate") ? "Operator: you may use Reset, Mode and the parameters, but not change the app's settings."
         : "View only: you see the axes, but can't change anything. Ask an administrator for more." },
-    { title: "Data Layer", target: () => $("conn"),
-      text: "The connection of this app to the ctrlX Data Layer, through which it reads and writes the PLC variables." },
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode. Each browser keeps its own choice." },
     { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),

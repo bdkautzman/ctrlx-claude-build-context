@@ -4,11 +4,11 @@
 "use strict";
 
 (function () {
-  const { $, el, api, can, fmtDuration } = window.Kit;
+  const { $, el, api, can, fmtDuration, f32 } = window.Kit;
 
   // ---- status --------------------------------------------------------------
   async function refreshStatus() {
-    const s = await Kit.refreshStatus();   // title, version, Data Layer pill, role pill, [data-role] elements
+    const s = await Kit.refreshStatus();   // title, version, role pill, [data-role] elements
     if (!s) return;
     $("st-uptime").textContent = fmtDuration(s.uptimeSeconds);
     $("st-source").textContent = s.settings.source;
@@ -24,11 +24,6 @@
   // 0.10000000149011612 for 0.1, the PLC shows 0.1. Arrays as JSON. int64/uint64 above 2^53 lose digits in the
   // browser (JavaScript numbers): don't edit such values here.
   const isArray = (type) => type.startsWith("array-of-");
-  function f32(x) {
-    if (typeof x !== "number" || !isFinite(x)) return x;
-    for (let p = 1; p <= 9; p++) { const s = Number(x.toPrecision(p)); if (Math.fround(s) === x) return s; }
-    return x;
-  }
   function show(type, value) {
     const elemType = isArray(type) ? type.slice(9) : type;
     const one = (x) => (elemType === "float32" ? f32(x) : x);
@@ -122,8 +117,6 @@
         "user button logs you in with your ctrlX user for more."
         : can("operate") ? "Operator: you may change values and run the app, but not change its settings."
         : "View only: you see the app's data, but can't change anything. Ask an administrator for more." },
-    { title: "Data Layer", target: () => $("conn"),
-      text: "The connection of this app to the ctrlX Data Layer." },
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode. Each browser keeps its own choice. The colors of both " +
         "modes are set in Settings → Styling (by users who may change settings)." },
@@ -142,7 +135,7 @@
     await refreshValues();
     Kit.ready();                                   // for tools/ui_check.py (screenshots wait for it)
     if (location.hash === "#settings") settings.open();
-    setInterval(() => { if (Kit.hasSession) refreshStatus(); }, 5000);   // not while the login screen waits
+    Kit.poll(refreshStatus, 5000);                 // not while the login screen waits or the connection is lost
     Kit.poll(refreshValues, 2000);
     // logged in, logged out, anonymous view (kit.js): the role and with it the controls change at once
     document.addEventListener("kit:session", () => { refreshStatus(); refreshValues(); });

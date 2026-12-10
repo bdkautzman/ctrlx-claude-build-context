@@ -354,6 +354,11 @@ In its first 10 minutes the app grows ~92 kB/min by itself: the chart history (`
 
 ## Not tested yet
 
+* **0.3.0** (2026-12-09: kit.js / kit.css of template 0.10.0, Start / Pause in the axis' head row): `check.sh` and
+  `ui_check` locally (fake PLC); clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both. X3 with the user's PLC project: values
+  read (ModeAB, 5 rpm, gear ratio 2), both charts draw (position 0, axes at rest), zoom / Start / Pause / pencil in one
+  row; the X7 (no PLC program) shows the same row and an empty chart. RSS 37.2 / 36.0 MB (X3: 6.2 % CPU with the PLC
+  reads). Not tested on a device: the axes moving (no Start of motion), a drag zoom on live data.
 * 0.2.1's fix of issue 18 at a real Data Layer restart (unit test only: the 0.2.1 installs restarted none).
 * A medium pulled out while the recipes are written; a second medium (SD card and USB stick at once).
 * amd64 on a PLC: the X7 has no PLC program - 0.2.0 amd64 there (2026-12-01): install, USB stick `/media/sda1` chosen

@@ -65,6 +65,9 @@ def run(ui):
     assert (page.locator("#values-body tr", has_text="/settings/active").count() == 1) == configure, \
         "settings/active is for the configure role only"
 
+    # no Data Layer pill in the top bar (user's note 2026-12-09); the Overview's status card says the Data Layer state
+    assert page.locator(".topbar", has_text="Data Layer").count() == 0, "no Data Layer pill in the top bar"
+
     if not configure:   # the API refuses settings too (a GET: fine on a device)
         ui.allow_http(403)
         page.evaluate("Kit.api('GET', '/settings').catch(() => null)")
@@ -72,8 +75,12 @@ def run(ui):
     widget(ui)
     theme(ui, configure)
     about(ui)
+    if configure:
+        connection_lost(ui)
     if not ui.local:
         return  # on a device: no changes
+    if ui.role == "admin":
+        gallery(ui)
 
     if operate:  # Data Layer value: Edit -> type -> click "Set"
         setpoint.get_by_role("button", name="Edit").click()
@@ -134,6 +141,18 @@ def run(ui):
         assert page.locator("#drawer.open").count() == 1
         ui.shot("settings-error")
         page.click("#btn-revert")
+        # Reset to defaults asks first (Kit.confirm, a kit dialog over the drawer); Cancel keeps the settings
+        page.click("#btn-defaults")
+        question = page.locator("#confirm-dialog[open]")
+        question.wait_for()
+        assert page.inner_text("#confirm-title") == "Reset to defaults?"
+        assert "btn-danger" in page.get_attribute("#confirm-ok", "class"), "Reset: a red OK button"
+        assert page.evaluate("document.activeElement.id") == "confirm-cancel", "danger: Cancel has the focus"
+        ui.shot("settings-reset-question")
+        page.click("#confirm-cancel")
+        question.wait_for(state="detached")
+        assert page.locator("#drawer.open").count() == 1, "the drawer stays open"
+        assert page.input_value("#f-example-label") == "UI check", "Cancel: not reset"
         page.click("#btn-close-settings")
         page.locator("#drawer.open").wait_for(state="detached")
         page.locator("#values-body td.val", has_text="UI check").wait_for()   # values/label follows the setting
@@ -167,6 +186,7 @@ def run(ui):
     page.click("#btn-tutorial")
     page.locator("#tour:not([hidden])").wait_for()
     ui.shot("tutorial")
+    disabled_hover(ui)
     for _ in range(12):
         if page.locator("#tour").is_hidden():
             break
@@ -175,6 +195,225 @@ def run(ui):
 
     if ui.role == "reader":   # locally the API checks tokens only with --role; last: it allows HTTP 400/401/403/404
         login(ui)
+
+
+def connection_lost(ui):
+    """The browser loses the connection (Playwright offline): a modal dialog over the page names the controller's
+    address, Esc doesn't close it, nothing under it can be clicked, no red banner; back online it closes by itself.
+    Then HTML instead of JSON (no proxy route): "The app is not there". Only the browser's side changes - nothing
+    on a device. Coming back, kit.js asks GET /public/v1/status (the one route without a token): with the anonymous
+    view off (a device's default) the app answers 404 - its own JSON, so "the app is there"."""
+    page = ui.page
+    allowed = 404 in ui.allowed_http
+    ui.allow_http(404)                                   # the probe of kit.js (above), only for this test
+    page.context.set_offline(True)
+    try:
+        page.locator("#conn-dialog[open]").wait_for(timeout=15000)
+        assert page.inner_text("#conn-title") == "No connection to the controller"
+        assert page.evaluate("location.hostname") in page.inner_text("#conn-text"), "names the address"
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+        assert page.locator("#conn-dialog[open]").count() == 1, "Esc does not close it"
+        covered = page.evaluate("""() => [...document.querySelectorAll('.topbar-right button, #tabs a')]
+            .filter((b) => b.offsetParent).every((b) => {
+              const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+              return !b.contains(hit); })""")
+        assert covered, "the page under the dialog can't be clicked"
+        assert page.locator("#banner").is_hidden(), "no banner"
+        page_shot(ui, page, "connection-lost")
+    finally:
+        page.context.set_offline(False)
+    page.locator("#conn-dialog[open]").wait_for(state="detached", timeout=15000)
+    assert page.locator("#banner").is_hidden(), "no banner afterwards"
+
+    # no proxy route any more (the app uninstalled, gotchas #38): the ctrlX UI's HTML where the API answers JSON
+    def html(route):
+        route.fulfill(status=200, content_type="text/html", body="<!DOCTYPE html><title>ctrlX</title>Loading...")
+    for pattern in ("**/api/v1/**", "**/public/v1/**"):
+        page.route(pattern, html)
+    try:
+        page.locator("#conn-dialog[open]").wait_for(timeout=15000)
+        assert page.inner_text("#conn-title") == "The app is not there"
+    finally:
+        for pattern in ("**/api/v1/**", "**/public/v1/**"):
+            page.unroute(pattern)
+    page.locator("#conn-dialog[open]").wait_for(state="detached", timeout=15000)
+    page.wait_for_timeout(500)                           # the probe's answer has come in
+    if not allowed:
+        ui.allowed_http.discard(404)
+
+
+def disabled_hover(ui):
+    """A disabled button doesn't highlight under the mouse (kit.css; the user's UI note 2026-12-09): the tutorial's
+    Back button is disabled on its first step and enabled on the second. Leaves the tutorial on step 2."""
+    page = ui.page
+    prev = page.locator("#tour-prev")
+    bg = lambda: page.evaluate("getComputedStyle(document.getElementById('tour-prev')).backgroundColor")  # noqa: E731
+    assert prev.is_disabled(), "Back on the first step of the tutorial"
+    page.mouse.move(0, 0)
+    plain = bg()
+    prev.hover()
+    assert bg() == plain, "a disabled button highlights under the mouse: " + bg()
+    ui.shot("tutorial-hover-disabled", page.locator("#tour"))
+    page.click("#tour-next")
+    assert prev.is_enabled(), "Back on the second step of the tutorial"
+    page.mouse.move(0, 0)
+    assert bg() == plain
+    prev.hover()
+    assert bg() != plain, "an enabled button highlights under the mouse"
+    page.mouse.move(0, 0)
+
+
+def gallery(ui):
+    """The UI kit gallery (www/kit-gallery.html, development only): every kit part light and dark (full-page
+    screenshots), Kit.chart (zoom, large view), the "app not answering" dialog, Kit.confirm (OK / Esc / danger), the
+    table's filter, sorting and Delete, no hover on disabled buttons."""
+    page = ui.new_page(ui.app.base + "/kit-gallery.html")
+    try:
+        page.wait_for_selector('body[data-ui-ready="true"]')
+        assert page.locator("#icons figure").count() >= 20, "the icons"
+        assert page.locator("#t-body tr").count() == 5 and page.inner_text("#t-body tr:first-child td:first-child") == "Conveyor 1"
+
+        def shot(name):
+            path = ui.out + "/{}-{}.png".format(ui.prefix, name)
+            page.screenshot(path=path, full_page=True)
+            ui.shots.append(path)
+        page.locator("#c-mem .uplot canvas").wait_for()         # uPlot from www/vendor/, loaded on first use
+        page.mouse.move(0, 0)
+        shot("gallery")
+        page.click("#btn-theme")
+        page.locator("html[data-theme=dark]").wait_for(state="attached")
+        page.mouse.move(0, 0)
+        shot("gallery-dark")
+        page.click("#btn-theme")
+        page.locator("html[data-theme=light]").wait_for(state="attached")
+
+        # disabled buttons of every kind: no hover color (kit.css :where(:not(:disabled)):hover)
+        for b in page.locator("#buttons-off button").all():
+            page.mouse.move(0, 0)
+            before = b.evaluate("e => getComputedStyle(e).backgroundColor")
+            b.hover()
+            assert b.evaluate("e => getComputedStyle(e).backgroundColor") == before, "hover on " + b.get_attribute("class")
+
+        # Kit.chart: the legend (time + three series), the event legend; its buttons at the top right (Start | Pause,
+        # Reset zoom); live the picture moves, paused it holds still; a drag zooms in and pauses; Reset zoom, double click
+        assert page.locator("#c-mem .u-legend .u-series").count() == 4
+        assert page.locator("#c-mem .ev-legend .ev-key").count() == 2, "two event labels"
+        assert page.inner_text("#c-mem .ev-legend .ev-key >> nth=0") == "service restarted ×2", "a label twice: ×2"
+        tool = lambda act, chart="#c-mem": page.locator(chart + " .chart-toolbar [data-act={}]".format(act))
+        pressed = lambda act: tool(act).get_attribute("aria-pressed") == "true"
+        assert pressed("start") and not pressed("pause") and tool("reset").is_disabled(), "live, Reset zoom grayed"
+        page.locator("#g-chart").scroll_into_view_if_needed()
+        page.mouse.move(0, 0)
+        picture = lambda: page.evaluate("document.querySelector('#c-mem canvas').toDataURL()")
+        before = picture()
+        page.wait_for_timeout(2600)                              # a new point every 2 s
+        assert picture() != before, "live: the picture moves"
+        tool("pause").click()
+        assert pressed("pause") and not pressed("start")
+        page.mouse.move(0, 0)
+        before = picture()
+        page.wait_for_timeout(2600)
+        assert picture() == before, "paused: the picture holds still"
+        tool("start").click()
+        assert pressed("start")
+        box = page.locator("#c-mem .u-over").bounding_box()
+        y = box["y"] + box["height"] / 2
+
+        def drag():
+            page.mouse.move(box["x"] + box["width"] * 0.3, y)
+            page.mouse.down()
+            page.mouse.move(box["x"] + box["width"] * 0.6, y, steps=6)
+            page.mouse.up()
+            page.wait_for_function("!document.querySelector('#c-mem [data-act=reset]').disabled", timeout=3000)
+        drag()
+        assert pressed("pause"), "a zoom pauses the chart"
+        tool("reset").click()
+        assert tool("reset").is_disabled() and pressed("pause"), "Reset zoom: still paused"
+        drag()
+        page.dblclick("#c-mem .u-over")
+        page.wait_for_function("document.querySelector('#c-mem [data-act=reset]').disabled", timeout=3000)
+        tool("start").click()
+        assert pressed("start")
+        # a status refresh with the same page colors keeps the chart (no "kit:style", no rebuild: the cursor stays)
+        page.evaluate("document.querySelector('#c-mem canvas').dataset.probe = '1'")
+        page.evaluate("Kit.refreshStatus()")
+        page.wait_for_timeout(500)
+        assert page.locator("#c-mem canvas[data-probe='1']").count() == 1, "the chart was rebuilt by a status refresh"
+        # the mouse at an event line: a box with its label, time and text (found by moving along the chart; paused,
+        # so the line doesn't move away from the mouse with the next point)
+        tool("pause").click()
+        tip = page.locator("#c-mem .ev-tip")
+        y = box["y"] + box["height"] / 2
+        x = box["x"] + box["width"] - 1
+        while x > box["x"] and not tip.is_visible():
+            page.mouse.move(x, y)
+            x -= 3
+        assert tip.is_visible(), "no event box at an event line"
+        text = tip.inner_text()
+        assert "null" not in text and text.strip(), "event box: " + repr(text)
+        page.mouse.move(0, 0)
+        tool("start").click()
+        # a chart that is not over time: Reset zoom only, the x label from the app
+        assert page.locator("#c-cam .chart-toolbar [data-act]").count() == 1 and tool("reset", "#c-cam").count() == 1
+        assert page.locator("#c-cam .u-legend .u-series").first.inner_text().startswith("Master")
+        page.click("#g-chart .chart-expand")
+        page.locator("#chart-view[open] #chart-view-plot canvas").wait_for()
+        assert page.inner_text("#chart-view-title") == "Memory of three services (example)"
+        assert page.locator("#chart-view .chart-toolbar [data-act]").count() == 3, "the large view has the buttons too"
+        page.mouse.move(0, 0)
+        path = ui.out + "/{}-gallery-chart-large.png".format(ui.prefix)
+        page.screenshot(path=path)
+        ui.shots.append(path)
+        page.keyboard.press("Escape")
+        page.locator("#chart-view[open]").wait_for(state="detached")
+
+        # the app not answering (the gallery fakes 502 from the proxy for 10 s): the dialog, then closed by itself
+        page.click("#n-noapp")
+        page.locator("#conn-dialog[open]").wait_for(timeout=10000)
+        assert page.inner_text("#conn-title") == "The app is not answering" and "HTTP 502" in page.inner_text("#conn-text")
+        path = ui.out + "/{}-gallery-conn-noapp.png".format(ui.prefix)
+        page.screenshot(path=path)
+        ui.shots.append(path)
+        page.locator("#conn-dialog[open]").wait_for(state="detached", timeout=20000)
+
+        # Kit.confirm: OK, Esc, danger
+        page.click("#d-ask")
+        page.locator("#confirm-dialog[open]").wait_for()
+        assert page.locator("#confirm-list li").count() == 2 and page.inner_text("#confirm-ok") == "Apply"
+        assert "btn-danger" not in page.get_attribute("#confirm-ok", "class")
+        page.click("#confirm-ok")
+        page.locator("#confirm-dialog[open]").wait_for(state="detached")
+        assert page.inner_text("#d-answer") == "OK (Apply)"
+        page.click("#d-delete")
+        page.locator("#confirm-dialog[open]").wait_for()
+        assert page.locator("#confirm-list").is_hidden(), "no list without items"
+        assert page.evaluate("document.activeElement.id") == "confirm-cancel"
+        path = ui.out + "/{}-gallery-confirm.png".format(ui.prefix)
+        page.screenshot(path=path)
+        ui.shots.append(path)
+        page.keyboard.press("Escape")
+        page.locator("#confirm-dialog[open]").wait_for(state="detached")
+        assert page.inner_text("#d-answer") == "Cancel"
+
+        # the table: filter by text and state, sort, Delete asks first
+        page.fill("#t-search", "conveyor")
+        assert page.locator("#t-body tr").count() == 2
+        page.fill("#t-search", "nothing like this")
+        assert page.locator("#t-body tr").count() == 0 and page.locator("#t-empty").is_visible()
+        page.fill("#t-search", "")
+        page.click("#t-state [data-state=failed]")
+        assert page.locator("#t-body tr").count() == 1 and page.get_attribute("#t-state [data-state=failed]", "aria-pressed") == "true"
+        page.click("#t-state [data-state='']")
+        page.click("#t-table th[data-sort=bytes]")              # numbers: high to low first
+        assert page.inner_text("#t-body tr:first-child td:first-child") == "Press"
+        page.click("#t-body tr:first-child [aria-label='Delete Press']")
+        page.locator("#confirm-dialog[open]").wait_for()
+        page.click("#confirm-ok")
+        page.locator("#confirm-dialog[open]").wait_for(state="detached")
+        assert page.locator("#t-body tr", has_text="Press").count() == 0, "deleted after OK"
+    finally:
+        page.close()
 
 
 def theme(ui, configure):

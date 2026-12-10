@@ -1,5 +1,6 @@
 // ADS Connector - helpers of its pages (index.html, browse.html). The kit's shared UI parts (token + API calls,
-// roles, settings drawer, help menu + tutorial, About, light/dark) are in kit.js, loaded before this file.
+// roles, settings drawer, help menu + tutorial, About, light/dark, the login screen, the lost-connection dialog) are in
+// kit.js, loaded before this file.
 "use strict";
 
 window.ADS = (function () {
@@ -8,12 +9,8 @@ window.ADS = (function () {
     if (!name) return "";
     return { RUN: "st-run", STOP: "st-stop", CONFIG: "st-config" }[name] || "st-other";
   }
-  // float32 (PLC REAL) with the fewest digits that give the same float32: 0.1, not 0.10000000149011612
-  function f32(x) {
-    if (typeof x !== "number" || !isFinite(x)) return x;
-    for (let p = 1; p <= 9; p++) { const s = Number(x.toPrecision(p)); if (Math.fround(s) === x) return s; }
-    return x;
-  }
+  // float32 (PLC REAL) with the fewest digits that give the same float32: 0.1, not 0.10000000149011612 (kit.js)
+  const f32 = Kit.f32;
   function fmtScalar(v) {
     if (typeof v === "string") return v === "" ? '""' : v;
     if (v === null || v === undefined) return "–";

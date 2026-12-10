@@ -12,6 +12,7 @@ forwarding (amd64, QEMU NAT 10.0.2.15). Since 2026-11-04 also **ctrlX COREplus X
 app 0.1.0 with Aravis 0.8.30 (Ubuntu 24.04), PyGObject 3.48.2, OpenCV 4.14.0.94, numpy 2.3.5, zxing-cpp 3.1.1.
 Installed now (last recorded): 0.3.0 on the COREvirtual since 2026-11-12 (simulated camera; 19 "Not tested yet");
 X3: 0.3.0 since 2026-11-12 (simulated; the real camera for one test); X7: 0.2.0, holds the camera.
+Update 2026-12-10: 0.5.0 on the X7 (camera 192.168.1.18 not reachable that night, 33) and the X3 (simulated).
 
 ## Overview
 
@@ -49,6 +50,7 @@ X3: 0.3.0 since 2026-11-12 (simulated; the real camera for one test); X7: 0.2.0,
 | 30 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.4.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
 | 31 | Anonymous view (setting `access.anonymousView`, 0.4.0): everyone who reaches the device's web server sees the reader state, the newest result and the history with their images (also the full-size PNG) and the mounted media without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 | 32 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.4.1 (`frees_request` of template 0.9.0), see 32 | - |
+| 33 | Version 0.5.0 (kit 0.10.0) on the X7 + X3 2026-12-10; the X7's camera not reachable, no image tested | partly tested (2026-12-10) | see 33 |
 
 ## 1. Software trigger of the STC-MCS500POE produces no frame (open)
 
@@ -561,6 +563,19 @@ Logbook (no error lines) checked with each new version.
 ../../tools/ctrlx.py --device x7 ssh 'grep RssAnon /proc/$(systemctl show -p MainPID --value snap.ctrlx-barcode-reader.service.service)/status'
 ../../tools/ctrlx.py --device x7 dl-read ctrlx-barcode-reader/status/heartbeat      # one read; repeat a few thousand times
 ```
+
+## 33. Version 0.5.0 on the devices (2026-12-09, devices 2026-12-10)
+
+kit.js / kit.css of template 0.10.0 (one kit basis for every app): the connection-lost dialog instead of the red
+banner, no Data Layer pill, the history as a kit `table.data`, result `.badge`, History `.tab-count`. Tested with
+`check.sh` and `ui_check` admin + `--role reader` locally. **2026-12-10**: clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both.
+The first clean amd64 build failed in part `debs`: `apt-get download` got 404 for libicu74 74.2-1ubuntu3.2 (the build
+VM's package lists were 8 days old, Ubuntu had replaced it with 3.3; gotchas #130); after `sudo apt-get update` both
+snaps ship 74.2-1ubuntu3.3 (`usr/share/ctrlx-barcode-reader/debs.txt`). arm64 snap: no non-aarch64 ELF file, 62.1 MB.
+**X7: the camera 192.168.1.18 was not reachable** ("Can't connect to device at address", every 33 s) - 0.4.1 logged
+the same before the update, so the camera is off or unplugged; no image tested with 0.5.0. X3: simulated camera.
+RSS 74.8 MB (X7, camera closed) / 72.5 MB (X3, simulated). The FOSS list still names libicu74 74.2-1ubuntu3.1 and
+ctrlx-fbs 2.5.1 (shipped: 3.3 and 2.7.0); fixed with the next version (user, 2026-12-10). Open: an image with the real camera, the dialog at a real network loss.
 
 ## Diagnostics (how the findings were made)
 

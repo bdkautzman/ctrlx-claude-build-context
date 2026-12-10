@@ -16,7 +16,8 @@
 .axis-commands h3 + .btn { margin-top: 0; }
 .axis-commands h3:not(:first-child) { margin-top: 18px; }
 
-/* chart tools: wide round buttons as on the original HMI; the active one of Live / Pause is filled */
+/* chart tools in the axis' head, one row (the user's request 2026-12-09): zoom in / out, Start / Pause, options - wide
+   round buttons as on the original HMI; the chosen one of Start / Pause is filled */
 .chart-tools { display: flex; align-items: center; gap: 8px; }
 .chart-btn { width: 76px; height: 34px; padding: 0; border-radius: 999px; display: inline-grid; place-items: center;
   color: var(--accent); }
@@ -24,7 +25,6 @@
 .btn-round { width: 34px; height: 34px; padding: 0; border-radius: 999px; display: inline-grid; place-items: center;
   color: var(--text); flex: none; }
 .chart-btn .ic, .btn-round .ic { width: 16px; height: 16px; }
-.ic-fill { fill: currentColor; stroke: none; }
 .tools-gap { width: 4px; }
 .tools-gap-wide { width: 28px; }
 
@@ -84,12 +84,11 @@
 .lamp.unknown { border-style: dashed; color: var(--muted); }
 .axis-error { margin: 8px 0 0; font-size: 12px; color: var(--err); overflow-wrap: anywhere; }
 
-/* chart (uPlot): the legend shows the variable, not the time column */
+/* chart (this page's own uPlot chart, app.js; legend look from kit.css .uplot): the legend shows the variable, not the
+   time column */
 .axis-chart { min-width: 0; }
 .chart { min-height: 300px; }
-.chart .u-legend { font-size: 13px; color: var(--text); }
 .chart .u-legend tr.u-series:first-child { display: none; }
-.chart .u-select { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
 /* cam builder: another app's page of 640 x 400 px (user, 2026-11-30) - the frame has exactly that size; a narrower
    window shrinks it in the same proportions */
@@ -104,24 +103,14 @@
 .chart-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .chart-fields input, .chart-fields select { width: 100%; }
 
-/* ---- the tabs' alarm badge ---------------------------------------------------------------------------------- */
-.tab-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--warn); color: #fff;
-  font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
-.tab-badge.badge-error { background: var(--err); }
-
 /* ---- list pages (Alarms) and the recipe page: they fill the window below the tabs ------------------------------- */
 .list-page, .recipes-page { padding: 16px 20px 20px; min-height: calc(100vh - 100px); display: flex; flex-direction: column; gap: 12px; }
 .list-page[hidden], .recipes-page[hidden] { display: none; }
 .list-card { flex: 1; display: flex; flex-direction: column; min-height: 420px; }
 .list-card h2, .recipe-list h2 { margin: 0; }
 .list-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 12px; }
-.spacer { flex: 1; }
-/* level buttons: kit buttons side by side; a hidden level is greyed out */
-.seg { display: inline-flex; }
-.seg-btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 0; }
-.seg-btn:first-child { border-radius: 4px 0 0 4px; }
-.seg-btn:last-child { border-radius: 0 4px 4px 0; }
-.seg-btn + .seg-btn { margin-left: -1px; }
+/* level buttons: kit buttons side by side (kit.css .seg), each on or off; a hidden level is greyed out */
+.seg-btn { display: inline-flex; align-items: center; gap: 6px; }
 .seg-btn[aria-pressed="false"] { color: var(--muted); background: var(--hover); }
 .seg-btn[aria-pressed="false"] .lvl { opacity: .35; }
 .seg-count { min-width: 1ch; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -225,12 +214,9 @@ th[aria-sort="ascending"] .sort .ic, th[aria-sort="descending"] .sort .ic { colo
 .bar-btn .ic { width: 18px; height: 18px; }
 .bar-btn:disabled .ic { opacity: .5; }
 
-.confirm-dialog { width: min(520px, calc(100% - 32px)); }
-.confirm-list { margin: 4px 0 0; padding-left: 20px; font-variant-numeric: tabular-nums; max-height: 40vh; overflow: auto; }
-.confirm-list li { margin: 2px 0; }
+.confirm-list { font-variant-numeric: tabular-nums; }   /* the kit's "Are you sure?" (Kit.confirm): value changes line up */
 
 /* settings drawer: "Recipe storage" + "Look for media" */
-.with-button { display: flex; gap: 6px; }
 .with-button select { flex: 1; min-width: 0; }
 .btn-refresh { flex: none; width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; }
 

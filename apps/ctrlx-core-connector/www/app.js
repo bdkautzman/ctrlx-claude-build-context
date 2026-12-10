@@ -9,7 +9,7 @@
 
   // ---- status --------------------------------------------------------------
   async function refreshStatus() {
-    const s = await Kit.refreshStatus();   // title, version, Data Layer pill, role pill, [data-role] elements, colors
+    const s = await Kit.refreshStatus();   // title, version, role pill, [data-role] elements, colors
     if (!s) return;
     const errText = s.settings.error ? "Settings: " + s.settings.error : (s.datalayer.error || "");
     $("app-error").textContent = errText;
@@ -26,15 +26,15 @@
   function meterView(label) {
     const bar = el("div", { class: "meter-bar" });
     const num = el("span", { class: "num", text: "–" });
-    const node = el("div", { class: "meter" },
-      el("div", { class: "meter-head" }, el("span", { text: label }), num),
-      el("div", { class: "meter-track" }, bar));
+    const track = el("div", { class: "meter" }, bar);   // kit.css meter: -err from 90 %
+    const node = el("div", { class: "core-meter" },
+      el("div", { class: "meter-head" }, el("span", { text: label }), num), track);
     return {
       node,
       set(percent, detail) {
         const p = typeof percent === "number" ? Math.max(0, Math.min(100, percent)) : null;
         bar.style.width = (p === null ? 0 : p) + "%";
-        bar.classList.toggle("meter-high", p !== null && p >= 90);
+        track.classList.toggle("meter-err", p !== null && p >= 90);
         num.textContent = (p === null ? "–" : p.toFixed(1) + " %") + (detail ? " · " + detail : "");
       },
     };
@@ -129,7 +129,8 @@
   }
 
   async function removeCore(name) {
-    if (!confirm("Remove the connection to “" + name + "”? Its Data Layer remote is deleted.")) return;
+    if (!await Kit.confirm({ title: "Remove the connection?", items: [name], text: "Its Data Layer remote is deleted. " +
+      "The core itself is not changed.", ok: "Remove", danger: true })) return;
     try { await api("DELETE", "/cores/" + encodeURIComponent(name)); }
     catch (e) { alert("Cannot remove: " + e.message); }
     refreshCores();
@@ -212,9 +213,6 @@
     { title: "Settings", when: () => can("configure"), target: () => $("btn-settings"),
       text: "Log level, how often the cores are read, and how often the Data Layer browser reads its values. " +
         "Only users who may change settings see this button." },
-    { title: "Data Layer", target: () => $("conn"),
-      text: "The connection of this app to the Data Layer of this device - the other cores are reached " +
-        "through it as well." },
     { title: "Home screen widget",
       text: "Core Connector also brings a widget for the ctrlX home screen, “Connected cores”: every core with " +
         "its operating state and a button that opens this app. Add it to the home screen from its widget list." },

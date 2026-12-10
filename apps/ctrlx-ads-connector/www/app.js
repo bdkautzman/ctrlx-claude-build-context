@@ -10,7 +10,7 @@
 
   // ---- status --------------------------------------------------------------
   async function refreshStatus() {
-    const s = await Kit.refreshStatus();   // title, version, Data Layer pill, role pill, [data-role] elements, colors
+    const s = await Kit.refreshStatus();   // title, version, role pill, [data-role] elements, colors
     if (!s) return;
     const errText = s.settings.error ? "Settings: " + s.settings.error
       : s.ads && s.ads.error ? "ADS: " + s.ads.error : (s.datalayer.error || "");
@@ -116,8 +116,9 @@
   async function removeController(name) {
     const c = controllers.find((x) => x.name === name);
     const n = c ? c.nodes : 0;
-    if (!confirm("Remove the controller “" + name + "”?" + (n ? "\n\nIts " + n + " Data Layer node(s) are removed too." : "") +
-      "\n\nThe controller itself is not changed.")) return;
+    if (!await Kit.confirm({ title: "Remove the controller?", items: [name],
+      text: (n ? "Its " + n + " Data Layer node(s) are removed too. " : "") + "The controller itself is not changed.",
+      ok: "Remove", danger: true })) return;
     try { await api("DELETE", "/controllers/" + encodeURIComponent(name)); }
     catch (e) { alert("Cannot remove: " + e.message); }
     refreshControllers();
@@ -294,8 +295,8 @@
     renderNodes();
   }
   async function removeNode(n) {
-    if (!confirm("Remove the Data Layer node " + ADS.DL_BASE + "/" + n.controller + "/" + n.address + "?\n\nThe PLC variable " + n.symbol +
-      " is not changed.")) return;
+    if (!await Kit.confirm({ title: "Remove the Data Layer node?", items: [ADS.DL_BASE + "/" + n.controller + "/" + n.address],
+      text: "The PLC variable " + n.symbol + " is not changed.", ok: "Remove", danger: true })) return;
     try { await api("POST", "/nodes/delete", { controller: n.controller, addresses: [n.address] }); }
     catch (e) { alert("Cannot remove: " + e.message); }
     refreshNodes();
@@ -354,11 +355,14 @@
       text: "Log level, the ADS timeout, this device's AMS Net ID, the PLC browser's read interval and the page " +
         "colors. Only users who may change settings see this button.", act: () => settings.open() },
     { title: "Your permission", when: () => !can("configure"), target: () => $("role"),
-      text: () => can("operate") ? "Operator: you may write PLC variables in the PLC browser, but not change " +
+      text: () => Kit.anonymous ? "View only, without login: you see the controllers, their PLC variables and the " +
+        "Data Layer nodes, but can't change anything. The user button logs you in with your ctrlX user for more."
+        : can("operate") ? "Operator: you may write PLC variables in the PLC browser, but not change " +
         "controllers, Data Layer nodes or the settings." : "View only: you see the controllers, their PLC variables " +
         "and the Data Layer nodes, but can't change anything." },
-    { title: "Data Layer", target: () => $("conn"),
-      text: "The connection of this app to the ctrlX Data Layer of this device, where it provides the nodes." },
+    { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),
+      text: () => Kit.anonymous ? "Log in with your ctrlX user to do more than look."
+        : "Shows who is logged in on this page and the permission; Log out ends the login here." },
     { title: "Light or dark", target: () => $("btn-theme"),
       text: "Switches the page between light and dark mode. Each browser keeps its own choice." },
     { title: "Home screen widget",
@@ -378,8 +382,10 @@
     await Promise.all([refreshControllers(), refreshNodes()]);
     Kit.ready();
     if (location.hash === "#settings") settings.open();
-    setInterval(refreshStatus, 5000);
+    Kit.poll(refreshStatus, 5000);                  // while visible, logged in and connected (kit.js)
     Kit.poll(refreshControllers, 2000);
     Kit.poll(() => { if (tabs.current === "nodes") refreshNodes(); }, 1000);
+    // logged in, logged out (kit.js): the role and with it the controls (Add, Remove, the settings) change at once
+    document.addEventListener("kit:session", async () => { await refreshStatus(); refreshControllers(); refreshNodes(); });
   })();
 })();

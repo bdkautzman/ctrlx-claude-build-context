@@ -390,9 +390,16 @@ def run(ui):
 
 
 def chart_tools(ui):
-    """Zoom in/out, Live/Pause, the options dialog (this browser keeps them) - no PLC change, also on a device."""
+    """The chart tools in one row in the axis' head (the user's request 2026-12-09): zoom in / out, Start / Pause, the
+    options dialog (this browser keeps them); a drag across the chart zooms in and holds, Start goes back - this page's
+    own chart, not Kit.chart. No PLC change, also on a device."""
     page = ui.page
     page.evaluate("localStorage.removeItem('ctrlx-simple-hmi.chart.master')")
+    assert page.locator("#master-chart .chart-toolbar").count() == 0, "no kit chart buttons: they are in the head row"
+    row = [page.locator("#master-" + part).bounding_box() for part in ("zoomIn", "zoomOut", "play", "pause", "edit")]
+    middles = [b["y"] + b["height"] / 2 for b in row]
+    assert max(middles) - min(middles) < 2, "zoom, Start / Pause and the pencil in one row: {}".format(middles)
+    assert all(a["x"] < b["x"] for a, b in zip(row, row[1:])), "order: zoom in, zoom out, Start, Pause, pencil"
     assert "btn-primary" in page.get_attribute("#master-play", "class"), "live at the start"
     page.click("#master-zoomIn")
     page.click("#master-pause")
@@ -418,9 +425,20 @@ def chart_tools(ui):
     assert saved == {"window": 120, "yAuto": False, "yMin": 0, "yMax": 360}, saved
     page.click("#master-play")
     assert "btn-primary" in page.get_attribute("#master-play", "class")
+    # a drag across the chart: zoomed in and held (Pause filled); Start: live again
+    page.locator("#master-chart").scroll_into_view_if_needed()     # page.mouse does not scroll (gotchas #129)
+    over = page.locator("#master-chart .u-over").bounding_box()
+    y = over["y"] + over["height"] / 2
+    page.mouse.move(over["x"] + over["width"] * 0.4, y)
+    page.mouse.down()
+    page.mouse.move(over["x"] + over["width"] * 0.7, y, steps=6)
+    page.mouse.up()
+    assert "btn-primary" in page.get_attribute("#master-pause", "class"), "a drag zoom holds the chart"
+    page.click("#master-play")
+    assert "btn-primary" in page.get_attribute("#master-play", "class")
+    page.mouse.move(2, 2)
     ui.shot("chart-tools", page.locator("#axis-master"))
     page.evaluate("localStorage.removeItem('ctrlx-simple-hmi.chart.master')")
-
 
 def theme(ui, configure):
     """Light / dark: the top bar button for every role; the browser keeps the choice (also on a device: nothing
@@ -673,7 +691,7 @@ def alarms(ui, operate):
     FAKE.plc.set(M + "Diag/ErrorMsg", "AxIf Init: could not read cfg of vMaster")
     FAKE.plc.set(M + "Par/Velocity", 150.0)
     page.wait_for_function("document.getElementById('alarm-badge').textContent === (" + ("'3'" if operate else "'2'") + ")")
-    assert "badge-error" in page.get_attribute("#alarm-badge", "class")
+    assert "tab-count-err" in page.get_attribute("#alarm-badge", "class")
     page.click("#tabs a[href='#alarms']")
     page.locator("#alarm-rows tr").first.wait_for()
     rows = page.locator("#alarm-rows tr")

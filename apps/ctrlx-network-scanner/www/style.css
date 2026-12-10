@@ -1,13 +1,8 @@
-/* Styles of the Network Scanner page. The shared ones (colors, top bar, tabs, cards, buttons, forms, settings drawer,
-   help menu, tutorial, dialogs, light/dark) are in kit.css, which index.html loads first. Colors: only kit.css
-   variables, so dark mode works. */
-code { font-family: var(--mono); font-size: 12px; background: var(--hover); padding: 1px 4px; border-radius: 3px; }
-.ok { color: var(--ok); }
-.bad { color: var(--err); }
-.pill-busy { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--card)); }
-.pill-bad { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--card)); }
-.tabs .count { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px;
-  background: var(--err); color: #fff; font-size: 11px; line-height: 18px; text-align: center; font-weight: 600; }
+/* Styles of the Network Scanner page, on top of kit.css (loaded first; the same file in every app - its parts:
+   kit-gallery.html of the template): colors, top bar, tabs and their counts, cards, buttons, segments, forms, tables,
+   badges, pills, settings drawer, help menu, tutorial, dialogs, light/dark. Colors: only kit.css variables, so dark
+   mode works. */
+code { background: var(--hover); padding: 1px 4px; border-radius: 3px; }
 
 .panel { padding: 16px 20px 32px; display: flex; flex-direction: column; gap: 16px; }
 .panel.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); align-items: start; }
@@ -44,26 +39,15 @@ code { font-family: var(--mono); font-size: 12px; background: var(--hover); padd
 .tile.t-muted { border-left-color: var(--muted); }
 .tile.t-warn { border-left-color: var(--warn); } .tile.t-warn b { color: var(--warn); }
 
-/* tables */
-.table-wrap { overflow-x: auto; max-width: 100%; }
-table.data { width: 100%; border-collapse: collapse; }
-.data th, .data td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.data th { font-weight: 500; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.data td.mono, .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
-.data .num { text-align: right; font-variant-numeric: tabular-nums; }
-.data tr.clickable { cursor: pointer; }
-.data tr.clickable:hover > td { background: var(--hover); }
+/* tables: kit.css table.data; here what the hosts and ports add */
+.data td { vertical-align: top; }   /* a host's lines (name, vendor, tags) start at the top */
 .data tr.row-bad > td:first-child { box-shadow: inset 3px 0 0 var(--err); }
 .data tr.open > td { background: var(--hover); border-bottom-color: transparent; }
 .data td.detail { background: var(--hover); padding: 10px 12px 14px; }
 .data td .sub { display: block; color: var(--muted); font-size: 12px; }
 .hosts > tbody > tr.clickable > td:first-child { white-space: nowrap; font-weight: 600; }
 
-.badge { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; line-height: 18px; white-space: nowrap;
-  border: 1px solid var(--line); color: var(--muted); background: var(--card); }
-.badge.forbidden { color: #fff; background: var(--err); border-color: var(--err); }
-.badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--card)); }
-.badge.tag { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--card)); }
+.badge.forbidden { color: #fff; background: var(--err); border-color: var(--err); }   /* an alarm: filled (kit.css .badge) */
 .port { display: inline-block; margin: 1px 3px 1px 0; padding: 0 6px; border-radius: 3px; font-size: 12px; line-height: 18px;
   font-family: ui-monospace, Consolas, monospace; background: var(--hover); color: var(--text); white-space: nowrap; }
 .port.forbidden { background: var(--err); color: #fff; }
@@ -86,13 +70,9 @@ table.ports { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 .filters { margin-bottom: 8px; align-items: center; }
 .filters input[type=search] { flex: 1 1 260px; }
-.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 4px; overflow: hidden; }
-.seg-btn { border: 0; background: var(--field); color: var(--text); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; border-right: 1px solid var(--line-strong); }
-.seg-btn:last-child { border-right: 0; }
-.seg-btn.active { background: var(--accent); color: var(--accent-ink); }
 
-.chart { margin: 4px 0 12px; position: relative; }
-.chart svg { display: block; }
+.scan-chart { margin: 4px 0 12px; position: relative; }   /* the scan history's own SVG bars (not a Kit.chart) */
+.scan-chart svg { display: block; }
 .chart-caption { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 2px; }
 .chart-key { display: inline-flex; align-items: center; gap: 4px; }
 .dot-bad { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--err); }
@@ -121,20 +101,11 @@ table.ports { width: 100%; border-collapse: collapse; font-size: 13px; }
 .chip:disabled { color: var(--muted); cursor: default; background: var(--card); }
 .days { display: flex; gap: 10px; flex-wrap: wrap; }
 
-input[type=search], textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px;
-  font: inherit; background: var(--field); color: var(--text); }
-textarea { resize: vertical; font-family: var(--mono); font-size: 13px; }
-textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 50%, var(--card)); outline-offset: 1px; }
-textarea:disabled { background: var(--hover); color: var(--muted); }
 .list-table input { min-width: 140px; }
 .list-table td:last-child { width: 1%; white-space: nowrap; }
 .list-table tr.invalid input { border-color: var(--err); }
 
 .btn-group { display: flex; gap: 6px; }
-.btn { white-space: nowrap; }
-.btn-danger { background: var(--err); border-color: var(--err); color: #fff; }
-.btn-danger:hover { background: color-mix(in srgb, var(--err) 88%, black); }
-.btn-danger-text { color: var(--err); }
 
 @media (max-width: 760px) {
   .panel { padding: 12px 10px 24px; }

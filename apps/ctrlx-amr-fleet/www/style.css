@@ -1,5 +1,6 @@
-/* Styles of the AMR Fleet View page. The shared ones (page colors light/dark, top bar, buttons, forms, settings
-   drawer, info tooltips, dialogs) are in kit.css, which index.html loads first; kit.js sets the page colors of the
+/* Styles of the AMR Fleet View page, on top of kit.css (loaded first; the same file in every app - its parts:
+   kit-gallery.html of the template): page colors light/dark, top bar, buttons, forms, settings drawer, info
+   tooltips, dialogs, help menu, tutorial; kit.js sets the page colors of the
    settings "style". The map colors below are set by app.js applyStyle() (/view-config, kit:style). This page keeps
    its own tutorial styles (the card sits on the map). */
 :root {
@@ -11,28 +12,12 @@
   --selected: color-mix(in srgb, var(--accent) 10%, var(--card));
   --map-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 1px 2px rgba(0, 0, 0, .08);   /* tools and cards on the map */
 }
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+html, body { height: 100%; }   /* the map fills the window (kit.css: colors, font) */
 body { display: flex; flex-direction: column; overflow: hidden; }
-h1 { font-size: 18px; margin: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
-.muted { color: var(--muted); }
-[hidden] { display: none !important; }
 
 .topbar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 8px 16px 8px 8px; background: var(--card); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brand-mark { width: 10px; height: 18px; background: var(--accent); border-radius: 2px; flex: none; }
-.topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-/* pills and buttons of the top bar: one height (the icon-only help button was 24 / 28 px next to 25.4) */
-.topbar-right .pill, .topbar-right .btn { height: 26px; display: inline-flex; align-items: center; }
-
-.pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
-.pill-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--card)); }
-.pill-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--card)); }
-.pill-err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--card)); }
-.pill-unknown { color: var(--muted); }
 .pill-sim { color: #8b5cf6; border-color: color-mix(in srgb, #8b5cf6 40%, var(--card));
   background: color-mix(in srgb, #8b5cf6 8%, var(--card)); }
 
@@ -91,8 +76,6 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
 .tool:hover { background: var(--hover); }
 .tool[aria-pressed="true"] { color: var(--accent); }
 .tool[aria-pressed="false"] { color: var(--muted); }
-.tool-bare { width: 32px; height: 32px; border-radius: 4px; flex: none; }
-.ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .compass { transition: transform .15s; }
 .compass path { fill: currentColor; stroke: none; opacity: .35; }
 .compass .needle-n { fill: var(--err); opacity: 1; }
@@ -122,29 +105,10 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
 /* ---- settings drawer (kit.css): this app's parts ---- */
 .drawer { width: min(600px, 100%); }
 
-.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 20px; }
-fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px 12px; margin: 0; grid-column: 1 / -1; }
-fieldset > .fields { margin-top: 4px; }
-legend { font-weight: 600; padding: 0 6px; }
 .fieldset-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 10px; font-size: 12px; }
-.field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-.field .help { font-size: 12px; color: var(--muted); margin-top: 3px; }
-.field.invalid input, .field.invalid select { border-color: var(--err); }
-.field-wide { grid-column: 1 / -1; }
-
-input[type=text], input[type=number], input[type=search], select {
-  width: 100%; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px; font: inherit;
-  background: var(--field); color: var(--text); }
-input:focus, select:focus, button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 50%, var(--card)); outline-offset: 1px; }
-input:disabled, select:disabled { background: var(--bg); color: var(--muted); }
-.checkbox { display: flex; align-items: center; gap: 8px; padding-top: 18px; }
 
 /* color fields: picker + hex text */
-.color-input { display: flex; align-items: center; gap: 6px; }
-.color-picker { flex: none; width: 34px; height: 30px; padding: 1px; border: 1px solid var(--line-strong);
-  border-radius: 4px; background: var(--field); cursor: pointer; }
 .color-picker:disabled { cursor: default; opacity: .6; }
-.color-input .color-hex { width: 92px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .color-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .color-item { display: inline-flex; align-items: center; gap: 2px; }
 .color-item .btn-icon { width: 24px; height: 24px; }
@@ -164,71 +128,24 @@ input:disabled, select:disabled { background: var(--bg); color: var(--muted); }
 .amr-list-tools input[type=text] { width: 190px; flex: none; }
 #amr-list-errors { margin-top: 6px; font-size: 12px; }
 
-.actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
-.btn { padding: 6px 14px; border-radius: 4px; border: 1px solid var(--line-strong); background: var(--card); font: inherit;
-  cursor: pointer; color: var(--text); }
-.btn:hover { background: var(--hover); }
-.btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.btn-primary:hover { background: color-mix(in srgb, var(--accent) 88%, black); }
-.btn-ghost { border-color: transparent; color: var(--muted); }
-.btn:disabled { opacity: .5; cursor: default; }
-.btn-small { padding: 3px 8px; font-size: 12px; }
-.btn-with-icon { display: inline-flex; align-items: center; gap: 6px; }
-.btn-with-icon .ic { width: 14px; height: 14px; }
+/* small icon buttons in the AMR tiles and lists (no hover on a disabled one, as the kit's .btn) */
 .btn-icon { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 1px solid transparent;
   border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
-.btn-icon:hover { border-color: var(--line); background: var(--card); color: var(--text); }
+.btn-icon:where(:not(:disabled)):hover { border-color: var(--line); background: var(--card); color: var(--text); }
 .btn-icon.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
 .btn-icon:disabled { opacity: .4; cursor: default; }
 .btn-icon .ic { width: 16px; height: 16px; }
 /* path button on: the color of the drawn path (app.js sets --path / --path-ink per AMR) */
 .btn-icon.btn-path.on { background: var(--path); border-color: var(--path); color: var(--path-ink); }
 
-/* ---- help menu ---- */
-.menu-wrap { position: relative; display: flex; }
-.btn-help { width: 30px; justify-content: center; padding: 0; }
-.btn-help .ic { width: 16px; height: 16px; }
-.btn-help[aria-expanded="true"] { background: var(--hover); }
-.menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 200px; padding: 4px;
-  display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line);
-  border-radius: var(--radius); box-shadow: 0 6px 20px rgba(0, 0, 0, .16); }
-.menu [role="menuitem"] { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 4px;
-  background: none; color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer;
-  white-space: nowrap; }
-.menu [role="menuitem"]:hover, .menu [role="menuitem"]:focus-visible { background: var(--hover); outline: none; }
-.menu .ic { width: 16px; height: 16px; color: var(--muted); flex: none; }
-
-/* ---- tutorial: card at the bottom of the map (top when it would cover the control), ring over the control ---- */
-.tour { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 15;
-  width: min(520px, calc(100% - 24px)); padding: 10px 12px 12px 16px; background: var(--card);
-  border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
-.tour.at-top { bottom: auto; top: 60px; }
-.tour-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-right: -4px; }
-.tour h3 { margin: 0 0 4px; font-size: 15px; }
-.tour p { margin: 0 0 12px; }
-.tour-nav { display: flex; align-items: center; gap: 8px; }
-.tour-nav .spacer { flex: 1; }
-.btn-arrow { min-width: 40px; height: 32px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.tour-done { display: none; }
-.tour.last #tour-next .ic { display: none; }
-.tour.last .tour-done { display: inline; }
-.tour-ring { position: fixed; z-index: 40; pointer-events: none; border: 3px solid var(--accent); border-radius: 8px;
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 28%, transparent); }
-.tour-ring.blink { animation: tour-blink 1.1s ease-in-out infinite; }   /* as long as the step is shown */
-@keyframes tour-blink {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 28%, transparent); }
-  50% { opacity: .2; box-shadow: 0 0 0 9px color-mix(in srgb, var(--accent) 0%, transparent); }
-}
-@media (prefers-reduced-motion: reduce) { .tour-ring.blink { animation: none; } }
-
-.error { color: var(--err); }
-.error-list { color: var(--err); margin: 12px 0 0; padding-left: 18px; }
+/* ---- tutorial (kit.css): the card sits on the map (in the map's box, under its dialogs), the ring over the map ---- */
+.tour { position: absolute; z-index: 15; }
+.tour-ring { z-index: 40; }
 
 /* narrow screens: the list floats over the map */
 @media (max-width: 760px) {
   .panel { position: absolute; z-index: 5; top: 0; bottom: 0; left: 0; width: min(310px, 85%); box-shadow: var(--map-shadow); }
-  #app-version, #conn { display: none; }
+  #app-version { display: none; }
   .followbar { top: 8px; left: 8px; right: 54px; transform: none; max-width: none; flex-wrap: wrap;
     white-space: normal; gap: 6px 10px; }
 }

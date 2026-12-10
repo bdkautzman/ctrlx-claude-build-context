@@ -19,5 +19,8 @@
     "text": "#1f2328",
     "panelDark": "#1c2128",
     "textDark": "#e6e8eb"
+  },
+  "access": {
+    "anonymousView": false
   }
 }

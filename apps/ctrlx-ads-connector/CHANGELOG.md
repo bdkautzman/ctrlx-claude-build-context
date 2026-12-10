@@ -4,6 +4,38 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+## 0.3.0 (2026-12-09)
+
+- **Login screen and anonymous view** (template 0.7.0 / 0.8.0, as in the other kit apps): opened without the ctrlX
+  menu (an IXON web view, a bookmark `https://<core>/ctrlx-ads-connector/`), the page shows the kit's login screen
+  for a ctrlX user instead of "reopen this app from the ctrlX menu"; an expired login brings it back; *Log out*
+  behind the user button. New setting `access.anonymousView` (configure, default off): on, the page can be opened
+  read-only without a login - controllers, routes, nodes, the PLC browser and its values, below
+  `/ctrlx-ads-connector/public/v1` (the view role; the Authorization header is never read there; the only POST is
+  `/controllers/<name>/values`, which reads values). Off: every path below `/public/v1` answers 404, also with a
+  forged admin token. Older configurations load as before (the setting is added off). Dev: `./run-local.sh --login`
+  (`APP_DEV_LOGIN=1`, a simulated identity manager).
+- Kit parts instead of the page's own: the controller, route and node dialogs are kit `.dialog`s; Remove controller,
+  Remove node and Remove from the Data Layer ask with `Kit.confirm` instead of the browser's `confirm()`; the nodes
+  are a `table.data`; the status and browser refreshes run through `Kit.poll` (paused without a login and while the
+  connection is lost). Tutorial: a "Your login" step instead of "Data Layer".
+- Tests: `tests/test_login.py` (`/public/v1` 404 while off, the anonymous view's reads and no PLC write without a
+  login, dev login), `tests/test_dev_feedback.py` (`APP_DEV_LOGIN`); `ui_scenario.py --role reader`: login screen,
+  anonymous view on and off.
+- **UI kit of template 0.10.0** (one kit basis for every app, the user's request 2026-12-09): `www/kit.js`,
+  `www/kit.css` and `www/vendor/` (uPlot 1.6.32, MIT, listed in `fossinfo.json`; loaded only for a chart) are the
+  template's, byte for byte; the app's own `style.css` lost every rule the kit has now. A **lost connection** to the
+  controller is a dialog over the whole page (it names the controller's address and asks to check that it is
+  reachable; nothing under it can be used; it closes by itself once the app answers) instead of the red banner, and
+  the polls pause meanwhile. **No "Data Layer" pill** in the top bar and no tutorial step for it. A disabled button
+  no longer highlights under the mouse; the text in pills and badges is centered on the letters.
+
+Tested: `tools/check.sh`, `ui_check` admin + `--role reader` locally (headless); the user's UI check OK (2026-12-09).
+Clean builds amd64 + arm64 2026-12-10, installed with `--service` on the **X7** (amd64) and the **X3** (arm64): state
+running, heartbeat counting, settings kept, log clean, device back in OPERATING, `ui_check --device` OK on both.
+Also `--role reader` on the X7; with the anonymous view off, `/public/v1/status` answers 404 through the
+reverse proxy. RSS a few minutes after the start: 37.3 MB (X7), 34.7 MB (X3).
+
 ## 0.2.1 - 2026-11-25 (clean builds for amd64 + arm64)
 
 - **Memory leak fixed: every Data Layer read of one of the app's nodes leaked ~70 B of native memory.** On the X7

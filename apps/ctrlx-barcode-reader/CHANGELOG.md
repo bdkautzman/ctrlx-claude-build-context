@@ -2,6 +2,26 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.5.0 (2026-12-09)
+
+- Kit parts instead of the page's own: the history is a `table.data` with clickable rows, the result a `.badge`, the
+  count on the History tab a `.tab-count`, the buttons above it a `.toolbar`. Tutorial: no "Data Layer" step.
+- **UI kit of template 0.10.0** (one kit basis for every app, the user's request 2026-12-09): `www/kit.js`,
+  `www/kit.css` and `www/vendor/` (uPlot 1.6.32, MIT, listed in `fossinfo.json`; loaded only for a chart) are the
+  template's, byte for byte; the app's own `style.css` lost every rule the kit has now. A **lost connection** to the
+  controller is a dialog over the whole page (it names the controller's address and asks to check that it is
+  reachable; nothing under it can be used; it closes by itself once the app answers) instead of the red banner, and
+  the polls pause meanwhile. **No "Data Layer" pill** in the top bar and no tutorial step for it. A disabled button
+  no longer highlights under the mouse; the text in pills and badges is centered on the letters.
+
+Tested: `tools/check.sh`, `ui_check` admin + `--role reader` locally (headless); the user's UI check OK (2026-12-09).
+Clean builds amd64 + arm64 2026-12-10, installed with `--service` on the **X7** (amd64) and the **X3** (arm64): state
+running, heartbeat counting, settings kept, log clean, device back in OPERATING, `ui_check --device` OK on both.
+The first amd64 build failed in part `debs` (stale package lists on the build VM, gotchas #130); built after
+`sudo apt-get update`, so both snaps ship libicu74 74.2-1ubuntu3.3. The X7's camera (192.168.1.18) was not reachable
+(0.4.1 logged the same before the update): no image tested; the X3 runs the simulated camera. arm64 snap: only aarch64
+libraries, 62.1 MB. RSS: 74.8 MB (X7, camera closed), 72.5 MB (X3, simulated).
+
 ## 0.4.1 (2026-12-01)
 
 - **Memory leak fixed: every Data Layer read of one of the app's nodes leaked ~70 B of native memory**

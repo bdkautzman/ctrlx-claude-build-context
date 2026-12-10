@@ -2,6 +2,30 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.5.0 (2026-12-09)
+
+- **The charts are `Kit.chart`s** (the kit took them from this app, the user's request 2026-12-09): the same palette,
+  stable entity colors, legend, event lines with the box and the "Events:" legend row (counts "×2"), the large view
+  behind the button at the card's top right (now the kit's `#chart-view`). New: Start | Pause and Reset zoom at each
+  chart's top right. A drag over a chart still shows that range in every chart (Custom); Reset zoom (or a double
+  click) goes back to the preset or range before the first drag; Pause holds one chart's picture while the data
+  goes on. The box over event lines shows four and "+ N more".
+- The range presets are a kit `.seg`; the page's own uPlot, large-view and chart code and its chart styles are gone
+  (about 250 lines).
+- **UI kit of template 0.10.0** (one kit basis for every app, the user's request 2026-12-09): `www/kit.js`,
+  `www/kit.css` and `www/vendor/` (uPlot 1.6.32, MIT, listed in `fossinfo.json`; loaded only for a chart) are the
+  template's, byte for byte; the app's own `style.css` lost every rule the kit has now. A **lost connection** to the
+  controller is a dialog over the whole page (it names the controller's address and asks to check that it is
+  reachable; nothing under it can be used; it closes by itself once the app answers) instead of the red banner, and
+  the polls pause meanwhile. **No "Data Layer" pill** in the top bar and no tutorial step for it. A disabled button
+  no longer highlights under the mouse; the text in pills and badges is centered on the letters.
+
+Tested: `tools/check.sh`, `ui_check` admin + `--role reader` locally (headless); the user's UI check OK (2026-12-09).
+Clean builds amd64 + arm64 2026-12-10, installed with `--service` on the **X7** (amd64) and the **X3** (arm64): state
+running, heartbeat counting, settings kept, log clean, device back in OPERATING, `ui_check --device` OK on both.
+The Kit.chart charts with the devices' data (27 apps on the X7). RSS a few minutes after the start: 58.6 MB (X7),
+55.8 MB (X3).
+
 ## 0.4.0 (2026-12-09)
 
 The user's notes on the charts and the range bar (2026-12-09):

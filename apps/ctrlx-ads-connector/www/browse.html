@@ -77,9 +77,9 @@
   </main>
 
   <!-- add PLC variables to the Data Layer (configure) -->
-  <dialog id="node-dialog" aria-labelledby="node-h">
-    <form id="node-form" method="dialog" novalidate>
-      <h2 id="node-h">Add to Data Layer</h2>
+  <dialog id="node-dialog" class="dialog dialog-form" aria-labelledby="node-h">
+    <form id="node-form" class="dialog-body" method="dialog" novalidate>
+      <div class="card-head dialog-head"><h2 id="node-h">Add to Data Layer</h2></div>
       <p class="small">PLC variable <code id="n-symbol"></code> of <b id="n-ctrl"></b>: <span id="n-what"></span></p>
       <div class="fields fields-dialog">
         <div class="field field-wide"><label for="n-address">Data Layer address

@@ -73,6 +73,7 @@ def run(ui):
     range_presets(ui)
     event_lines(ui)
     chart_dialog(ui)
+    chart_zoom(ui)
 
     # apps: open this app itself (it is always there), then its process and threads
     _tab(ui, "apps")
@@ -214,8 +215,9 @@ def event_lines(ui):
         page.mouse.move(x, y)
         page.wait_for_timeout(20)
         x -= 2
-    assert tip.is_visible(), "no event box at the event line"
-    page.mouse.move(x - 3, y)                            # from the edge of the 5 px zone onto the line
+    assert x > over["x"], "no event box at the event line"
+    # from the edge of the 5 px zone onto the line (the live chart moves it ~1 px per refresh: not at the edge)
+    page.mouse.move(x - 3, y)
     page.wait_for_timeout(100)
     assert tip.is_visible(), "the event box closed on the line"
     text = tip.inner_text()
@@ -233,25 +235,52 @@ def chart_dialog(ui):
     small = page.locator("#ch-sys-mem .u-over").bounding_box()
     page.mouse.click(small["x"] + small["width"] / 2, small["y"] + small["height"] / 2)
     page.wait_for_timeout(300)
-    assert page.locator("#chart-dialog[open]").count() == 0, "a click on the chart must not open the large view"
+    assert page.locator("#chart-view[open]").count() == 0, "a click on the chart must not open the large view"
     assert page.eval_on_selector("#ch-sys-mem .u-over", "n => getComputedStyle(n).cursor") != "zoom-in"
     button = page.locator(".card:has(#ch-sys-mem) > .chart-expand")
-    assert page.locator("#ch-sys-mem[title]").count() == 0 and button.get_attribute("title") == "Click for a large view"
+    assert page.locator("#ch-sys-mem[title]").count() == 0 and button.get_attribute("title") == "Large view"
     charts = page.locator("#tab-overview .chart:has(canvas)").count()
     assert page.locator("#tab-overview .chart-expand:visible").count() == charts, "one button per chart (not on empty ones)"
     button.click()
-    dialog = page.locator("#chart-dialog[open]")
+    dialog = page.locator("#chart-view[open]")
     dialog.wait_for()
-    assert "System memory" in page.inner_text("#chart-dialog-title")
-    big = page.locator("#chart-dialog-plot .u-over").bounding_box()
+    assert "System memory" in page.inner_text("#chart-view-title")
+    big = page.locator("#chart-view-plot .u-over").bounding_box()
     assert big["width"] > small["width"] * 1.3 and big["height"] > small["height"] * 1.3, "the dialog chart is not larger"
-    assert page.locator("#chart-dialog-plot .u-legend .u-series").count() >= 3, "legend in the dialog"
+    assert page.locator("#chart-view-plot .u-legend .u-series").count() >= 3, "legend in the dialog"
     page.wait_for_timeout(1500)                          # a refresh while it is open keeps it
-    assert page.locator("#chart-dialog-plot canvas").count() == 1
+    assert page.locator("#chart-view-plot canvas").count() == 1
     ui.shot("chart-dialog", dialog)
     page.keyboard.press("Escape")
     dialog.wait_for(state="detached")
-    assert page.locator("#chart-dialog-plot canvas").count() == 0
+    assert page.locator("#chart-view-plot canvas").count() == 0
+
+
+def chart_zoom(ui):
+    """Kit.chart's buttons at a chart's top right: a drag over a chart zooms every chart (a custom range), Reset zoom
+    goes back to the preset before; Pause holds a chart, Start lets it follow again."""
+    page = ui.page
+    tool = lambda chart, act: page.locator("#{} .chart-toolbar [data-act={}]".format(chart, act))  # noqa: E731
+    assert tool("ch-sys-mem", "reset").is_disabled() and tool("ch-sys-mem", "start").get_attribute("aria-pressed") == "true"
+    page.locator("#ch-sys-mem").scroll_into_view_if_needed()      # page.mouse does not scroll (gotchas #129)
+    over = page.locator("#ch-sys-mem .u-over").bounding_box()
+    y = over["y"] + over["height"] / 2
+    page.mouse.move(over["x"] + over["width"] * 0.3, y)
+    page.mouse.down()
+    page.mouse.move(over["x"] + over["width"] * 0.7, y, steps=8)
+    page.mouse.up()
+    page.wait_for_function("document.getElementById('btn-custom').getAttribute('aria-pressed') === 'true'")
+    ui.wait_ready()
+    for chart in ("ch-sys-mem", "ch-sys-cpu"):
+        assert not tool(chart, "reset").is_disabled(), chart + ": Reset zoom after a drag over another chart"
+    tool("ch-sys-cpu", "reset").click()
+    page.wait_for_function("document.querySelector('[data-preset=\"900\"]').getAttribute('aria-pressed') === 'true'")
+    ui.wait_ready()
+    assert tool("ch-sys-mem", "reset").is_disabled() and page.locator("#custom-range").is_hidden()
+    tool("ch-sys-mem", "pause").click()
+    assert tool("ch-sys-mem", "pause").get_attribute("aria-pressed") == "true"
+    tool("ch-sys-mem", "start").click()
+    assert tool("ch-sys-mem", "start").get_attribute("aria-pressed") == "true"
 
 
 def _sort_state(ui, table, key):
@@ -294,7 +323,7 @@ def device_tour(ui):
             if row.count():
                 row.click()
                 ui.wait_ready()
-                ui.page.locator("#ch-app-mem canvas, #ch-app-mem .empty").first.wait_for()
+                ui.page.locator("#ch-app-mem canvas, #ch-app-mem .chart-empty").first.wait_for()
         ui.shot(name)
 
 

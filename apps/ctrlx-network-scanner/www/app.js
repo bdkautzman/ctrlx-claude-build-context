@@ -36,7 +36,8 @@
   const plural = (n, word) => n + " " + word + (n === 1 ? "" : (word.endsWith("s") ? "es" : "s"));
   const RATING_LABEL = { forbidden: "forbidden", ok: "expected", unlisted: "not listed" };
   const TRIGGER_LABEL = { manual: "manual", schedule: "schedule", datalayer: "Data Layer" };
-  function badge(rating) { return el("span", { class: "badge " + (rating || ""), text: RATING_LABEL[rating] || rating || "" }); }
+  // expected: the kit's green badge; forbidden: filled red (style.css, an alarm); not listed: the plain kit badge
+  function badge(rating) { return el("span", { class: "badge " + ({ ok: "badge-ok", forbidden: "forbidden" }[rating] || ""), text: RATING_LABEL[rating] || rating || "" }); }
   function hostNames(h) { return (h.names || []).map((n) => n.name); }
   function portLabel(p) { return p.proto + "/" + p.port; }
 
@@ -101,7 +102,7 @@
 
   // ---- status / overview --------------------------------------------------------------
   async function refreshStatus() {
-    const s = await Kit.refreshStatus();   // title, version, Data Layer pill, role pill, [data-role] elements, colors
+    const s = await Kit.refreshStatus();   // title, version, role pill, [data-role] elements, colors
     if (!s) return;
     S.status = s;
     renderScanState(s.scan);
@@ -129,7 +130,7 @@
     const box = $("progress");
     if (scan && scan.running) {
       const p = scan.progress;
-      pill.className = "pill pill-busy";
+      pill.className = "pill pill-accent";
       pill.textContent = (scan.aborting ? "Aborting " : "Scanning ") + Math.round(p.percent) + " %";
       box.hidden = false;
       $("pg-title").textContent = p.profileName + " (" + (TRIGGER_LABEL[p.trigger] || p.trigger) + ")";
@@ -146,7 +147,7 @@
       refreshLive();
     } else {
       const last = S.status && S.status.last;
-      pill.className = "pill " + (last && last.summary.rating && last.summary.rating.forbidden ? "pill-bad" : "pill-ok");
+      pill.className = "pill " + (last && last.summary.rating && last.summary.rating.forbidden ? "pill-err" : "pill-ok");
       pill.textContent = last && last.summary.rating && last.summary.rating.forbidden
         ? last.summary.rating.forbidden + " forbidden finding" + (last.summary.rating.forbidden > 1 ? "s" : "") : "Idle";
       box.hidden = true;
@@ -192,7 +193,7 @@
     const forbidden = (last.summary.rating || {}).forbidden || 0;
     const tab = document.querySelector('#tabs a[href="#results"]');
     tab.replaceChildren(document.createTextNode("Results"));
-    if (forbidden) tab.append(el("span", { class: "count", text: String(forbidden), title: "forbidden findings in the last scan" }));
+    if (forbidden) tab.append(el("span", { class: "tab-count tab-count-err", text: String(forbidden), title: "forbidden findings in the last scan" }));
   }
 
   function renderSchedules() {
@@ -270,7 +271,7 @@
     schedulePoll(1000);
   };
   $("btn-abort").onclick = async () => {
-    if (!confirm("Abort the running scan? What was found so far is kept.")) return;
+    if (!await Kit.confirm({ title: "Abort the scan?", text: "What was found so far is kept.", ok: "Abort", danger: true })) return;
     try { await api("POST", "/scans/current/abort"); } catch (e) { alert(e.message); }
     refreshStatus();
   };
@@ -295,9 +296,9 @@
       open.onclick = () => { loadScan(h.id); showTab("results"); };
       const pdf = el("button", { type: "button", class: "btn btn-small", text: "PDF" });
       pdf.onclick = () => download("/scans/" + h.id + "/report.pdf", h.id + ".pdf");
-      const del = el("button", { type: "button", class: "btn btn-small btn-ghost btn-danger-text", text: "Delete", hidden: !can("operate") });
+      const del = el("button", { type: "button", class: "btn btn-small btn-ghost btn-danger", text: "Delete", hidden: !can("operate") });
       del.onclick = async () => {
-        if (!confirm("Delete scan " + fmtTime(h.startedAt) + " (" + h.profileName + ")?")) return;
+        if (!await Kit.confirm({ title: "Delete this scan?", items: [fmtTime(h.startedAt) + " · " + h.profileName], ok: "Delete", danger: true })) return;
         try { await api("DELETE", "/scans/" + h.id); } catch (e) { alert(e.message); }
         if (S.resultId === h.id) { S.result = null; S.resultId = null; }
         await loadHistory();
@@ -437,8 +438,8 @@
     for (const h of hosts) {
       const forbidden = h.rating === "forbidden" || (h.ports || []).some((p) => p.rating === "forbidden");
       const tags = [];
-      if (h.self) tags.push(el("span", { class: "badge tag", text: "this device" }));
-      if (h.gateway) tags.push(el("span", { class: "badge tag", text: "gateway" }));
+      if (h.self) tags.push(el("span", { class: "badge badge-accent", text: "this device" }));
+      if (h.gateway) tags.push(el("span", { class: "badge badge-accent", text: "gateway" }));
       const names = hostNames(h);
       const ports = (h.ports || []).map((p) => el("span", { class: "port " + (p.rating || ""), title: (p.service || p.name || "") + (p.ratingNote ? " · " + p.ratingNote : ""), text: portLabel(p) }));
       const tr = el("tr", { class: "clickable" + (forbidden ? " row-bad" : "") + (S.openHosts.has(h.ip) ? " open" : ""), "data-ip": h.ip },
@@ -476,7 +477,7 @@
       const b = (text, fn, cls) => { const x = el("button", { type: "button", class: "btn btn-small " + (cls || ""), text }); x.onclick = (ev) => { ev.stopPropagation(); fn(); }; return x; };
       acts.append(b("Host expected", () => addToList("whitelist", { hosts: h.ip, ports: "", note: name })));
       if (h.mac) acts.append(b("Host expected (by MAC)", () => addToList("whitelist", { hosts: h.mac, ports: "", note: name })));
-      acts.append(b("Host forbidden", () => addToList("blacklist", { hosts: h.ip, ports: "", note: name }), "btn-danger-text"));
+      acts.append(b("Host forbidden", () => addToList("blacklist", { hosts: h.ip, ports: "", note: name }), "btn-danger"));
       if ((h.ports || []).length) acts.append(b("All open ports expected", () => addToList("whitelist", { hosts: h.ip, ports: h.ports.map(portLabel).join(", "), note: name })));
       box.append(acts);
     }
@@ -487,7 +488,7 @@
         if (can("configure")) {
           const ok = el("button", { type: "button", class: "btn btn-small", text: "Expected", title: "Add " + portLabel(p) + " on " + h.ip + " to the whitelist" });
           ok.onclick = (ev) => { ev.stopPropagation(); addToList("whitelist", { hosts: h.ip, ports: portLabel(p), note: hostNames(h)[0] || "" }); };
-          const no = el("button", { type: "button", class: "btn btn-small btn-danger-text", text: "Forbidden", title: "Add " + portLabel(p) + " on " + h.ip + " to the blacklist" });
+          const no = el("button", { type: "button", class: "btn btn-small btn-danger", text: "Forbidden", title: "Add " + portLabel(p) + " on " + h.ip + " to the blacklist" });
           no.onclick = (ev) => { ev.stopPropagation(); addToList("blacklist", { hosts: h.ip, ports: portLabel(p), note: hostNames(h)[0] || "" }); };
           act.append(ok, document.createTextNode(" "), no);
         }
@@ -504,10 +505,10 @@
   }
 
   $("res-search").oninput = () => { S.search = $("res-search").value.trim(); renderHosts(); };
-  for (const b of document.querySelectorAll(".seg-btn")) {
+  for (const b of document.querySelectorAll(".btn-seg[data-filter]")) {
     b.onclick = () => {
       S.filter = b.dataset.filter;
-      for (const x of document.querySelectorAll(".seg-btn")) x.classList.toggle("active", x === b);
+      for (const x of document.querySelectorAll(".btn-seg[data-filter]")) x.setAttribute("aria-pressed", String(x === b));
       if (S.result) renderHosts();
     };
   }
@@ -571,8 +572,8 @@
     ul.replaceChildren(...S.settings.profiles.map((p, i) => {
       const sched = p.scheduleMode === "off" ? "manual" : p.scheduleMode === "interval" ? "every " + p.scheduleIntervalMinutes + " min" : "at " + p.scheduleTimes;
       const li = el("li", { class: i === S.profileIdx && !S.profileNew ? "sel" : "" }, document.createTextNode(p.name), el("span", { class: "sub", text: p.id + " · " + sched }));
-      li.onclick = () => {
-        if (S.profileDirty && !confirm("Discard the changes to this profile?")) return;
+      li.onclick = async () => {
+        if (S.profileDirty && !await confirmDiscard()) return;
         S.profileNew = false; editProfile(i);
       };
       return li;
@@ -713,8 +714,9 @@
   $("prof-form").onsubmit = (ev) => { ev.preventDefault(); saveProfile(false); };
   $("btn-prof-run").onclick = () => saveProfile(true);
   $("btn-prof-revert").onclick = () => { if (S.profileNew) { S.profileNew = false; } editProfile(S.profileIdx); };
-  function newProfile(base) {
-    if (S.profileDirty && !confirm("Discard the changes to this profile?")) return;
+  const confirmDiscard = () => Kit.confirm({ title: "Discard the changes?", text: "The changes to this profile are not saved.", ok: "Discard", danger: true });
+  async function newProfile(base) {
+    if (S.profileDirty && !await confirmDiscard()) return;
     const ids = new Set(S.settings.profiles.map((p) => p.id));
     let n = 1, id = "profile-1";
     while (ids.has(id)) id = "profile-" + (++n);
@@ -730,7 +732,7 @@
   $("btn-prof-dup").onclick = () => newProfile(readProfileForm());
   $("btn-prof-del").onclick = async () => {
     const p = S.settings.profiles[S.profileIdx];
-    if (!confirm("Delete the profile “" + p.name + "”? Its scans stay in the history.")) return;
+    if (!await Kit.confirm({ title: "Delete the profile?", items: [p.name], text: "Its scans stay in the history.", ok: "Delete", danger: true })) return;
     const next = clone(S.settings);
     next.profiles.splice(S.profileIdx, 1);
     try { S.profileDirty = false; S.profileIdx = 0; await saveSettings(next); editProfile(0); }
@@ -746,7 +748,7 @@
           n.oninput = () => { entry[f] = n.value; S.listsDirty = true; $("lists-state").textContent = "unsaved changes"; };
           return n;
         };
-        const del = el("button", { type: "button", class: "btn btn-small btn-ghost btn-danger-text", text: "Remove" });
+        const del = el("button", { type: "button", class: "btn btn-small btn-ghost btn-danger", text: "Remove" });
         del.onclick = () => { S.listsDraft[kind].splice(i, 1); S.listsDirty = true; $("lists-state").textContent = "unsaved changes"; renderLists(); };
         return el("tr", { "data-kind": kind, "data-i": i },
           el("td", {}, input("hosts", "all hosts")), el("td", {}, input("ports", "host itself")),

@@ -204,6 +204,12 @@ the CX, X3 without route - the scenario allows the browser's 503 for a controlle
 
 ## Not tested yet
 
+* **0.3.0** (2026-12-09: kit 0.10.0 - connection-lost dialog, no Data Layer pill, `Kit.confirm`; login screen and
+  anonymous view `/public/v1`): unit tests (`tests/test_login.py`) and `ui_check` admin + `--role reader` locally;
+  clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both, also
+  `--role reader` on the X7 (kit-view); through the reverse proxy with the anonymous view off, `/public/v1/status` and
+  `/public/v1/controllers` answer 404. Still open: the anonymous view switched on, on a device (`/public/v1` is
+  unrestricted there), IXON, the connection dialog at a real network loss (cable, VPN). The FOSS list in these snaps still names ctrlx-fbs 2.5.1 (shipped: 2.7.0, gotchas #118); fixed with the next version (user, 2026-12-10).
 * The widget in the ctrlX home screen, sidebar entry (the user clicks through).
 * Writes on the real CX through the app (only `bTest` / `sTest` allowed); the struct / array / enum / WSTRING / 64-bit
   paths were tested against the fake PLC only (`src/app/dev_fake_plc.py`, unit tests + UI check).

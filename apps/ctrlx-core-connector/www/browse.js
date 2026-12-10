@@ -552,10 +552,10 @@
     } finally { $("btn-node-ok").disabled = false; }
   }
   async function deleteNode(path) {
-    if (!confirm("Delete the KVD node “" + path + "” on " + (core ? coreTitle(core) : coreId) + "?\n\n" +
-      "Its definition is removed from kvd/nodes.json. KVD keeps the last value in its database: a node " +
+    if (!await Kit.confirm({ title: "Delete the KVD node?", items: [path + " · " + (core ? coreTitle(core) : coreId)],
+      text: "Its definition is removed from kvd/nodes.json. KVD keeps the last value in its database: a node " +
       "created again at this address starts with it. " +
-      "All KVD nodes of this core are unavailable for about a second while KVD restarts them.")) return;
+      "All KVD nodes of this core are unavailable for about a second while KVD restarts them.", ok: "Delete", danger: true })) return;
     try {
       const res = await track(api("DELETE", CORE_API + "/kvd/nodes?address=" + encodeURIComponent(path)));
       await loadKvd();

@@ -72,6 +72,20 @@ refused with `DL_TYPE_MISMATCH`, set back to 0. The old apps on the X7 (before t
   X7, the COREvirtual and the X3 - status API, Data Layer reads (1) and writes. The UI was not opened on a device
   (no change the template's page shows: it has no sortable table); `Kit.setupSortable` is tested in
   ctrlx-ads-connector only. 0.8.0 had been installed on all three devices a few hours before (2026-12-01, no test).
+* 0.10.0 (2026-12-09, the UI kit basis: the apps' shared parts in kit.css / kit.js, `Kit.confirm`, `Kit.chart`, the
+  connection-lost dialog, the gallery, no hover on disabled buttons): headless Chromium only (`ui_check` admin,
+  reader, narrow; the gallery light + dark). **Update 2026-12-10**: copied into all seven apps; clean amd64 + arm64
+  snaps of the template and the apps installed on the X7 and the X3, `ui_check --device` OK on both for each (the
+  template's page, the connection dialog with the browser offline: it names 192.168.1.5). The gallery and its chart
+  were not opened on a device (`tools/new_app.py` leaves the gallery out; the apps' charts were: System Analyzer,
+  Simple HMI's own). The FOSS list in these snaps still names ctrlx-fbs 2.5.1 (shipped: 2.7.0, gotchas #118); fixed with the next version (user, 2026-12-10).
+  `:where()` needs Chrome 88 / Firefox 78 / Safari 14, older than `color-mix()` below, so no new browser limit;
+  `text-box` (centered pill text) Chrome 133 / Safari 18.2 - older browsers and Firefox get the previous look.
+  **Connection dialog, not tested on a device**: the browser offline, a faked 502 and a faked HTML answer were tested;
+  a real stopped app behind the ctrlX reverse proxy (Caddy: 502 with an empty body expected, gotchas #23), a real
+  unplugged cable / VPN and an uninstalled app (the ctrlX UI's HTML, gotchas #38) were not. **Charts**: uPlot is
+  vendored by hand like in the System Analyzer (no Node.js in the build VM, gotchas #70); an update means repeating
+  that in the template and copying it to the apps.
 * Info tooltips, Styling colors, light/dark mode, switches and tabs (2026-11-09): headless Chromium only (`tools/ui_check.py`), not
   through the ctrlX reverse proxy, not on a touch panel (tap on the "i" icon) and not in Firefox/Safari.
   `color-mix()` needs Chrome 111 / Firefox 113 / Safari 16.2 or newer - older browsers show the page without colors

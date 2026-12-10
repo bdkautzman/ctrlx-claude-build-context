@@ -27,7 +27,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   COREvirtual · #99 arm64 snap with amd64 packages · #113 ENV-DATALAYER-DEB after `sudo snapcraft` · #118 unpinned
   `ctrlx-fbs` (new release in a clean build) · #119 corporate VPN on the host: pip proxy 503, device time-outs ·
   #120 `snapcraft --version` takes 48 s, HEAD requests through the build VM's proxy 6-22 s ·
-  #122 two builds of one app at once
+  #122 two builds of one app at once · #130 `apt-get download` 404 (stale package lists on the build VM)
 - **Device, install, `tools/ctrlx.py`**: #21 build VM proxy, device time-outs · #22 install needs SERVICE · #23 HTTP 502
   right after an install · #26 Logbook text search answers 204 · #27 package version field · #37 real CORE vs
   COREvirtual · #38 every URL shows the ctrlX UI (no proxy route) · #45 the COREvirtual from the LAN · #46 install
@@ -35,10 +35,11 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   `snap_<name>` · #85 uninstall keeps app data · #110 "Too many sessions"
 - **Web UI, reverse proxy, roles, widget**: #9 permission check · #35 "Set" wrote the old value back · #38 no proxy
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
-  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments
+  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments ·
+  #128 uPlot draw hook drawn dashed
 - **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab ·
   #56 time-out during a build · #60 page speed in the VM · #114 setup stops on a fresh VM · #125 page.route gets no
-  body of an uploaded file
+  body of an uploaded file · #129 a mouse drag below the fold does nothing
 - **Settings, app data, Solutions**: #7 hard-coded solutions path · #18 app data mounted after the start · #24 load
   refused by Motion · #25 no abort after a refused query · #42 credentials in settings · #82 "Permission denied" at
   the first start · #85 app data kept after uninstall · #89 `PUT /settings` replaces all · #107 copy right after a
@@ -993,3 +994,23 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     Upstream issue text + removal steps of the workaround: `upstream-issues/ctrlxdatalayer-provider-read-leak.md`.
     Template 0.9.0 and every app have the fix since 2026-12-01; before it, the apps grew 61-79 B per REST read of
     `status/heartbeat` on the X7 and 72 B on the X3 (template 0.8.0), after it 0-7 B (each app's KNOWN-ISSUES).
+128. **Lines drawn in a uPlot `draw` hook came out dashed** (template 0.10.0 `Kit.chart`, 2026-12-09, uPlot 1.6.32):
+    the event lines took the dash pattern of the series uPlot had drawn last (a series with `dash: [6, 4]`) -
+    `ctx.save()` keeps the canvas state as uPlot left it, it doesn't reset it. Set everything the hook relies on:
+    `ctx.setLineDash([])` (and `lineWidth`, `strokeStyle`) after `save()`. The System Analyzer (0.4.0) has the same
+    event-line code and a dashed "trend" series in its leak chart, so its event lines there can be dashed too - gone
+    when it moves to `Kit.chart`.
+129. **A Playwright mouse drag over an element below the visible area does nothing** (`tests/ui_scenario.py`,
+    2026-12-09, Playwright 1.64.1): `page.mouse.move/down/up` at the coordinates of `bounding_box()` act on the
+    viewport, and a box at y = 2007 in a 900 px window is outside it - no events, no error, the zoom check just
+    timed out. `locator.click()` scrolls by itself, `page.mouse` doesn't: call `scroll_into_view_if_needed()` first,
+    then read `bounding_box()`.
+130. **A clean build fails in a part that runs `apt-get download`: `E: Failed to fetch .../libicu74_74.2-1ubuntu3.2_amd64.deb
+    404 Not Found`, `'override-pull' in part 'debs' failed with code 100`** (ctrlx-barcode-reader 0.5.0, 2026-12-10).
+    The build VM's package lists were 8 days old (last `apt-get update` 2026-12-02); Ubuntu had published
+    74.2-1ubuntu3.3 meanwhile and removed 3.2 from the `noble-updates` / `noble-security` pools, so the version the
+    old lists name is gone. snapcraft runs as the user (never sudo, #113) and doesn't refresh the lists ("Packages list
+    not refreshed, not running as superuser"); `apt-get download` only reads them. stage-packages hide it until a
+    package they need is replaced the same way. Fix: `sudo apt-get update`, then build again. Before a long series of
+    clean builds: `ls -l /var/lib/apt/lists/*noble-updates_main_binary-amd64_Packages` older than a few days → update
+    first. The other apps (no `apt-get download` part) built fine with the same lists that night.

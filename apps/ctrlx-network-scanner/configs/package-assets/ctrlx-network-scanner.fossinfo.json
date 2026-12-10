@@ -20,7 +20,7 @@
     },
     {
       "name": "ctrlx-fbs",
-      "version": "2.5.1",
+      "version": "2.7.0",
       "homepage": "https://pypi.org/project/ctrlx-fbs/",
       "usage": "AsIs",
       "integrationMechanism": "LinkedDynamically",
@@ -66,6 +66,23 @@
         {
           "name": "Public listing without copyright assertion",
           "text": "IEEE does not assert any copyright in the OUI Public Listing or attempt to restrict distribution of the listing in any way. The IEEE Registration Authority does, however, strongly encourage those who use the list to obtain it directly from IEEE (and to update it on a regular basis) to ensure the integrity of the information.\n(From the Debian/Ubuntu package ieee-data, debian/copyright. Reduced to prefix and organization name by scripts/make_oui.py.)"
+        }
+      ]
+    },
+    {
+      "name": "uPlot",
+      "version": "1.6.32",
+      "homepage": "https://github.com/leeoniya/uPlot",
+      "usage": "AsIs",
+      "integrationMechanism": "LinkedDynamically",
+      "copyright": {
+        "text": "Copyright (c) 2022 Leon Sorokin"
+      },
+      "licenses": [
+        {
+          "name": "MIT License",
+          "spdx": "MIT",
+          "text": "The MIT License (MIT)\n\nCopyright (c) 2022 Leon Sorokin\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE."
         }
       ]
     }

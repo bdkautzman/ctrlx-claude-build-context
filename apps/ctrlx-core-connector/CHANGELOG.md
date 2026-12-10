@@ -2,6 +2,25 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.5.0 (2026-12-09)
+
+- Kit parts instead of the page's own: the connection and node dialogs are kit `.dialog`s, the CPU / RAM bars kit
+  `.meter`s (red over the limit), Remove connection and Delete KVD node ask with `Kit.confirm` instead of the
+  browser's `confirm()`. Tutorial: no "Data Layer" step.
+- **UI kit of template 0.10.0** (one kit basis for every app, the user's request 2026-12-09): `www/kit.js`,
+  `www/kit.css` and `www/vendor/` (uPlot 1.6.32, MIT, listed in `fossinfo.json`; loaded only for a chart) are the
+  template's, byte for byte; the app's own `style.css` lost every rule the kit has now. A **lost connection** to the
+  controller is a dialog over the whole page (it names the controller's address and asks to check that it is
+  reachable; nothing under it can be used; it closes by itself once the app answers) instead of the red banner, and
+  the polls pause meanwhile. **No "Data Layer" pill** in the top bar and no tutorial step for it. A disabled button
+  no longer highlights under the mouse; the text in pills and badges is centered on the letters.
+
+Tested: `tools/check.sh`, `ui_check` admin + `--role reader` locally (headless); the user's UI check OK (2026-12-09).
+Clean builds amd64 + arm64 2026-12-10, installed with `--service` on the **X7** (amd64) and the **X3** (arm64): state
+running, heartbeat counting, settings kept, log clean, device back in OPERATING, `ui_check --device` OK on both.
+Two device-only test assumptions fixed in `tests/ui_scenario.py` (the X7 has no other core; its KVD is installed
+but stopped). RSS a few minutes after the start: 37.5 MB (X7), 35.3 MB (X3).
+
 ## 0.4.1 (2026-12-01)
 
 - **Memory leak fixed: every Data Layer read of one of the app's nodes leaked ~70 B of native memory**

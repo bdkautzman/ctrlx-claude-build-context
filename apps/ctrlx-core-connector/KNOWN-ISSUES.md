@@ -257,6 +257,14 @@ Logbook (no error lines) checked with each new version.
 
 ## Not tested yet
 
+* **0.5.0** (2026-12-09, kit.js / kit.css of template 0.10.0: connection-lost dialog, no Data Layer pill, kit
+  dialogs and meters, `Kit.confirm`): `check.sh` and `ui_check` admin + `--role reader` locally; clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both
+  (RSS 37.5 / 35.3 MB). Two test assumptions failed on the X7 first and were fixed in `tests/ui_scenario.py`: the
+  widget test waited for two rows (the X7 has no other core: one row), the browser test opened the first KVD node
+  (the X7's KVD is installed but stopped, so none of its 16 nodes is in the Data Layer: `Node-RED/length` →
+  INVALID_ADDRESS). **Seen there, older than 0.5.0**: with the KVD stopped, the browser page still shows the
+  "Editable" pill and *Add node* (`/cores/_local/kvd` says `running: false`, the page doesn't use it); what *Add node*
+  does then is not tested.
 * **The anonymous view and the user button** (template 0.8.0, 2026-11-15, in 0.4.0): unit tests (`AnonymousViewTest`)
   and `ui_check` admin + `--role reader` locally only - not through the device's reverse proxy, where `/public/v1` is
   unrestricted, and not through IXON.

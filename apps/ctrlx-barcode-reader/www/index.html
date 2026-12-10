@@ -31,7 +31,6 @@
       <!-- only shown to users who may not do everything ("View only", "Operator") -->
       <span id="role" class="pill pill-role" hidden></span>
       <span id="cam-pill" class="pill pill-unknown" title="Camera">Camera: …</span>
-      <span id="conn" class="pill pill-unknown" title="Data Layer connection of this app">Data Layer: …</span>
       <!-- data-role="configure": only users who may change settings see it (kit.js) -->
       <button type="button" id="btn-settings" class="btn btn-small btn-with-icon" data-role="configure" hidden
               title="Settings" aria-label="Settings" aria-controls="drawer" aria-expanded="false"><svg class="ic"><use href="#i-sliders"/></svg><span class="btn-label">Settings</span></button>
@@ -53,7 +52,7 @@
   <!-- pages: tabs under the top bar (kit.js Kit.setupTabs); the hash names the page (#reader, #history) -->
   <nav class="tabs" id="tabs" aria-label="Pages">
     <a href="#reader">Reader</a>
-    <a href="#history">History <span id="history-tab-count" class="muted"></span></a>
+    <a href="#history">History <span id="history-tab-count" class="tab-count" hidden></span></a>
   </nav>
 
   <div id="banner" class="banner" hidden></div>
@@ -69,11 +68,11 @@
                 title="Live picture for setting up focus, exposure and region (not decoded)"><svg class="ic"><use href="#i-eye"/></svg>Live</button>
         <button type="button" id="btn-continuous" class="btn btn-with-icon btn-toggle" data-role="operate" hidden aria-pressed="false"
                 title="Read continuously (interval in the settings)"><svg class="ic"><use href="#i-repeat"/></svg>Continuous</button>
-        <span class="tb-sep" aria-hidden="true" data-role="configure" hidden></span>
+        <span class="toolbar-sep" aria-hidden="true" data-role="configure" hidden></span>
         <button type="button" id="btn-region" class="btn btn-with-icon btn-toggle" data-role="configure" hidden aria-pressed="false"
                 title="Draw the decode region on the image"><svg class="ic"><use href="#i-crop"/></svg>Region</button>
         <button type="button" id="btn-region-clear" class="btn btn-ghost btn-small" hidden title="Decode the whole image again">Whole image</button>
-        <span class="tb-fill"></span>
+        <span class="spacer"></span>
         <button type="button" id="btn-download" class="btn btn-small btn-with-icon" disabled
                 title="Full-size image of the newest read as PNG"><svg class="ic"><use href="#i-download"/></svg>PNG</button>
       </div>
@@ -93,7 +92,7 @@
       <section class="card" aria-labelledby="result-h">
         <div class="card-head">
           <h2 id="result-h">Result</h2>
-          <span id="result-badge" class="badge badge-none">–</span>
+          <span id="result-badge" class="badge result-badge">–</span>
         </div>
         <ol id="codes" class="codes"><li class="muted">No read yet.</li></ol>
         <p id="result-error" class="error small" hidden></p>
@@ -127,7 +126,7 @@
         <span class="muted small">In RAM · click a row to show its image</span>
       </div>
       <div class="table-wrap">
-        <table class="history">
+        <table class="data history">
           <thead><tr><th>#</th><th>Time</th><th>Source</th><th>Image</th><th>Codes</th><th class="num">Duration</th></tr></thead>
           <tbody id="history-body"><tr><td colspan="6" class="muted">No reads yet.</td></tr></tbody>
         </table>

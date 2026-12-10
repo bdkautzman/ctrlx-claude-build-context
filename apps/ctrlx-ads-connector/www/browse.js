@@ -99,7 +99,8 @@
   }
   // fn every readMs, the next run planned when this one is done (a slow controller never piles up reads)
   function every(fn) {
-    (function next() { setTimeout(async () => { try { await fn(); } finally { next(); } }, readMs); })();
+    // not while the login screen waits or the connection is lost (kit.js): the calls would queue up behind it
+    (function next() { setTimeout(async () => { try { if (Kit.hasSession && !Kit.offline) await fn(); } finally { next(); } }, readMs); })();
   }
 
   async function loadMapped() {
@@ -579,8 +580,8 @@
     } finally { $("btn-node-ok").disabled = false; $("node-state").textContent = ""; }
   }
   async function removeNodes(path, addrs) {
-    if (!confirm("Remove the Data Layer node(s) of " + path + "?\n\n" + addrs.map((a) => ADS.DL_BASE + "/" + ctrlName + "/" + a).join("\n") +
-      "\n\nThe PLC variable is not changed.")) return;
+    if (!await Kit.confirm({ title: "Remove from the Data Layer?", items: addrs.map((a) => ADS.DL_BASE + "/" + ctrlName + "/" + a),
+      text: "The Data Layer node(s) of " + path + ". The PLC variable is not changed.", ok: "Remove", danger: true })) return;
     try {
       await track(api("POST", "/nodes/delete", { controller: ctrlName, addresses: addrs }));
       await loadMapped();
@@ -639,6 +640,9 @@
     { title: "This controller", target: () => [$("ctrl-state"), $("system-state"), $("plc-state")],
       text: "The connection to the controller, the state of TwinCAT (RUN, CONFIG) and of the PLC runtime (RUN, STOP)." },
     { title: "Back", target: () => $("btn-back"), text: "Back to the list of all controllers." },
+    { title: "Your login", when: () => !!$("btn-user") && !$("btn-user").hidden, target: () => $("btn-user"),
+      text: () => Kit.anonymous ? "Log in with your ctrlX user to do more than look."
+        : "Shows who is logged in on this page and the permission; Log out ends the login here." },
     { title: "Help", target: () => $("btn-help"), text: "Start this tour again, or open the app's page on GitHub." },
   ]);
 
@@ -652,7 +656,14 @@
       if (start) await gotoPath(start);
     } finally { busy(-1); }
     if (help.handedOver) help.start();   // continued from the start page's tutorial
-    setInterval(() => { loadController(); }, 3000);
+    Kit.poll(loadController, 3000);                 // while visible, logged in and connected (kit.js)
+    // logged in, logged out (kit.js): the role changes Write, Add to / Remove from Data Layer at once
+    document.addEventListener("kit:session", async () => {
+      await loadStatus();
+      loadController();
+      loadMapped();
+      if (selected !== null) select(selected);
+    });
     every(refreshTreeValues);
     every(refreshDetail);
   })();

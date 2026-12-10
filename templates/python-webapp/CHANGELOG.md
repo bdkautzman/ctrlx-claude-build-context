@@ -5,6 +5,91 @@ Every release needs a higher version than the previous one (ctrlX validation rul
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-09
+
+One UI kit basis for every app (the user's request 2026-12-09): `www/kit.js` + `www/kit.css` are the same in every
+app and reach them by copying; what several apps had built for themselves is now in the kit, and an app builds only
+its own parts on top (`app.js`, `style.css`). Copied into all seven apps (user's OK 2026-12-09, "Looks good, migrate"):
+`www/kit.js`, `www/kit.css` and `www/vendor/` (uPlot) are byte for byte the template's.
+
+- **UI kit gallery** `www/kit-gallery.html` (+ `kit-gallery.js`): every part of kit.css / kit.js on one page with its
+  class names, light and dark - `./run-local.sh`, then `/<snap>/kit-gallery.html`. Development only: `tools/new_app.py`
+  leaves it out of a new app.
+- **New in kit.css** (from the apps): `table.data` in a `.table-wrap` (muted header that stays on top, a line under each
+  row, `.num`, `tr.clickable` / `tr.selected`; template, Network Scanner, System Analyzer, Simple HMI, Barcode Reader,
+  ADS Connector had one each), `.empty-state`; `.toolbar` (+ `.toolbar-sep`) above a table or chart; key figures
+  `.stats` / `.stat` (+ `-label`, `-value`, `-sub`, `-ok|warn|err|accent`; Network Scanner, System Analyzer); `.badge`
+  (+ `-ok|warn|err|accent`; Barcode Reader, Network Scanner, System Analyzer); `.tab-count` (+ `-warn|err`; Simple HMI,
+  Network Scanner); segmented buttons `.seg` + `.btn-seg` with `aria-pressed` (System Analyzer, Simple HMI, Network
+  Scanner); `.btn-danger` (+ with `.btn-primary` filled, with `.btn-ghost` text only; Core Connector, ADS Connector,
+  Network Scanner); `.btn-square` (icon only, as high as a field; System Analyzer, Simple HMI); `.with-button`
+  (Barcode Reader, System Analyzer, Simple HMI); `.meter` (Core Connector, Network Scanner); `.note` / `.note-info`,
+  `.banner-warn` (Core Connector, ADS Connector, Barcode Reader, Simple HMI); `pre.code` (Core Connector, ADS
+  Connector); `.pill-err`, `.pill-accent`; `--selected`; utilities `.num`, `.nowrap`, `.spacer`, `.sr-only`,
+  `.text-ok|warn|err`, `.ic-fill`. Search, e-mail, URL, date/time fields and `textarea` (monospace) look like the
+  other fields. `.btn` doesn't wrap its text; a disabled `.tool` is grayed out like a disabled `.btn`.
+- **New in kit.js**: `Kit.confirm({title, text, items, ok, danger})` - "Are you sure?" as a kit dialog (from Simple
+  HMI's recipes) instead of the browser's `confirm()` (Core Connector, ADS Connector, AMR Fleet, Network Scanner);
+  the settings drawer's "Reset to defaults" uses it. `Kit.fmtTime`, `Kit.fmtBytes`, `Kit.f32` (the template's
+  app.js, Simple HMI, ADS Connector), `Kit.cssColor` (chart colors; System Analyzer, Simple HMI), `Kit.svg`; icons
+  plus, pencil, copy, trash, search, filter, chevron (each in two to four apps' own sprites).
+- **A disabled button no longer highlights under the mouse** (the user's UI note on the System Analyzer's grayed-out
+  time-range buttons): `.btn`, `.btn-primary`, `.tool` (and the new danger / segmented buttons) hover only
+  `:where(:not(:disabled))`. `:where()` adds no specificity, so an app's own `.btn-x:hover` in `style.css` still
+  wins - an app's own button class with a hover color uses the same `:where(:not(:disabled))`.
+- **Charts in the kit** (user's request 2026-12-09, from the System Analyzer): `Kit.chart(node, opts)` - a time chart
+  with uPlot 1.6.32 (MIT, `www/vendor/`, the same files as the System Analyzer and Simple HMI, listed in
+  `fossinfo.json`; loaded on the first chart only). Series colors from `Kit.PALETTE` (checked for color-vision
+  deficiencies) or a kit variable; axes and grid in the theme's colors, rebuilt on light/dark and new colors; legend
+  with fixed value widths; follows the card's width; drag over it to zoom in (or `onZoom` for the app's own range),
+  double click back (`kit:zoom` event); event lines with a hover box and an "Events:" legend row; a large view in a
+  dialog (button at the top right of the card); time axis in 24 h like `Kit.fmtTime`, value axis with the decimals
+  the ticks need. Its own buttons at the chart's top right, above the plot (user's notes 2026-12-09): Start | Pause
+  for a time chart (paused, `chart.set()` keeps the newest data but the picture holds still; a drag zoom pauses;
+  Start shows the newest again) and Reset zoom as an icon (grayed while not zoomed; double click does the same).
+  `time: false` (+ `xLabel`, `xUnit`) for a chart that is not over time: a number axis, Reset zoom only.
+  For the apps' own charts (System Analyzer): `yRange(min, max)` (the app's value range), `xAxis` /
+  `yAxis` (uPlot axis options merged over the kit's: tick labels, axis title), `title` / `subtitle` of the large view
+  as texts or functions, `sync` (one cursor over several charts), `onZoom` (the app fetches the zoomed range; a paused
+  chart then follows); methods `zoomTo([from, to])`, `xRange()`, `setZoomed(on)` (Reset zoom for the app's own zoom),
+  `redraw()`. The event legend counts events of one name ("service restarted ×2"); the hover box shows four and
+  "+ N more". The large view is `#chart-view` (`-title`, `-sub`, `-plot`, `-close`), so an app's own `#chart-dialog`
+  doesn't clash.
+- About lists the libraries an app names in `GET /status` `libraries` (`{"uPlot": "1.6.32"}`).
+- A chart zoomed by the app (`onZoom`) into a range without data keeps Reset zoom next to its "no data" text (it
+  had no buttons then; found with the System Analyzer: a drag over the minutes before its start).
+- `kit:style` fires only when the page colors change (every status refresh applied them and fired it, so every
+  `Kit.chart` was rebuilt and lost its cursor; found with the System Analyzer on `Kit.chart`).
+- **A lost connection is a dialog, not a red banner** (user's request 2026-12-09): kit.js notices it on any request
+  (no answer; the reverse proxy's 502/503/504 that is not the app's own JSON; HTML where the API answers JSON = no
+  route, the app uninstalled) and checks again 1.5 s later; still gone -> a modal dialog over the whole page that
+  names the controller's address and asks to check that it is reachable (cable, Wi-Fi, VPN, power) - or, when the
+  controller answers but the app doesn't, that the app may be restarting, stopped or uninstalled (Settings → Apps).
+  Nothing under it can be used, Esc doesn't close it; it tries again every 3 s and on "Try again", and closes by
+  itself when the app answers (`kit:online` event, `Kit.offline`). `Kit.poll` pauses meanwhile; the requests fail
+  with `err.offline` and show no banner.
+- **No Data Layer pill in the top bar** (user's request 2026-12-09, whatever the state): `#conn` and its tutorial step
+  are gone; the Overview's status card shows the Data Layer state.
+- Text in pills, badges and tab counts is centered on the letters (`text-box: trim-both cap alphabetic`, same heights;
+  the user's UI note "not centered vertically"); browsers without `text-box` keep the line-height version.
+- The template's page uses the kit: the Data Layer values are a `table.data`, `Kit.f32` instead of its own copy;
+  its status refresh runs through `Kit.poll` (paused while the connection is lost).
+- `tests/ui_scenario.py`: the tutorial's disabled Back button doesn't change under the mouse, the enabled one does;
+  "Reset to defaults" asks (Cancel keeps the settings); the gallery light + dark (full-page screenshots), every
+  disabled button kind without hover, `Kit.confirm` (OK, Esc, danger), the gallery table's filter, sorting and Delete;
+  no Data Layer pill in the top bar; the browser offline -> the connection dialog
+  (the address, Esc, the page under it not clickable, no banner, closed when back online), HTML instead of JSON -> "The
+  app is not there"; the gallery chart (legend, event legend, Start / Pause: the picture moves live and holds still
+  paused, a drag zoom pauses, Reset zoom, double click, the large view with the same buttons), the chart that is not
+  over time (Reset zoom only) and the "app not answering" demo (502). On a device the offline test allows the 404 of
+  kit.js' probe `GET /public/v1/status` (the anonymous view is off by default) - only for that step.
+
+Tested: `tools/check.sh`, `ui_check` (admin, `--role reader`) locally; the user's UI check OK (2026-12-09). Clean
+builds amd64 + arm64 2026-12-10, installed with `--service` on the **X7** (amd64) and the **X3** (arm64): state running,
+heartbeat counting, settings kept, log clean, `ui_check --device` OK on both; the connection dialog on the X7 names
+192.168.1.5. RSS a few minutes after the start: 35.5 MB (X7), 33.0 MB (X3). The same kit in all seven apps, each built
+and tested on both devices the same night (their CHANGELOGs).
+
 ## 0.9.0 - 2026-12-01
 
 - **Memory leak fixed in the Data Layer provider: every read of an app's node leaked ~70 B of native memory**

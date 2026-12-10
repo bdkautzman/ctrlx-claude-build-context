@@ -58,3 +58,22 @@ class TemplateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TemplateIgnoreTest(unittest.TestCase):
+    """What of the template stays out of a new app: build output, dev files, the UI kit gallery."""
+
+    def test_gallery_stays_in_the_template(self):
+        www = os.path.join(new_app.TEMPLATE, "www")
+        names = ["kit.js", "kit.css", "app.js", "index.html", "kit-gallery.html", "kit-gallery.js"]
+        self.assertEqual(new_app.template_ignore(www, names), {"kit-gallery.html", "kit-gallery.js"})
+        for name in new_app.TEMPLATE_ONLY_WWW:
+            self.assertTrue(os.path.isfile(os.path.join(www, name)), name)
+
+    def test_gallery_names_elsewhere_are_copied(self):
+        other = os.path.join(new_app.TEMPLATE, "tests")
+        self.assertEqual(new_app.template_ignore(other, ["kit-gallery.html"]), set())
+
+    def test_build_output_and_dev_files(self):
+        skip = new_app.template_ignore(new_app.TEMPLATE, ["src", "prime", "parts", ".dev", ".ui-check", "x.snap", "www"])
+        self.assertEqual(skip, {"prime", "parts", ".dev", ".ui-check", "x.snap"})
