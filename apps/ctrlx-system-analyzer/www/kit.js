@@ -474,9 +474,14 @@ window.Kit = (function () {
             el("span", { id: "conn-when", class: "muted", "aria-live": "polite" }),
             el("button", { type: "button", id: "conn-retry", class: "btn btn-small", text: "Try again" }))));
       document.body.append(connDlg);
-      // only an answer from the app closes it: Esc is ignored, a close by the browser opens it again
+      // only an answer from the app closes it. Esc: blocked at its keydown - a prevented "cancel" alone is not enough,
+      // Chromium closes a modal dialog on the second Esc without a click in between (gotchas #133). Other close
+      // requests (Android's back button): the "close" opens it again
+      window.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && conn.lost) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+      }, true);
       connDlg.addEventListener("cancel", (ev) => ev.preventDefault());
-      connDlg.addEventListener("close", () => { if (conn.lost) connDlg.showModal(); });
+      connDlg.addEventListener("close", () => { if (conn.lost) { connDlg.showModal(); $("conn-retry").focus(); } });
       $("conn-retry").onclick = () => {
         if (conn.probing) return;
         clearTimeout(conn.timer); conn.timer = null;

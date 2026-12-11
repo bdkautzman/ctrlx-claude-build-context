@@ -4,6 +4,9 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+- `www/kit.js` from template Unreleased (gotchas #133): the connection dialog no longer closes for a moment on a
+  second Esc (Chromium closed it although its `cancel` was prevented; kit.js reopened it, so it flickered).
+
 ## 0.3.0 (2026-12-09)
 
 - **Login screen and anonymous view** (template 0.7.0 / 0.8.0, as in the other kit apps): opened without the ctrlX

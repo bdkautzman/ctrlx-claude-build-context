@@ -2,6 +2,11 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## Unreleased
+
+- `www/kit.js` from template Unreleased (gotchas #133): the connection dialog no longer closes for a moment on a
+  second Esc (Chromium closed it although its `cancel` was prevented; kit.js reopened it, so it flickered).
+
 ## 1.3.0 (2026-12-09)
 
 - Replace a map / upload one that is there already: asks with `Kit.confirm` instead of the browser's `confirm()`.

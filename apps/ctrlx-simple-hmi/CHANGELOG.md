@@ -2,6 +2,11 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## Unreleased
+
+- `www/kit.js` from template Unreleased (gotchas #133): the connection dialog no longer closes for a moment on a
+  second Esc (Chromium closed it although its `cancel` was prevented; kit.js reopened it, so it flickered).
+
 ## 0.3.0 (2026-12-09)
 
 - **Start / Pause in the axis' head row** (the user's request 2026-12-09): zoom in / out, Start | Pause and the
