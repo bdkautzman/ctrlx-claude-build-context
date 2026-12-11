@@ -4,6 +4,10 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+- PLC browser: a click or "Go to" right after "Add to Data Layer" / "Remove from Data Layer" no longer gets
+  the previous variable's details shown over it (a struct: all its addresses), briefly or for good; the UI
+  check failed in about half the runs because of it (KNOWN-ISSUES 18).
+
 ## 0.3.0 (2026-12-09)
 
 - **Login screen and anonymous view** (template 0.7.0 / 0.8.0, as in the other kit apps): opened without the ctrlX
