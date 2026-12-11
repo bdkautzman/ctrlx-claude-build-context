@@ -1046,8 +1046,8 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     20 of 20 double Escs closed it. Fix (kit.js): a capture `keydown` listener on `window` that calls
     `preventDefault()` for Escape while the dialog is required - a prevented keydown never becomes a close request
     (no `cancel`, no `close`; 30 of 30, also with the focus outside the dialog). Keep `cancel` + reopen on `close`
-    as a fallback for other close requests (Android's back button). The same applies to any dialog that must not
-    close with Esc. Test: count `close` events after Esc, wait ~300 ms, don't only check `[open]` right after the
+    as a fallback for other close requests (Android's back button). The required login dialog (no anonymous view)
+    had the same flaw (old kit.js: closed on the second Esc, reopened) and uses the same block (`escBlocked()`). Test: count `close` events after Esc, wait ~300 ms, don't only check `[open]` right after the
     key press. Same race in the other direction: `Kit.confirm` answers on the `close` event, so after
     `#confirm-dialog[open]` is gone the answer may not be there yet - wait for its effect (`wait_text`, a row
     `detached`), never read it at once (a bare `AssertionError:` in the gallery step, 1 of 5 runs).

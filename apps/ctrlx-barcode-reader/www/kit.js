@@ -474,12 +474,7 @@ window.Kit = (function () {
             el("span", { id: "conn-when", class: "muted", "aria-live": "polite" }),
             el("button", { type: "button", id: "conn-retry", class: "btn btn-small", text: "Try again" }))));
       document.body.append(connDlg);
-      // only an answer from the app closes it. Esc: blocked at its keydown - a prevented "cancel" alone is not enough,
-      // Chromium closes a modal dialog on the second Esc without a click in between (gotchas #133). Other close
-      // requests (Android's back button): the "close" opens it again
-      window.addEventListener("keydown", (ev) => {
-        if (ev.key === "Escape" && conn.lost) { ev.preventDefault(); ev.stopImmediatePropagation(); }
-      }, true);
+      // only an answer from the app closes it: Esc is blocked (escBlocked below), a close by the browser opens it again
       connDlg.addEventListener("cancel", (ev) => ev.preventDefault());
       connDlg.addEventListener("close", () => { if (conn.lost) { connDlg.showModal(); $("conn-retry").focus(); } });
       $("conn-retry").onclick = () => {
@@ -686,6 +681,13 @@ window.Kit = (function () {
 
   // ---- login screen: a dialog of the kit; required = there is nothing to see without it (no anonymous view) ------
   let loginDlg = null, loginRequired = false;
+  // Esc on a dialog that must stay (the connection dialog while the connection is lost, a required login): blocked at
+  // its keydown. A prevented "cancel" alone is not enough: Chromium closes a modal dialog on the second Esc without a
+  // click in between (gotchas #133). Their "close" handlers open them again for other close requests (Android's back)
+  const escBlocked = () => conn.lost || (loginRequired && !!loginDlg && loginDlg.open);
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && escBlocked()) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+  }, true);
   const loginWaiters = [];        // resolve() of each required openLogin() still waiting for a login
   const appTitle = () => (lastStatus && lastStatus.title) || document.title;
   function loginDialog() {

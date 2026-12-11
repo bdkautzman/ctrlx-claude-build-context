@@ -561,7 +561,12 @@ def login(ui):
         assert "login-required" in dialog.get_attribute("class"), "no anonymous view: the page stays covered"
         assert page.locator("#login-cancel").is_hidden() and page.locator("#login-notice").is_hidden()
         assert page.inner_text("#login-title") == "Template App"
+        page.evaluate("""() => { window.__loginCloses = 0;
+            document.getElementById('login-dialog').addEventListener('close', () => window.__loginCloses++); }""")
         page.keyboard.press("Escape")
+        page.keyboard.press("Escape")                     # the second one closed it in Chromium (gotchas #133)
+        page.wait_for_timeout(300)                        # a close event would have come in
+        assert page.evaluate("window.__loginCloses") == 0, "Esc must not close a required login (not even for a moment)"
         assert dialog.is_visible(), "Esc must not close a required login"
         page_shot(ui, page, "login")
         log_in(page, "kit-view", "wrong")
