@@ -11,7 +11,7 @@
 company = ""
 
 # Written into snap/snapcraft.yaml (description), LICENSE (copyright) and the About dialog; url is also the "App page"
-# link of the help menu.
+# link of the help menu. url may be empty: no App page link, the About dialog shows the author without a link.
 author = "ACME Automation"
 url = "https://acme.example"
 

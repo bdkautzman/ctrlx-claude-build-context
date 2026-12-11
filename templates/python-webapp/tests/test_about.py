@@ -30,7 +30,8 @@ class AboutTest(unittest.TestCase):
     def test_author_and_url_as_in_snapcraft(self):
         snap = read("snap/snapcraft.yaml")
         self.assertIn("author: " + config.APP_AUTHOR + "\n", snap)
-        self.assertIn("url: " + config.APP_URL + "\n", snap)
+        # an app without a url (tools/new_app.py, empty kit.toml url) has a bare "url:" line
+        self.assertIn(("url: " + config.APP_URL).rstrip() + "\n", snap)
 
     def test_ai_note(self):
         self.assertIn("AI", config.APP_AI_NOTE)

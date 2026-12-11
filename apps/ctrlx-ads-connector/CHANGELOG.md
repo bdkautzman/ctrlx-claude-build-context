@@ -4,6 +4,16 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+## 0.3.1 (2026-12-11)
+
+- FOSS list (`fossinfo.json`): ctrlx-fbs 2.7.0 (was 2.5.1) - the versions the snap ships.
+- `www/kit.js` from template Unreleased (gotchas #133): the connection dialog and the required login no longer close
+  for a moment on a second Esc (Chromium closed them although `cancel` was prevented; kit.js reopened them, so
+  they flickered).
+- PLC browser: a click or "Go to" right after "Add to Data Layer" / "Remove from Data Layer" no longer gets
+  the previous variable's details shown over it (a struct: all its addresses), briefly or for good; the UI
+  check failed in about half the runs because of it (KNOWN-ISSUES 18).
+
 ## 0.3.0 (2026-12-09)
 
 - **Login screen and anonymous view** (template 0.7.0 / 0.8.0, as in the other kit apps): opened without the ctrlX

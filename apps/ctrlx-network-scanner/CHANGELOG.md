@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+## 0.4.1 (2026-12-11)
+
+- `www/kit.js` from template Unreleased (gotchas #133): the connection dialog and the required login no longer close
+  for a moment on a second Esc (Chromium closed them although `cancel` was prevented; kit.js reopened them, so
+  they flickered).
+- Test only: `test_probes` no longer fails now and then on the empty read of the probe's listen-only connection
+  (KNOWN-ISSUES 22).
+
 ## 0.4.0 (2026-12-09)
 
 - Abort scan, Delete scan, Delete profile and Discard changes ask with `Kit.confirm` instead of the browser's

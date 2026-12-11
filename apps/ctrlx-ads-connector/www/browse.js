@@ -18,6 +18,7 @@
   let ctrl = null;
   const nodes = new Map();   // path -> {entry, row, group, valEl, tagsEl, expanded, loaded, depth}
   let selected = null;       // path of the selected row
+  let navSeq = 0;            // counts every navigation (select, deselect, go to): only the newest one shows its details
   let detail = null;         // {path, data, valueEl, timeEl}
   let mapped = new Map();    // lower-case TwinCAT path -> [Data Layer addresses] of this controller
   let pending = 0;
@@ -307,6 +308,7 @@
 
   function deselect() {
     if (selected === null) return;
+    navSeq++;
     selected = null;
     detail = null;
     markSelected(null);
@@ -316,6 +318,7 @@
   }
 
   async function select(path) {
+    const seq = ++navSeq;
     selected = path;
     markSelected(path);
     $("goto").value = path;
@@ -325,13 +328,13 @@
     try {
       data = await track(api("GET", CTRL_API + "/symbol" + q(path)));
     } catch (e) {
-      if (selected !== path) return;
+      if (seq !== navSeq) return;
       detail = null;
       $("detail").replaceChildren(el("h2", { class: "detail-name", text: path ? nameOf(path) : "(root)" }),
         el("p", { class: "error", text: "Cannot read this variable: " + errText(e) }));
       return;
     }
-    if (selected !== path) return;   // another row was clicked meanwhile
+    if (seq !== navSeq) return;   // another row was clicked / another variable gone to meanwhile
     renderDetail(data);
   }
 
@@ -503,12 +506,13 @@
   async function gotoPath(path) {
     path = path.trim();
     if (!path) return;
+    const seq = ++navSeq;   // from now on a pending select() of another variable no longer shows its details
     let canonical = path;
     try { canonical = (await track(api("GET", CTRL_API + "/symbol" + q(path)))).path; } catch (e) { /* select() shows it */ }
     const chain = [];
     for (let p = parentOf(canonical); p; p = parentOf(p)) chain.unshift(p);
-    for (const p of chain) { if (!nodes.has(p)) break; await expand(p); }
-    await select(canonical);
+    for (const p of chain) { if (seq !== navSeq || !nodes.has(p)) break; await expand(p); }
+    if (seq === navSeq) await select(canonical);   // not when a row was clicked meanwhile
   }
 
   // ---- Data Layer: add / remove ---------------------------------------------------------
@@ -569,11 +573,14 @@
     ev.preventDefault();
     $("btn-node-ok").disabled = true;
     $("node-state").textContent = "Adding…";
+    const path = detail.path, seq = navSeq;
     try {
       const res = await track(api("POST", "/nodes", nodeBody()));
       dialog.close();
       await loadMapped();
-      if (detail) await select(detail.path);
+      // show the variable's new Data Layer section - unless the user went to another one meanwhile (the dialog is
+      // closed: a click or "Go to" may come before the node list is back; KNOWN-ISSUES 18)
+      if (seq === navSeq) await select(path);
       $("tree-status").textContent = res.added.length + " Data Layer node(s) added";
     } catch (e) {
       showNodeErrors((e.data && e.data.errors && e.data.errors.length) ? e.data.errors : [errText(e)]);
@@ -583,9 +590,10 @@
     if (!await Kit.confirm({ title: "Remove from the Data Layer?", items: addrs.map((a) => ADS.DL_BASE + "/" + ctrlName + "/" + a),
       text: "The Data Layer node(s) of " + path + ". The PLC variable is not changed.", ok: "Remove", danger: true })) return;
     try {
+      const seq = navSeq;
       await track(api("POST", "/nodes/delete", { controller: ctrlName, addresses: addrs }));
       await loadMapped();
-      await select(path);
+      if (seq === navSeq) await select(path);   // as after "Add": not over another variable gone to meanwhile
     } catch (e) { alert("Cannot remove: " + errText(e)); }
   }
 

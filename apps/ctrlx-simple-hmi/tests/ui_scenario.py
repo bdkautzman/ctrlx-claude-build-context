@@ -254,7 +254,13 @@ def run(ui):
         ui.shot("cam-builder")
         page.keyboard.press("Escape")
         dialog.wait_for(state="detached")
-        assert page.get_attribute("#cam-frame", "src") == "about:blank", "the cam builder stops when closed"
+        # app.js clears the frame in the dialog's "close" event, which comes a moment after the dialog is gone
+        # (gotchas #133): wait for it instead of reading the attribute right away
+        try:
+            page.wait_for_function("document.getElementById('cam-frame').getAttribute('src') === 'about:blank'",
+                                   timeout=5000)
+        except Exception:
+            raise AssertionError("the cam builder stops when closed")
         page.click("#slave-mode")
         page.click("#slave-modeMenu [role=option]:text-is('ModeSyncPos')")
         wait_plc(page, S + "Cmd/Mode", 10)

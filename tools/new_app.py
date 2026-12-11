@@ -9,7 +9,8 @@ Creates apps/<name>/ with every identifier replaced (snap name, manifest id, pro
 scopes, Data Layer root, app-data directory, widget tag, file names), then runs the checks.
 
 Defaults come from <kit>/kit.toml (git-ignored; template kit.example.toml): `author`, `url`, the optional
-`company` and `license`. A --name without the "ctrlx-" prefix becomes ctrlx-<company>-<name> (ctrlx-<name> without
+`company` and `license`. `url` may be empty (user's choice 2026-12-11): the app then has no "App page" link in its
+help menu and the About dialog shows the author without a link. A --name without the "ctrlx-" prefix becomes ctrlx-<company>-<name> (ctrlx-<name> without
 a company).
 
 License: MIT unless --license (or kit.toml license) names another SPDX id (user's request 2026-11-10). It goes into
@@ -96,6 +97,20 @@ def apply_license(dest, license_id, author, year):
             f.write(text)
 
 
+def apply_no_url(dest):
+    """A new app without a url (after T_URL was replaced by ""): no "App page" link in the help menu, a bare `url:`
+    in the snap description comment (ctrlx_check SNAP-DESCRIPTION wants the key), config.APP_URL stays ""."""
+    for rel, pattern, rep in (("snap/snapcraft.yaml", r"(?m)^([ \t]*url:)[ \t]+$", r"\1"),
+                              ("www/index.html", r'(?m)^[ \t]*<a [^>\n]*id="help-page"[^\n]*</a>[ \t]*\n', "")):
+        p = os.path.join(dest, rel)
+        with open(p, encoding="utf-8", newline="") as f:
+            text, n = re.subn(pattern, rep, f.read(), count=1)
+        if n != 1:
+            raise SystemExit("{}: no url line to change".format(rel))
+        with open(p, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+
+
 def snap_name(name, company=""):
     """--name as given (ctrlx-...), or ctrlx-[<company>-]<name> for a short name."""
     name = name.strip()
@@ -111,7 +126,8 @@ def main():
                          "the prefix then comes from kit.toml (company)")
     ap.add_argument("--title", required=True, help="display title, 3..40 chars")
     ap.add_argument("--author", help="company / author for the snap description (default: kit.toml author)")
-    ap.add_argument("--url", help="company / product URL: snap description, help menu link (default: kit.toml url)")
+    ap.add_argument("--url", help="company / product URL: snap description, help menu link (default: kit.toml url; "
+                         "empty: no App page link)")
     ap.add_argument("--license", help="SPDX license id (default: kit.toml license, else MIT)")
     ap.add_argument("--dest", default=os.path.join(KIT, "apps"))
     args = ap.parse_args()
@@ -119,8 +135,8 @@ def main():
     defaults = load_kit_defaults()
     author = (args.author or defaults.get("author") or "").strip()
     url = (args.url or defaults.get("url") or "").strip()
-    if not author or not url:
-        sys.exit("--author and --url are needed (or set author / url in kit.toml, template kit.example.toml)")
+    if not author:
+        sys.exit("--author is needed (or set author in kit.toml, template kit.example.toml)")
     company = defaults.get("company", "")
     license_id = (args.license or defaults.get("license") or DEFAULT_LICENSE).strip()
     if not SPDX_ID.fullmatch(license_id):
@@ -173,6 +189,10 @@ def main():
         with open(p, "w", encoding="utf-8", newline="") as f:
             f.write(re.sub(pattern, rep, text, count=1))
 
+    if not url:
+        apply_no_url(dest)
+        print("Note: no url (kit.toml / --url): no App page link in the help menu, the About dialog shows the author "
+              "without a link")
     apply_license(dest, license_id, author, datetime.date.today().year)
     if license_id != "MIT":
         print("Note: put the full text of the {} license into {}".format(license_id, os.path.join(dest, "LICENSE")))

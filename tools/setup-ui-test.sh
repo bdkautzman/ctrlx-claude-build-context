@@ -21,6 +21,12 @@ VENV="${CTRLX_UI_VENV:-$HOME/.cache/ctrlx-kit/uivenv}"
 # (found with ldd, 2026-10-23), plus fonts - without fonts every text renders as boxes.
 APT_PACKAGES="libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libasound2t64 libatk1.0-0t64 \
 libatk-bridge2.0-0t64 libatspi2.0-0t64 libgbm1 fonts-liberation"
+# Playwright's browser download runs in Node, which trusts only its own CA list, not the system's. Behind a proxy
+# that re-signs TLS (Bosch: RB RootCA RSA G01 for storage.googleapis.com, gotchas #131) the download then fails with
+# UNABLE_TO_GET_ISSUER_CERT_LOCALLY even after the root CA is in /usr/local/share/ca-certificates.
+if [ -z "${NODE_EXTRA_CA_CERTS:-}" ] && [ -r /etc/ssl/certs/ca-certificates.crt ]; then
+  export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+fi
 
 CHECK=0
 case "${1:-}" in
@@ -61,12 +67,12 @@ if [ -z "$browser" ]; then
   [ "$CHECK" = 1 ] && fail "browser not downloaded - run tools/setup-ui-test.sh"
   echo "== downloading the headless browser (~110 MB) to $location"
   "$VENV/bin/playwright" install --only-shell chromium
-  browser=$(find "$location" -name chrome-headless-shell -type f | head -1)
+  browser=$(find "$location" -name chrome-headless-shell -type f -print -quit)
 fi
 
 # 3. system libraries and fonts (needs root: print, don't run)
 missing=$(ldd "$browser" | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ')
-fonts=$(find /usr/share/fonts -name '*.ttf' 2>/dev/null | head -1)
+fonts=$(find /usr/share/fonts -name '*.ttf' -print -quit 2>/dev/null || true)
 if [ -n "$missing" ] || [ -z "$fonts" ]; then
   [ -n "$missing" ] && echo "Missing libraries: $missing"
   [ -z "$fonts" ] && echo "No fonts installed (text would render as boxes)."

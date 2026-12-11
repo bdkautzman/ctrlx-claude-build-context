@@ -2,6 +2,17 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## Unreleased
+
+## 0.5.1 (2026-12-11)
+
+- FOSS list (`fossinfo.json`): ctrlx-fbs 2.7.0 (was 2.5.1) and libicu74 74.2-1ubuntu3.3 (was 3.1) - the versions the snap ships.
+- Download is disabled at once when an older read from the history is shown (before: only at the next status
+  poll, ~1 s, so it could fetch the newest read's PNG; KNOWN-ISSUES #34).
+- `www/kit.js` from template Unreleased (gotchas #133): the connection dialog and the required login no longer close
+  for a moment on a second Esc (Chromium closed them although `cancel` was prevented; kit.js reopened them, so
+  they flickered).
+
 ## 0.5.0 (2026-12-09)
 
 - Kit parts instead of the page's own: the history is a `table.data` with clickable rows, the result a `.badge`, the

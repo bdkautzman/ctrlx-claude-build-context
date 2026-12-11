@@ -42,6 +42,8 @@ measurements, error texts), what was tried and what is still open, so a later an
 | 15 | PLC browser: a struct / array / namespace whose members were nodes showed "Not in the Data Layer" and "Add its N values" (adding failed: address already used) | fixed (2026-11-25, found while working through the user's UI notes): its details list the nodes below it, with "Remove", no "Add" | - |
 | 16 | Data Layer folder of the PLC variables renamed `plc/` -> `connections/` | changed in 0.2.0 (user's choice 2026-11-25); device results of 0.1.x below name the old addresses | clients of the old addresses: use `connections/...` |
 | 17 | **Memory grew 4.4 MB/h** (X7, 0.2.0, 2026-11-25) while WebIQ polled `connections/.../iCounter`: every Data Layer read of an app node leaked ~70 B of native memory (ctrlxdatalayer `VariantRef`) | fixed in 0.2.1 (`frees_request`, gotchas #127); see 17 | - |
+| 18 | PLC browser: right after "Add to Data Layer", a quick click / "Go to" on another variable showed the added variable's details again (a struct: its N addresses) - for a moment, or for good | fixed (Unreleased, 2026-12-11; made `ui_check` fail in about half the runs) | - |
+| 19 | Version 0.3.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 19 |
 
 ## Details
 
@@ -119,6 +121,32 @@ second run (34 B/read in the first, right after the install). That WebIQ still r
 checked separately - the REST reads above are the direct evidence.
 Data Layer subscriptions on the X7 did not include the app's nodes (WebIQ reads directly); the provider's packet counter
 `datalayer/statistics/provider/<id>/packets/backend-in/read` showed only 5 reads - it does not count these reads.
+
+### 18. Stale details after "Add to Data Layer" (build VM, 2026-12-11)
+
+Found as a flaky `python3 tools/ui_check.py apps/ctrlx-ads-connector` in the App Build Environment (about every second
+run; the same with the kit.js before and after gotchas #133): `Locator.wait_for: Error: strict mode violation:
+locator("#detail .btn-copy-addr") resolved to 3 elements`, in `tests/ui_scenario.py` right after the scenario adds the
+struct `MAIN.fbCounter` (3 values, address `counter`) and at once goes to `MAIN.fbCounter.nCount`.
+
+Cause (`www/browse.js`): `submitAddNode` closes the dialog, then reloads the node list (`loadMapped`) and re-selects the
+added variable to show its new Data Layer section. The page is usable again as soon as the dialog closes, so "Go to"
+(or a row click) can start before that re-select. `select()` only dropped answers whose path was no longer `selected`,
+and "Go to" sets `selected` only at its end (after its own `/symbol` request and opening the parents). So the struct's
+re-select rendered its 3 addresses - one of them `.../counter/nCount`, which is why the scenario's address wait passed
+and the copy-button wait then saw 3 - until the nCount details came. If the re-select started after "Go to"'s
+`select()`, the struct's details stayed for good (not seen in the runs, but possible). Remove from the Data Layer had
+the same pattern.
+Probe (scratch change of the scenario: the detail name and the number of copy buttons every 50 ms for 2 s after Enter),
+5 runs: 3x `fbCounter, 3 buttons` -> `nCount, 1 button`; 2x only `nCount`.
+
+Fix: a navigation counter (`navSeq`): select, deselect and "Go to" count it up; a `select()` shows its answer only
+when no newer navigation started meanwhile; "Go to" stops (no more parents opened, no select) when a click came
+meanwhile; after Add / Remove the variable is re-selected only when the user did not go elsewhere. The scenario
+waits for the nCount details by their exact name before it checks the address and the copy button, and checks
+after `wait_ready()` that they are still shown with one copy button.
+Verified: 5 `ui_check` runs in a row `UI CHECK: OK` (build VM, 2026-12-11). Not on a device yet (the race depends on
+the answer times; the reverse proxy makes them longer, not shorter).
 
 ## Device results
 
@@ -201,6 +229,15 @@ the CX, X3 without route - the scenario allows the browser's 503 for a controlle
   contain `ctrlx-fbs` 2.7.0 (released that day; 0.1.x had 2.5.1, gotchas #118). On the X3 the first write attempt
   timed out at the token request (`identity-manager ... timed out`), the X3 answered ping; the same writes a few
   minutes later worked. Cause: the user's corporate VPN on the host (also the first failed amd64 build; gotchas #119).
+
+### 19. Version 0.3.1 on the devices (2026-12-11)
+
+Clean amd64 + arm64 snaps (built in the VirtualBox build VM, gotchas #134; snap check 0 errors), installed with
+`tools/ctrlx.py install --service` on the **X7** (amd64, SERVICE before and after) and the **X3** (arm64, OPERATING
+before and after): state `running`, heartbeat increasing, `settings.json` in app data, Logbook without errors,
+`snap services` active, `ui_check.py --device` as admin and as the test user kit-view (`--role reader`) OK on both.
+RSS from the System Analyzer a few minutes after the start: X7 37.4 MB, X3 35.6 MB. The TwinCAT controller CX-39A650 (192.168.1.187) was offline on both (no answer on UDP 48899): the ADS connection, the PLC browser against a real PLC and Data Layer writes into it are not tested with 0.3.1.
+Not done this round: configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
 
 ## Not tested yet
 

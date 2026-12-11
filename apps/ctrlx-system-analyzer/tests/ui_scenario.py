@@ -253,7 +253,8 @@ def chart_dialog(ui):
     ui.shot("chart-dialog", dialog)
     page.keyboard.press("Escape")
     dialog.wait_for(state="detached")
-    assert page.locator("#chart-view-plot canvas").count() == 0
+    # kit.js drops the large chart in the dialog's "close" event, which comes after [open] is gone (gotchas #133)
+    page.locator("#chart-view-plot canvas").wait_for(state="detached", timeout=5000)
 
 
 def chart_zoom(ui):

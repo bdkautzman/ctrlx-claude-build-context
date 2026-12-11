@@ -27,11 +27,14 @@ Not run by tools/check.sh (takes ~1 min in the build VM): run it after UI change
 
 import base64
 import json
+import os
 import time
 
 SNAP = "ctrlx-acme-template"
 TOKEN_KEY = SNAP + ".token"
 IDM_PATH = "/identity-manager/api/v2/auth/token"
+# the UI kit gallery stays in the template: tools/new_app.py leaves it out of a new app (gotchas #133)
+GALLERY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "www", "kit-gallery.html")
 # the identity manager, simulated in the browser (page.route): the device's test users plus one without a scope of
 # this app; the password is "secret-<user>" (a text that must never show up in the page's storage)
 IDM_USERS = {"kit-view": [SNAP + ".web.all.r"], "kit-operate": [SNAP + ".web.operate.x"],
@@ -79,7 +82,7 @@ def run(ui):
         connection_lost(ui)
     if not ui.local:
         return  # on a device: no changes
-    if ui.role == "admin":
+    if ui.role == "admin" and os.path.isfile(GALLERY):
         gallery(ui)
 
     if operate:  # Data Layer value: Edit -> type -> click "Set"
@@ -211,8 +214,14 @@ def connection_lost(ui):
         page.locator("#conn-dialog[open]").wait_for(timeout=15000)
         assert page.inner_text("#conn-title") == "No connection to the controller"
         assert page.evaluate("location.hostname") in page.inner_text("#conn-text"), "names the address"
+        # Esc twice, no click between: Chromium closes a modal dialog on the second one even though "cancel" is
+        # prevented (gotchas #133), and its "close" event comes later - so count the closes, not only [open] at once
+        page.evaluate("""() => { window.__connCloses = 0;
+            document.getElementById('conn-dialog').addEventListener('close', () => window.__connCloses++); }""")
         page.keyboard.press("Escape")
         page.keyboard.press("Escape")
+        page.wait_for_timeout(300)                       # a close event would have come in
+        assert page.evaluate("window.__connCloses") == 0, "Esc does not close it (not even for a moment)"
         assert page.locator("#conn-dialog[open]").count() == 1, "Esc does not close it"
         covered = page.evaluate("""() => [...document.querySelectorAll('.topbar-right button, #tabs a')]
             .filter((b) => b.offsetParent).every((b) => {
@@ -384,7 +393,8 @@ def gallery(ui):
         assert "btn-danger" not in page.get_attribute("#confirm-ok", "class")
         page.click("#confirm-ok")
         page.locator("#confirm-dialog[open]").wait_for(state="detached")
-        assert page.inner_text("#d-answer") == "OK (Apply)"
+        # Kit.confirm answers on the dialog's "close" event, which comes after [open] is gone (gotchas #133): wait
+        wait_text(page, "d-answer", "OK (Apply)")
         page.click("#d-delete")
         page.locator("#confirm-dialog[open]").wait_for()
         assert page.locator("#confirm-list").is_hidden(), "no list without items"
@@ -394,7 +404,7 @@ def gallery(ui):
         ui.shots.append(path)
         page.keyboard.press("Escape")
         page.locator("#confirm-dialog[open]").wait_for(state="detached")
-        assert page.inner_text("#d-answer") == "Cancel"
+        wait_text(page, "d-answer", "Cancel")
 
         # the table: filter by text and state, sort, Delete asks first
         page.fill("#t-search", "conveyor")
@@ -411,7 +421,7 @@ def gallery(ui):
         page.locator("#confirm-dialog[open]").wait_for()
         page.click("#confirm-ok")
         page.locator("#confirm-dialog[open]").wait_for(state="detached")
-        assert page.locator("#t-body tr", has_text="Press").count() == 0, "deleted after OK"
+        page.locator("#t-body tr", has_text="Press").wait_for(state="detached")   # deleted after OK
     finally:
         page.close()
 
@@ -551,7 +561,12 @@ def login(ui):
         assert "login-required" in dialog.get_attribute("class"), "no anonymous view: the page stays covered"
         assert page.locator("#login-cancel").is_hidden() and page.locator("#login-notice").is_hidden()
         assert page.inner_text("#login-title") == "Template App"
+        page.evaluate("""() => { window.__loginCloses = 0;
+            document.getElementById('login-dialog').addEventListener('close', () => window.__loginCloses++); }""")
         page.keyboard.press("Escape")
+        page.keyboard.press("Escape")                     # the second one closed it in Chromium (gotchas #133)
+        page.wait_for_timeout(300)                        # a close event would have come in
+        assert page.evaluate("window.__loginCloses") == 0, "Esc must not close a required login (not even for a moment)"
         assert dialog.is_visible(), "Esc must not close a required login"
         page_shot(ui, page, "login")
         log_in(page, "kit-view", "wrong")

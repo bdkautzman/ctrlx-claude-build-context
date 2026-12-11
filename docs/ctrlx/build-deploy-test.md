@@ -4,7 +4,12 @@
 
 Recommended by Bosch Rexroth: ctrlX WORKS → App Build Environment (QEMU VM, user/password
 `boschrexroth`, SSH on host port 10022). Run **Claude Code inside this VM** (or WSL/Ubuntu 24.04
-with the same setup) so it can run snapcraft itself. Then (SDK README, `upstream-sdk-4.6.0/install-sources-from-github.md`):
+with the same setup) so it can run snapcraft itself.
+**Speed depends on the VM** (gotchas #47, #134): the ctrlX WORKS App Build Environment is QEMU with hardware
+acceleration turned off so that Claude Code runs in it (TCG emulation: a full snap build ~17-20 min). An Ubuntu 24.04
+VM in VirtualBox with its default hardware virtualization (no settings changed for Claude Code) builds the same snap
+in ~1-2 min and runs the UI checks several times faster. Use such a VM when you can; the setup below is the same.
+Then (SDK README, `upstream-sdk-4.6.0/install-sources-from-github.md`):
 
 ```bash
 wget https://raw.githubusercontent.com/boschrexroth/ctrlx-automation-sdk/main/scripts/install-required-packages.sh
@@ -36,6 +41,8 @@ Optional, for UI checks in a real browser (`tools/ui_check.py`, §1): `tools/set
 without root, a venv with a pinned Playwright (`~/.cache/ctrlx-kit/uivenv`) and its headless Chromium
 (`~/.cache/ms-playwright`, ~280 MB) and prints one `sudo apt-get install ...` line for the shared libraries
 and fonts the VM lacks (~25 packages, ~42 MB). Run it again afterwards: it ends with `READY`.
+Behind the Bosch internet proxy the browser download fails with `unable to get local issuer certificate` until
+the VM trusts `RB RootCA RSA G01` (gotchas #131).
 Everything else in the kit works without it.
 
 ## 1. Inner loop (no snap, seconds)
@@ -95,7 +102,8 @@ stopping the task ends the dev servers it started. The five apps got it on 2026-
    test on a device): ask the user first.
 
 Why: a UI change shows on the dev page after a reload, while each snap round trip (build, install in SERVICE state,
-open through the reverse proxy) takes minutes - a full build ~20 min in the VM. Locally the page runs as admin only
+open through the reverse proxy) takes minutes - a full build ~20 min in the ctrlX WORKS VM, ~1-2 min in a
+VirtualBox VM with hardware virtualization (gotchas #134). Locally the page runs as admin only
 (auth off): the views of the other roles come from `ui_check.py --role`, and the real ctrlX look (sidebar, reverse
 proxy, widget on the home screen) from the device after the build.
 
@@ -114,7 +122,7 @@ Builds are **incremental by default** (`tools/build-snap.sh`): only parts whose 
 rebuilt. A full clean build runs automatically when the target architecture changed since the last
 build in that folder; force it with `--clean` for handed-over/release builds and after updating the
 SDK or the `ctrlx-datalayer` .deb. In an App Build Environment without hardware acceleration a full
-build takes ~20 min (gotchas #47).
+build takes ~20 min (gotchas #47); in a VirtualBox Ubuntu VM with hardware virtualization ~1-2 min (#134).
 
 Optional, on demand (hand-over, "one file for both architectures"): package both snaps of the
 current version into one `.app` - not part of the normal build:

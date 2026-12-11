@@ -45,6 +45,8 @@ measurements, error texts), what was tried and what is still open, so a later an
 | 18 | A Data Layer restart: one read with "OK" but empty values -> a false "readable again" Logbook line and "–" for one read | fixed in 0.2.1: such a read counts as failed (unit test; no Data Layer restart on a device since) | - |
 | 19 | Apply while the PLC variables don't exist: "applied in part: 0 of 7 values written - unsupported type unknown" | fixed in 0.2.1: refused like Capture ("Recipe not applied"), buttons disabled - checked on the X7 | - |
 | 20 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.2.2 (`frees_request` of template 0.9.0), see 20 | - |
+| 21 | UI check failed now and then: "the cam builder stops when closed" | test-only race, fixed in the scenario (2026-12-11) | - |
+| 22 | Version 0.3.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 22 |
 
 ## Details
 
@@ -351,6 +353,24 @@ In its first 10 minutes the app grows ~92 kB/min by itself: the chart history (`
 ../../tools/ctrlx.py --device x7 ssh 'grep RssAnon /proc/$(systemctl show -p MainPID --value snap.ctrlx-simple-hmi.service.service)/status'
 ../../tools/ctrlx.py --device x7 dl-read ctrlx-simple-hmi/status/heartbeat      # one read; repeat a few thousand times
 ```
+
+### 21. UI check: "the cam builder stops when closed" now and then (test only, 2026-12-11)
+
+`python3 tools/ui_check.py apps/ctrlx-simple-hmi` failed once in a run of all seven apps on the build VM:
+`AssertionError: the cam builder stops when closed`. `www/app.js` sets `#cam-frame` to `about:blank` in the cam
+dialog's `close` event, and Chromium fires that a moment after the dialog is gone (gotchas #133); the scenario read
+`src` right after `wait_for(state="detached")`. The app itself was right. Fix in `tests/ui_scenario.py`: wait up to
+5 s for `about:blank`. Afterwards 5 of 5 runs `UI CHECK: OK`. The scenario's other reads right after a dialog
+closes passed every run so far and were left alone.
+
+### 22. Version 0.3.1 on the devices (2026-12-11)
+
+Clean amd64 + arm64 snaps (built in the VirtualBox build VM, gotchas #134; snap check 0 errors), installed with
+`tools/ctrlx.py install --service` on the **X7** (amd64, SERVICE before and after) and the **X3** (arm64, OPERATING
+before and after): state `running`, heartbeat increasing, `settings.json` in app data, Logbook without errors,
+`snap services` active, `ui_check.py --device` as admin and as the test user kit-view (`--role reader`) OK on both.
+RSS from the System Analyzer a few minutes after the start: X7 37.6 MB, X3 35.9 MB. X7 in SERVICE without a running PLC program: "PLC variables not found" (expected there); X3 (OPERATING): the PLC variables are read (Mode ModeAB, Velocity 5 rpm); no writes, recipes or cam builder on the device; X3 CPU 6.6 % of one core idle (5.6-5.8 % before).
+Not done this round: configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
 
 ## Not tested yet
 

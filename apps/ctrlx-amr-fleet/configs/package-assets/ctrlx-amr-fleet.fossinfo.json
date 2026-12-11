@@ -20,7 +20,7 @@
     },
     {
       "name": "ctrlx-fbs",
-      "version": "2.5.1",
+      "version": "2.7.0",
       "homepage": "https://pypi.org/project/ctrlx-fbs/",
       "usage": "AsIs",
       "integrationMechanism": "LinkedDynamically",

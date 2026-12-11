@@ -5,6 +5,17 @@ Every release needs a higher version than the previous one (ctrlX validation rul
 
 ## Unreleased
 
+- **Connection dialog: Esc no longer closes it for a moment** (`www/kit.js`): Chromium closed the modal dialog on a
+  second Esc without a click in between although its `cancel` was prevented; kit.js reopened it, so it flickered and
+  lost the focus, and `ui_check.py` failed now and then at the connection-lost step. Esc is now blocked at its keydown
+  while the connection is lost (gotchas #133). The same for the **required login** (no anonymous view): it flickered
+  the same way on a second Esc. `tests/ui_scenario.py` presses Esc twice on both dialogs and counts `close` events
+  instead of checking `[open]` right after the key press, waits for `Kit.confirm`'s answer in the gallery step (it
+  comes with the dialog's later `close` event) instead of reading it at once, and runs the gallery step only when
+  `www/kit-gallery.html` is there (`tools/new_app.py` leaves it out: a new app's UI check timed out after 90 s).
+- `tests/test_about.py` accepts a bare `url:` in the snap description: an app created without a url (empty
+  `url` in kit.toml, user's choice 2026-12-11) has no App page link and `APP_URL = ""`.
+
 ## 0.10.0 - 2026-12-09
 
 One UI kit basis for every app (the user's request 2026-12-09): `www/kit.js` + `www/kit.css` are the same in every

@@ -21,13 +21,15 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
 - **Build and packaging**: #3 core24 + `platforms` · #11 ctrlx-actions outdated · #14 quote `version` · #15 sub-package
   missing in the snap · #16 GLIBC error (Raspberry Pi) · #17 apt can't find ctrlx-datalayer · #19 SDK sample bugs ·
   #30 build VM facts (destructive mode) · #31 new_app copied build folders · #32 snap size (ctrlx-datalayer .deb) ·
-  #33 slow checks after a build · #36 arm64 cross-build · #47 builds take ~20 min · #48 `.app` format · #49 one `.app`
+  #33 slow checks after a build · #36 arm64 cross-build · #47 builds take ~20 min (TCG) · #134 ~1 min in a VirtualBox VM · #48 `.app` format · #49 one `.app`
   for two architectures · #63 new top-level folder not in the snap · #70 JavaScript library without Node.js · #94 Ubuntu
   packages with Python modules · #95 auto mode blocks downloaded wheels · #96 OpenCV size · #98 numpy 2.4 on the
   COREvirtual · #99 arm64 snap with amd64 packages · #113 ENV-DATALAYER-DEB after `sudo snapcraft` · #118 unpinned
   `ctrlx-fbs` (new release in a clean build) · #119 corporate VPN on the host: pip proxy 503, device time-outs ·
   #120 `snapcraft --version` takes 48 s, HEAD requests through the build VM's proxy 6-22 s ·
-  #122 two builds of one app at once · #130 `apt-get download` 404 (stale package lists on the build VM)
+  #131 Bosch proxy re-signs TLS for some hosts (root CA) ·
+  #122 two builds of one app at once · #130 `apt-get download` 404 (stale package lists on the build VM) ·
+  #135 FOSS list updated after the build: build again
 - **Device, install, `tools/ctrlx.py`**: #21 build VM proxy, device time-outs · #22 install needs SERVICE · #23 HTTP 502
   right after an install · #26 Logbook text search answers 204 · #27 package version field · #37 real CORE vs
   COREvirtual · #38 every URL shows the ctrlX UI (no proxy route) · #45 the COREvirtual from the LAN · #46 install
@@ -36,10 +38,12 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
 - **Web UI, reverse proxy, roles, widget**: #9 permission check · #35 "Set" wrote the old value back · #38 no proxy
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
   uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments ·
-  #128 uPlot draw hook drawn dashed
+  #128 uPlot draw hook drawn dashed · #133 a prevented `cancel` doesn't keep a modal `<dialog>` open
 - **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab ·
   #56 time-out during a build · #60 page speed in the VM · #114 setup stops on a fresh VM · #125 page.route gets no
-  body of an uploaded file · #129 a mouse drag below the fold does nothing
+  body of an uploaded file · #129 a mouse drag below the fold does nothing · #131 browser download: proxy CA
+  (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`) · #132 setup exits 141 (SIGPIPE) · #133 Esc closes a modal dialog after all;
+  the `close` event comes late; new app has no kit gallery
 - **Settings, app data, Solutions**: #7 hard-coded solutions path · #18 app data mounted after the start · #24 load
   refused by Motion · #25 no abort after a refused query · #42 credentials in settings · #82 "Permission denied" at
   the first start · #85 app data kept after uninstall · #89 `PUT /settings` replaces all · #107 copy right after a
@@ -276,6 +280,7 @@ App `ctrlx-core-monitor` (Data Layer remote connections), 2026-10-21:
     full build 16.7 min (was ~20), nothing changed 3.0 min, UI change 4.6 min (was 12.8),
     Python change 13.3 min (was ~20). A Python rebuild is still dominated by venv + pip (~5 min) and
     re-staging thousands of files (~4 min). Snap content is identical to the old layout.
+    (These are TCG numbers of the ctrlX WORKS VM; a VirtualBox VM with hardware virtualization builds in ~1 min, #134.)
 
 Packaging, 2026-10-22:
 
@@ -1014,3 +1019,61 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     package they need is replaced the same way. Fix: `sudo apt-get update`, then build again. Before a long series of
     clean builds: `ls -l /var/lib/apt/lists/*noble-updates_main_binary-amd64_Packages` older than a few days → update
     first. The other apps (no `apt-get download` part) built fine with the same lists that night.
+131. **`tools/setup-ui-test.sh`: `Error: unable to get local issuer certificate` (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`),
+    `Failed to install browsers`** (App Build Environment behind the Bosch internet proxy `10.0.2.2:3128`, #21; Playwright
+    1.64.1, 2026-12-11). `cdn.playwright.dev` answers with a 307 to `storage.googleapis.com`, and the proxy intercepts TLS
+    for that host: `openssl s_client -proxy 10.0.2.2:3128 -connect storage.googleapis.com:443` shows the issuer
+    `CN = RB-Proxy-TLS-CA` (O = Robert Bosch GmbH), under `CN = RB RootCA RSA G01`. The VM doesn't trust that root, so
+    `curl` to googleapis fails the same way. pip, apt and `cdn.playwright.dev` itself are not intercepted and work. Fix:
+    export `RB RootCA RSA G01` from the Windows host's certificate store (certmgr.msc → Trusted Root Certification
+    Authorities → Export, Base-64 .CER) - never take it from the intercepted connection - then
+    `sudo cp <file> /usr/local/share/ca-certificates/rb-rootca-rsa-g01.crt && sudo update-ca-certificates`. That fixes
+    curl, but Node (Playwright's downloader) still uses only its own CA list: `setup-ui-test.sh` now sets
+    `NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt` when it is unset. Then a fresh download → `READY`.
+132. **`tools/setup-ui-test.sh` stopped without a message, exit code 141, right after the browser download** (and on
+    every later run, `--check` too; 2026-12-11, a VM with many fonts installed). Same pattern as #114, another line:
+    `fonts=$(find /usr/share/fonts -name '*.ttf' | head -1)` - `head` exits after the first line, `find` gets SIGPIPE
+    (141) and `set -euo pipefail` ends the script. It shows up only when `find` still has output left to write when `head`
+    exits, i.e. with many fonts. Fix: `find ... -print -quit` (no pipe) on that line and on the browser line after
+    the download. `bash -x tools/setup-ui-test.sh` shows the last command. Never `| head` inside `$( )` under pipefail.
+133. **`ui_check.py`: `AssertionError: Esc does not close it` at the connection-lost step, now and then; on an app
+    from `tools/new_app.py` also `TimeoutError: Page.wait_for_selector: Timeout 90000ms exceeded`** (App Build
+    Environment VM, Playwright 1.64.1 / Chromium 156, 2026-12-11; template passed 2 of 3, new apps failed 4 of 4).
+    Two causes:
+    (1) Chromium (since ~120, the HTML "close watcher" rules) lets a page block **one** Esc on a modal `<dialog>`
+    with `cancel` + `preventDefault()`; a second Esc without a user activation (click, typing) in between gets a
+    `cancel` that is not cancelable and **closes the dialog anyway**. kit.js reopened the connection dialog in its
+    `close` handler, but `close` is a queued event: for a moment there was no `#conn-dialog[open]` - the test saw it
+    or not depending on timing, and a user saw the dialog flicker and lose the focus. Reproduced in a 10-line page:
+    20 of 20 double Escs closed it. Fix (kit.js): a capture `keydown` listener on `window` that calls
+    `preventDefault()` for Escape while the dialog is required - a prevented keydown never becomes a close request
+    (no `cancel`, no `close`; 30 of 30, also with the focus outside the dialog). Keep `cancel` + reopen on `close`
+    as a fallback for other close requests (Android's back button). The required login dialog (no anonymous view)
+    had the same flaw (old kit.js: closed on the second Esc, reopened) and uses the same block (`escBlocked()`). Test: count `close` events after Esc, wait ~300 ms, don't only check `[open]` right after the
+    key press. Same race in the other direction: `Kit.confirm` answers on the `close` event, so after
+    `#confirm-dialog[open]` is gone the answer may not be there yet - wait for its effect (`wait_text`, a row
+    `detached`), never read it at once (a bare `AssertionError:` in the gallery step, 1 of 5 runs). Likewise `Kit.chart`'s large
+    view drops its chart in `close` (System Analyzer's UI check, 2026-12-11).
+    (2) `new_app.py` leaves `www/kit-gallery.html` out of a new app, but the copied `tests/ui_scenario.py` opened it
+    (`gallery(ui)`): a 404 page that never gets `data-ui-ready` -> 90 s timeout. The scenario now runs the gallery
+    step only when the file is there. Source: `/tmp` probe pages with Playwright, `ui_check.py` runs before/after.
+134. **Snap builds take ~1 min, not ~20 (#47), in an Ubuntu 24.04 VM in VirtualBox** (2026-12-11, the user's
+    second build VM: VirtualBox on an i7-11850H host, 4 vCPUs, 12 GB RAM; `systemd-detect-virt` = oracle, `lscpu`
+    "Hypervisor vendor: KVM", virtualization full). #47 was measured in the ctrlX WORKS App Build Environment: QEMU
+    with hardware acceleration turned off on purpose so that Claude Code runs in it (TCG emulation). VirtualBox
+    needed no such change, so it runs with hardware virtualization. Measured with two builds running at the same
+    time: 10 M loop 0.2 s (TCG: 26 s), `python3 -m venv` 4.3 s (TCG: 96 s), a clean `snapcraft pack` of a
+    template-sized app 30-32 s, one `./build-snap-<arch>.sh --clean` incl. `check.sh --pre-build` ~1 min
+    (ctrlx-barcode-reader with its OpenCV/zxing wheels and Ubuntu debs ~1-2 min). All seven apps for amd64 + arm64
+    (14 clean builds, two apps' folders building at once - never two builds in one folder, #122) took ~7 min instead
+    of the ~4 h the TCG VM would need. `ui_check.py` runs are faster as well (#60's numbers are TCG numbers).
+    Consequences: prefer such a VM when you set one up (build-deploy-test.md §0); the incremental-build layout of
+    template 0.1.4 (#47, decisions.md) stays, it just saves less. The rest of the setup (SDK, snapcraft 8.x, the
+    proxy `10.0.2.2:3128` through the Windows host, #21/#119/#131) is the same in both VMs.
+135. **The snaps you hand over carry an old FOSS list although `foss_from_prime.py --write` just updated it** (2026-12-11,
+    seven apps rebuilt for the kit.js fix): `configs/package-assets/<snap>.fossinfo.json` is packed into the snap, and the
+    skill build-and-deploy runs `foss_from_prime` AFTER the build - three snaps shipped `ctrlx-fbs` 2.5.1 while 2.7.0 was
+    inside, the Barcode Reader also `libicu74` 74.2-1ubuntu3.1 while the snap has 3.3 (`foss_from_prime` reads only
+    Python dist-infos; Ubuntu packages: `unsquashfs -cat <snap> usr/share/<snap>/debs.txt` where an app writes one).
+    Fix: when the file changes, build again (~1 min in a fast VM, #134) and install that snap; check with
+    `unsquashfs -cat <snap> package-assets/<snap>/<snap>.fossinfo.json`. Skill step 4 says so now.
