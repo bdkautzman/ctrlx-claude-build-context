@@ -1050,7 +1050,8 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     had the same flaw (old kit.js: closed on the second Esc, reopened) and uses the same block (`escBlocked()`). Test: count `close` events after Esc, wait ~300 ms, don't only check `[open]` right after the
     key press. Same race in the other direction: `Kit.confirm` answers on the `close` event, so after
     `#confirm-dialog[open]` is gone the answer may not be there yet - wait for its effect (`wait_text`, a row
-    `detached`), never read it at once (a bare `AssertionError:` in the gallery step, 1 of 5 runs).
+    `detached`), never read it at once (a bare `AssertionError:` in the gallery step, 1 of 5 runs). Likewise `Kit.chart`'s large
+    view drops its chart in `close` (System Analyzer's UI check, 2026-12-11).
     (2) `new_app.py` leaves `www/kit-gallery.html` out of a new app, but the copied `tests/ui_scenario.py` opened it
     (`gallery(ui)`): a 404 page that never gets `data-ui-ready` -> 90 s timeout. The scenario now runs the gallery
     step only when the file is there. Source: `/tmp` probe pages with Playwright, `ui_check.py` runs before/after.

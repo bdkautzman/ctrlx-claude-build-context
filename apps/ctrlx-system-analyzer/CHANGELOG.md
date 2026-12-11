@@ -7,6 +7,7 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 - `www/kit.js` from template Unreleased (gotchas #133): the connection dialog and the required login no longer close
   for a moment on a second Esc (Chromium closed them although `cancel` was prevented; kit.js reopened them, so
   they flickered).
+- Test only: the UI check waits for the large chart to go after Esc instead of counting at once (KNOWN-ISSUES 27).
 
 ## 0.5.0 (2026-12-09)
 

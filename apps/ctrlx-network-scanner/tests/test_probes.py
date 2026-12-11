@@ -126,7 +126,11 @@ class AsyncProbeTest(unittest.TestCase):
             with mock.patch.object(probes, "HTTP_PORTS", {http.port}):
                 r = run(probes.identify_tcp("127.0.0.1", http.port, 2.0, False))
             self.assertEqual(r["http"], {"status": 200, "server": "lighttpd", "title": "HMI"})
-            self.assertTrue(http.received[0].startswith(b"GET / HTTP/1.0\r\n"))
+            # the probe listens first (2 s, closes), then sends GET: the server may record b"" for the listen-only
+            # connection (its close vs the helper's own 2 s timeout - whichever comes first), so skip empty reads
+            requests = [d for d in http.received if d]
+            self.assertEqual(len(requests), 1, http.received)
+            self.assertTrue(requests[0].startswith(b"GET / HTTP/1.0\r\n"), http.received)
             self.assertEqual(run(probes.identify_tcp("127.0.0.1", silent.port, 0.5, False)), {})
             # automation identification runs only when asked for: without it we only listen
             with mock.patch.dict(probes.AUTOMATION_PORTS, {modbus.port: "modbus"}):
