@@ -1,0 +1,123 @@
+/* Styles of the Shape Detector page, on top of kit.css (loaded first; the same file in every app - its parts:
+   kit-gallery.html of the template): colors, top bar, cards, buttons, forms, tables, badges, toolbar, settings drawer,
+   help menu, tutorial, dialogs, light/dark. Colors: only kit.css variables, so dark mode works; the image stages stay
+   dark in both modes (they frame camera images) and the overlay colors are made for that dark frame. */
+:root {
+  --stage: #2b2f33;
+}
+.page { padding: 16px 20px 32px; }
+
+/* ---- detector: layout -------------------------------------------------------- */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 16px; align-items: start; }
+.side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- image stages -------------------------------------------------------------- */
+.btn-toggle[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: var(--accent); color: var(--accent); }
+.btn-toggle.live-on[aria-pressed="true"] .ic { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .btn-toggle.live-on[aria-pressed="true"] .ic { animation: none; } }
+.viewing-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -2px 0 8px;
+  padding: 5px 10px; border-radius: 4px; background: color-mix(in srgb, var(--warn) 8%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--card)); color: var(--text); font-size: 13px; }
+/* no image yet: as large as the camera's image will be (--img-ratio from the camera, app.js) */
+.stage.empty::before { content: ""; width: 100%; aspect-ratio: var(--img-ratio, 4 / 3); max-height: 70vh; }
+.stage { position: relative; background: var(--stage); border-radius: 4px; min-height: 240px; display: grid; place-items: center;
+  overflow: hidden; touch-action: none; }
+.stage img { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; user-select: none; -webkit-user-drag: none;
+  image-rendering: auto; }
+.overlay { position: absolute; pointer-events: none; overflow: visible; }
+.placeholder { position: absolute; margin: 0; padding: 0 16px; text-align: center; color: #c9ced4; }
+.img-info { margin: 8px 0 0; font-variant-numeric: tabular-nums; min-height: 1.45em; }
+
+/* found objects (--c: the pattern's color, app.js COLORS) */
+.overlay .obj-box { fill: none; stroke: var(--c); stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; opacity: .9; }
+.overlay .obj-edges { fill: none; stroke: var(--c); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.overlay .obj-cross { stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.overlay .obj-arrow { fill: none; stroke: #fff; stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.overlay .obj-tag { fill: var(--c); }
+.overlay .obj-text { fill: #111; font-weight: 600; font-family: system-ui, sans-serif; }   /* size: app.js (image pixels) */
+
+/* ---- result ------------------------------------------------------------------- */
+.result-badge { font-weight: 700; letter-spacing: .03em; }
+.objects { font-size: 13px; }
+.objects td.num, .objects th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
+.units-note { margin: 6px 0 10px; }
+.warn-list { color: var(--warn); margin: 8px 0 0; padding-left: 18px; }
+.storage-line { margin: 10px 0 0; }
+#result-kv { margin-top: 10px; }
+
+/* ---- patterns ------------------------------------------------------------------- */
+.patterns-page { display: flex; flex-direction: column; gap: 16px; }
+.library { font-size: 13px; }
+.library td { vertical-align: middle; }
+.library .use { width: 52px; text-align: center; }
+.library .use input { width: 16px; height: 16px; margin: 0; }
+.library .pat-name { font-weight: 600; }
+.library .row-actions { white-space: nowrap; text-align: right; }
+.library .row-actions .btn + .btn { margin-left: 6px; }
+.shape-thumb { display: block; width: 64px; height: 48px; background: var(--stage); border-radius: 3px; }
+.shape-thumb .thumb-box { fill: none; stroke: #8a929a; stroke-width: 1; stroke-dasharray: 3 2; }
+.shape-thumb .thumb-edges { fill: none; stroke-width: 2.2; stroke-linecap: round; }
+#selection-note { margin: 0 0 8px; }
+
+/* the teach editor */
+.editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 16px; align-items: start; }
+@media (max-width: 960px) { .editor-grid { grid-template-columns: minmax(0, 1fr); } }
+.toolbar-label { margin-right: 2px; }
+.brush-size { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.brush-size input { width: 90px; }
+#brush-size-val { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.teach-stage .overlay { pointer-events: auto; cursor: crosshair; }
+.teach-stage.empty .overlay, .teach-stage.testing .overlay { pointer-events: none; }
+.teach-stage[data-active-tool="ignore"] .overlay, .teach-stage[data-active-tool="keep"] .overlay { cursor: cell; }
+.overlay .teach-rect { fill: color-mix(in srgb, #ffcc00 8%, transparent); stroke: #ffcc00; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.overlay .teach-rect-line { stroke: #ffcc00; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.overlay .teach-axis { stroke: #ffcc00; stroke-width: 2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; marker-end: none; }
+.overlay .handle { fill: #fff; stroke: #1f2328; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.overlay .handle-rot { fill: #ffcc00; }
+.overlay .teach-edges { fill: none; stroke: #3ddc84; stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.overlay .teach-ref { stroke: #ff8a65; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.overlay .stroke { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: .45; }   /* width: the brush (image pixels) */
+.overlay .stroke-ignore { stroke: #ff3b30; }
+.overlay .stroke-keep { stroke: #34c759; }
+.overlay .region { fill: none; stroke: #4fc3f7; stroke-width: 2; stroke-dasharray: 8 5; vector-effect: non-scaling-stroke; }
+.overlay .region-shade { fill: rgb(0 0 0 / .35); }
+
+.editor-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.editor-side .field input, .editor-side .field select { width: 100%; }
+.editor-side fieldset { padding: 8px 10px 10px; }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.row5 label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.row5 input { width: 100%; min-width: 0; padding-left: 4px; padding-right: 2px; }
+.switch-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.switch-field .label { font-size: 13px; }
+.model-info { border-top: 1px solid var(--line); padding-top: 10px; }
+.model-info p { margin: 0 0 6px; }
+.model-info .kv { gap: 4px 12px; }
+.test-line { margin-top: 10px !important; }
+.test-table { font-size: 12px; margin-top: 4px; }
+.editor-side .actions { margin-top: 4px; }
+
+/* ---- history ------------------------------------------------------------------ */
+.history { font-size: 13px; }
+.history .num { white-space: nowrap; }
+.history .thumb { display: block; width: 72px; height: 54px; object-fit: cover; border-radius: 3px; background: var(--stage); }
+.history .objects-cell { overflow-wrap: anywhere; }
+.history .st-ok { color: var(--ok); font-weight: 600; }
+.history .st-none { color: var(--warn); font-weight: 600; }
+.history .st-error { color: var(--err); }
+
+/* ---- settings drawer: custom fields -------------------------------------------- */
+.found { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
+.found li { padding: 5px 8px; cursor: pointer; font-size: 13px; }
+.found li + li { border-top: 1px solid var(--line); }
+.found li:hover { background: var(--hover); }
+.found li.empty { cursor: default; color: var(--muted); }
+
+@media (max-width: 520px) {
+  .page { padding: 12px 12px 24px; }
+  .row5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

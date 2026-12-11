@@ -1,0 +1,63 @@
+{
+  "settingsVersion": 1,
+  "general": {
+    "logLevel": "INFO",
+    "heartbeatIntervalMs": 1000
+  },
+  "camera": {
+    "source": "gige",
+    "address": "",
+    "pixelFormat": "Mono8",
+    "exposureUs": 20000.0,
+    "exposureAuto": "Off",
+    "gain": 0.0,
+    "gainAuto": "Off",
+    "acquisition": "singleframe",
+    "packetSize": 0,
+    "packetDelayUs": -2.0,
+    "timeoutMs": 3000,
+    "buffers": 2
+  },
+  "detection": {
+    "patterns": [],
+    "maxResults": 50,
+    "order": "pattern"
+  },
+  "live": {
+    "intervalMs": 500,
+    "width": 960
+  },
+  "continuous": {
+    "intervalMs": 1000
+  },
+  "images": {
+    "displayWidth": 1280,
+    "jpegQuality": 80,
+    "historySize": 50
+  },
+  "storage": {
+    "target": "ram",
+    "medium": "",
+    "save": "all",
+    "format": "jpg",
+    "jpegQuality": 90,
+    "maxMb": 1024
+  },
+  "simulation": {
+    "source": "generated",
+    "width": 658,
+    "height": 492,
+    "shapes": 8,
+    "motion": "fixed"
+  },
+  "style": {
+    "accent": "#007bc0",
+    "panel": "#ffffff",
+    "text": "#1f2328",
+    "panelDark": "#1c2128",
+    "textDark": "#e6e8eb"
+  },
+  "access": {
+    "anonymousView": false
+  }
+}

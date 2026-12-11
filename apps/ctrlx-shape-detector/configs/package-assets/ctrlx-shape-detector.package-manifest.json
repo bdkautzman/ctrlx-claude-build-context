@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.boschrexroth.com/ctrlx-automation/ctrlx-os/apps/package-manifest/package-manifest.v1.7.schema.json",
+  "version": "1.0.0",
+  "id": "ctrlx-shape-detector",
+  "scopes-declaration": [
+    {
+      "identifier": "ctrlx-shape-detector.web",
+      "name": "Shape Detector",
+      "description": "Permissions for the Shape Detector",
+      "scopes": [
+        {
+          "identifier": "ctrlx-shape-detector.web.all.r",
+          "name": "View Shape Detector",
+          "description": "View: status and values of the Shape Detector"
+        },
+        {
+          "identifier": "ctrlx-shape-detector.web.operate.x",
+          "name": "Operate Shape Detector",
+          "description": "View and operate: also write runtime values and start actions of the Shape Detector (no settings)"
+        },
+        {
+          "identifier": "ctrlx-shape-detector.web.all.rw",
+          "name": "Configure Shape Detector",
+          "description": "View, operate and configure: also change the settings of the Shape Detector"
+        }
+      ]
+    }
+  ],
+  "services": {
+    "proxyMapping": [
+      {
+        "name": "ctrlx-shape-detector.web",
+        "url": "/ctrlx-shape-detector",
+        "binding": "unix://{$SNAP_DATA}/package-run/ctrlx-shape-detector/web.sock",
+        "restricted": [
+          "/ctrlx-shape-detector/api"
+        ]
+      }
+    ]
+  },
+  "menus": {
+    "sidebar": [
+      {
+        "id": "ctrlx-shape-detector",
+        "title": "Shape Detector",
+        "icon": "bosch-ic-components",
+        "link": "/ctrlx-shape-detector/?token=${bearertoken}",
+        "target": "_blank",
+        "permissions": [
+          "ctrlx-shape-detector.web.all.r",
+          "ctrlx-shape-detector.web.operate.x",
+          "ctrlx-shape-detector.web.all.rw"
+        ],
+        "items": []
+      }
+    ],
+    "overview": [
+      {
+        "id": "ctrlx-shape-detector-overview",
+        "title": "Shape Detector",
+        "description": "Web UI, Data Layer nodes and app-data settings",
+        "icon": "bosch-ic-components",
+        "link": "/ctrlx-shape-detector/?token=${bearertoken}",
+        "target": "_blank",
+        "permissions": [
+          "ctrlx-shape-detector.web.all.r",
+          "ctrlx-shape-detector.web.operate.x",
+          "ctrlx-shape-detector.web.all.rw"
+        ],
+        "items": []
+      }
+    ]
+  },
+  "commands": {
+    "activeConfiguration": {
+      "save": [
+        {
+          "id": "ctrlx-shape-detector",
+          "subject": "Shape Detector settings",
+          "url": "/ctrlx-shape-detector/api/v1/appdata/save"
+        }
+      ],
+      "load": [
+        {
+          "id": "ctrlx-shape-detector",
+          "subject": "Shape Detector settings",
+          "url": "/ctrlx-shape-detector/api/v1/appdata/load"
+        }
+      ]
+    }
+  },
+  "configuration": {
+    "appDirectories": [
+      {
+        "name": "ctrlx-shape-detector",
+        "description": "Shape Detector",
+        "icon": "bosch-ic-components",
+        "copyOnLoad": true,
+        "writeProtected": false
+      }
+    ],
+    "appPrivateFiles": [
+      "^ctrlx-shape-detector/.*\\.tmp$"
+    ]
+  },
+  "uiExtensions": {
+    "dashboard": [
+      {
+        "order": 100,
+        "src": "/ctrlx-shape-detector/widgets.js",
+        "tag": "ctrlx-shape-detector-widget",
+        "title": "Shape Detector",
+        "description": "Status and values of the Shape Detector",
+        "image": "/ctrlx-shape-detector/widget.svg",
+        "initialSize": {
+          "cols": 3,
+          "rows": 3
+        },
+        "minSize": {
+          "cols": 3,
+          "rows": 2
+        },
+        "maxSize": {
+          "cols": 6,
+          "rows": 6
+        },
+        "noInitialCreation": true,
+        "permissions": [
+          "ctrlx-shape-detector.web.all.r",
+          "ctrlx-shape-detector.web.operate.x",
+          "ctrlx-shape-detector.web.all.rw"
+        ],
+        "categories": [
+          "Apps"
+        ]
+      }
+    ]
+  }
+}
