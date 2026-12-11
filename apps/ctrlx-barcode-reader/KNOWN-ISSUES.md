@@ -51,6 +51,7 @@ Update 2026-12-10: 0.5.0 on the X7 (camera 192.168.1.18 not reachable that night
 | 31 | Anonymous view (setting `access.anonymousView`, 0.4.0): everyone who reaches the device's web server sees the reader state, the newest result and the history with their images (also the full-size PNG) and the mounted media without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 | 32 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.4.1 (`frees_request` of template 0.9.0), see 32 | - |
 | 33 | Version 0.5.0 (kit 0.10.0) on the X7 + X3 2026-12-10; the X7's camera not reachable, no image tested | partly tested (2026-12-10) | see 33 |
+| 34 | Download enabled for about a second after picking an older read in the history (the PNG of the newest read) | fixed in Unreleased (2026-12-11) | - |
 
 ## 1. Software trigger of the STC-MCS500POE produces no frame (open)
 
@@ -576,6 +577,15 @@ snaps ship 74.2-1ubuntu3.3 (`usr/share/ctrlx-barcode-reader/debs.txt`). arm64 sn
 the same before the update, so the camera is off or unplugged; no image tested with 0.5.0. X3: simulated camera.
 RSS 74.8 MB (X7, camera closed) / 72.5 MB (X3, simulated). The FOSS list still names libicu74 74.2-1ubuntu3.1 and
 ctrlx-fbs 2.5.1 (shipped: 3.3 and 2.7.0); fixed with the next version (user, 2026-12-10). Open: an image with the real camera, the dialog at a real network loss.
+
+## 34. Download enabled after picking an older read (fixed in Unreleased, 2026-12-11)
+
+`ui_check.py . --narrow` failed in 3 of 4 runs on the build VM (Aravis 0.8.30 in `.dev/`, simulated camera):
+`AssertionError: PNG only for the newest read`, right after a click on read #1 in the history. Cause in `www/app.js`:
+`pinHistory()` set `viewSeq` but left `#btn-download` alone; only the next status poll (`renderReader`) disabled
+it. For up to one poll interval a click on Download fetched the PNG of the newest read while read #1 was shown.
+Fix: `updateDownload()` sets the button right away when a read is pinned, on Newest and when Live starts or stops,
+and in every status poll as before. Tested: `ui_check` passes 5 of 5 runs after the fix (see the date's results).
 
 ## Diagnostics (how the findings were made)
 

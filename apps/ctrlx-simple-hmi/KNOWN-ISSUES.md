@@ -45,6 +45,7 @@ measurements, error texts), what was tried and what is still open, so a later an
 | 18 | A Data Layer restart: one read with "OK" but empty values -> a false "readable again" Logbook line and "–" for one read | fixed in 0.2.1: such a read counts as failed (unit test; no Data Layer restart on a device since) | - |
 | 19 | Apply while the PLC variables don't exist: "applied in part: 0 of 7 values written - unsupported type unknown" | fixed in 0.2.1: refused like Capture ("Recipe not applied"), buttons disabled - checked on the X7 | - |
 | 20 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.2.2 (`frees_request` of template 0.9.0), see 20 | - |
+| 21 | UI check failed now and then: "the cam builder stops when closed" | test-only race, fixed in the scenario (2026-12-11) | - |
 
 ## Details
 
@@ -351,6 +352,15 @@ In its first 10 minutes the app grows ~92 kB/min by itself: the chart history (`
 ../../tools/ctrlx.py --device x7 ssh 'grep RssAnon /proc/$(systemctl show -p MainPID --value snap.ctrlx-simple-hmi.service.service)/status'
 ../../tools/ctrlx.py --device x7 dl-read ctrlx-simple-hmi/status/heartbeat      # one read; repeat a few thousand times
 ```
+
+### 21. UI check: "the cam builder stops when closed" now and then (test only, 2026-12-11)
+
+`python3 tools/ui_check.py apps/ctrlx-simple-hmi` failed once in a run of all seven apps on the build VM:
+`AssertionError: the cam builder stops when closed`. `www/app.js` sets `#cam-frame` to `about:blank` in the cam
+dialog's `close` event, and Chromium fires that a moment after the dialog is gone (gotchas #133); the scenario read
+`src` right after `wait_for(state="detached")`. The app itself was right. Fix in `tests/ui_scenario.py`: wait up to
+5 s for `about:blank`. Afterwards 5 of 5 runs `UI CHECK: OK`. The scenario's other reads right after a dialog
+closes passed every run so far and were left alone.
 
 ## Not tested yet
 

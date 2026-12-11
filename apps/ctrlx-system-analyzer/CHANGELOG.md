@@ -4,6 +4,8 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+## 0.5.1 (2026-12-11)
+
 - `www/kit.js` from template Unreleased (gotchas #133): the connection dialog and the required login no longer close
   for a moment on a second Esc (Chromium closed them although `cancel` was prevented; kit.js reopened them, so
   they flickered).

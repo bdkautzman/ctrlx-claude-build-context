@@ -87,7 +87,14 @@
       showResult(last);
     }
     if (last && last.sequence !== historySeq) refreshHistory();
-    $("btn-download").disabled = !last || !last.width || (viewSeq && viewSeq !== last.sequence) || liveOn;
+    updateDownload();
+  }
+
+  // PNG only of the newest read, not while an older one from the history or the live image is shown. Set right
+  // away whenever that changes (pinning a read, Newest, Live), not only at the next status poll (KNOWN-ISSUES #34).
+  function updateDownload() {
+    const last = reader && reader.last;
+    $("btn-download").disabled = !last || !last.width || Boolean(viewSeq && viewSeq !== last.sequence) || liveOn;
   }
 
   function renderCamera(r) {
@@ -254,6 +261,7 @@
   function startLive() {
     liveOn = true;
     viewSeq = 0;
+    updateDownload();
     setPressed($("btn-live"), true);
     $("btn-live").classList.add("live-on");
     $("viewing-note").hidden = true;
@@ -263,6 +271,7 @@
   function stopLive() {
     liveOn = false;
     clearTimeout(liveTimer);
+    updateDownload();
     setPressed($("btn-live"), false);
     $("btn-live").classList.remove("live-on");
     if (reader && reader.last) showResult(reader.last);
@@ -389,6 +398,7 @@
   function pinHistory(r) {
     if (liveOn) stopLive();
     viewSeq = r.sequence;
+    updateDownload();
     showResult(r);
     location.hash = "#reader";                     // the image is on the Reader page
     for (const tr of $("history-body").children) tr.classList.toggle("selected", tr.firstChild && tr.firstChild.textContent === String(r.sequence));
@@ -531,7 +541,11 @@
   $("btn-region").onclick = toggleRegion;
   $("btn-region-clear").onclick = () => saveRegion({ enabled: false });
   $("btn-download").onclick = download;
-  $("btn-newest").onclick = () => { viewSeq = 0; $("viewing-note").hidden = true; if (reader && reader.last) showResult(reader.last); refreshHistory(); };
+  $("btn-newest").onclick = () => {
+    viewSeq = 0; $("viewing-note").hidden = true; updateDownload();
+    if (reader && reader.last) showResult(reader.last);
+    refreshHistory();
+  };
   $("btn-reconnect").onclick = async () => { try { await api("POST", "/camera/reconnect"); } catch (e) { showBanner(e.message); } refreshReader(); };
   const ov = $("overlay");
   ov.onpointerdown = onDown;
