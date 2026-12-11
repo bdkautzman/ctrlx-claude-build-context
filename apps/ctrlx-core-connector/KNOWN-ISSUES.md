@@ -63,6 +63,7 @@ go-ahead at ~14:45 CDT (SERVICE, uninstall task, back to OPERATING; Core Connect
 | 25 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.4.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
 | 26 | Anonymous view (setting `access.anonymousView`, 0.4.0): everyone who reaches the device's web server sees the cores and the Data Layer of this device and of every connected core (read with the logins stored for them) without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 | 27 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.4.1 (`frees_request` of template 0.9.0), see 27 | - |
+| 28 | Version 0.5.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 28 |
 
 ## Details
 
@@ -254,6 +255,15 @@ Logbook (no error lines) checked with each new version.
 ../../tools/ctrlx.py --device x7 ssh 'grep RssAnon /proc/$(systemctl show -p MainPID --value snap.ctrlx-core-connector.service.service)/status'
 ../../tools/ctrlx.py --device x7 dl-read ctrlx-core-connector/status/heartbeat      # one read; repeat a few thousand times
 ```
+
+### 28. Version 0.5.1 on the devices (2026-12-11)
+
+Clean amd64 + arm64 snaps (built in the VirtualBox build VM, gotchas #134; snap check 0 errors), installed with
+`tools/ctrlx.py install --service` on the **X7** (amd64, SERVICE before and after) and the **X3** (arm64, OPERATING
+before and after): state `running`, heartbeat increasing, `settings.json` in app data, Logbook without errors,
+`snap services` active, `ui_check.py --device` as admin and as the test user kit-view (`--role reader`) OK on both.
+RSS from the System Analyzer a few minutes after the start: X7 37.9 MB, X3 35.5 MB. No remote core added, no KVD nodes changed.
+Not done this round: configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
 
 ## Not tested yet
 

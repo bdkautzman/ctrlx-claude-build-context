@@ -6,6 +6,7 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## 0.3.1 (2026-12-11)
 
+- FOSS list (`fossinfo.json`): ctrlx-fbs 2.7.0 (was 2.5.1) - the versions the snap ships.
 - `www/kit.js` from template Unreleased (gotchas #133): the connection dialog and the required login no longer close
   for a moment on a second Esc (Chromium closed them although `cancel` was prevented; kit.js reopened them, so
   they flickered).

@@ -43,6 +43,7 @@ measurements, error texts), what was tried and what is still open, so a later an
 | 16 | Data Layer folder of the PLC variables renamed `plc/` -> `connections/` | changed in 0.2.0 (user's choice 2026-11-25); device results of 0.1.x below name the old addresses | clients of the old addresses: use `connections/...` |
 | 17 | **Memory grew 4.4 MB/h** (X7, 0.2.0, 2026-11-25) while WebIQ polled `connections/.../iCounter`: every Data Layer read of an app node leaked ~70 B of native memory (ctrlxdatalayer `VariantRef`) | fixed in 0.2.1 (`frees_request`, gotchas #127); see 17 | - |
 | 18 | PLC browser: right after "Add to Data Layer", a quick click / "Go to" on another variable showed the added variable's details again (a struct: its N addresses) - for a moment, or for good | fixed (Unreleased, 2026-12-11; made `ui_check` fail in about half the runs) | - |
+| 19 | Version 0.3.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 19 |
 
 ## Details
 
@@ -228,6 +229,15 @@ the CX, X3 without route - the scenario allows the browser's 503 for a controlle
   contain `ctrlx-fbs` 2.7.0 (released that day; 0.1.x had 2.5.1, gotchas #118). On the X3 the first write attempt
   timed out at the token request (`identity-manager ... timed out`), the X3 answered ping; the same writes a few
   minutes later worked. Cause: the user's corporate VPN on the host (also the first failed amd64 build; gotchas #119).
+
+### 19. Version 0.3.1 on the devices (2026-12-11)
+
+Clean amd64 + arm64 snaps (built in the VirtualBox build VM, gotchas #134; snap check 0 errors), installed with
+`tools/ctrlx.py install --service` on the **X7** (amd64, SERVICE before and after) and the **X3** (arm64, OPERATING
+before and after): state `running`, heartbeat increasing, `settings.json` in app data, Logbook without errors,
+`snap services` active, `ui_check.py --device` as admin and as the test user kit-view (`--role reader`) OK on both.
+RSS from the System Analyzer a few minutes after the start: X7 37.4 MB, X3 35.6 MB. The TwinCAT controller CX-39A650 (192.168.1.187) was offline on both (no answer on UDP 48899): the ADS connection, the PLC browser against a real PLC and Data Layer writes into it are not tested with 0.3.1.
+Not done this round: configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
 
 ## Not tested yet
 

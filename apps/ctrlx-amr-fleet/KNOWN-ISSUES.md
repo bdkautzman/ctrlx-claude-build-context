@@ -73,6 +73,7 @@ still run 0.3.0"): their changes reached the devices with the next installed ver
 | 32 | First 1.1.0 build: after *Log out* with the anonymous view off the page stayed blank (`<body>` hidden by `applyRole`) | fixed in 1.1.0 before hand-over (X7, 2026-11-13) | kit.js `[data-role]:not(body)` |
 | 33 | 1.2.0 (top bar: user button with Log out, "View only" pill, divider; the user's UI note 2026-11-15) on the X7 and X3 2026-11-15: API, browser and ui_check tests OK; open: IXON, 390 px title | partly open | see below |
 | 34 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 1.2.1 (`frees_request` of template 0.9.0), see 34 | - |
+| 35 | Version 1.3.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 35 |
 
 ## Details
 
@@ -364,6 +365,15 @@ Logbook (no error lines) checked with each new version.
 ../../tools/ctrlx.py --device x7 ssh 'grep RssAnon /proc/$(systemctl show -p MainPID --value snap.ctrlx-amr-fleet.service.service)/status'
 ../../tools/ctrlx.py --device x7 dl-read ctrlx-amr-fleet/status/heartbeat      # one read; repeat a few thousand times
 ```
+
+### 35. Version 1.3.1 on the devices (2026-12-11)
+
+Clean amd64 + arm64 snaps (built in the VirtualBox build VM, gotchas #134; snap check 0 errors), installed with
+`tools/ctrlx.py install --service` on the **X7** (amd64, SERVICE before and after) and the **X3** (arm64, OPERATING
+before and after): state `running`, heartbeat increasing, `settings.json` in app data, Logbook without errors,
+`snap services` active, `ui_check.py --device` as admin and as the test user kit-view (`--role reader`) OK on both.
+RSS from the System Analyzer a few minutes after the start: X7 39.4 MB, X3 52.9 MB. No fleet data written, no map performance run.
+Not done this round: configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
 
 ## Not tested yet
 

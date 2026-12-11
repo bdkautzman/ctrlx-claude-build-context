@@ -62,6 +62,7 @@ Older state notes:
 | 25 | Vertical lines in the charts (events) had no legend: not clear what a green line was (the user, 2026-12-09, ctrlx-bmg-umc's thread chart over 7 days on the X7) | fixed in 0.4.0 (legend row + box at the line); on the X7 + X3 2026-12-09 | Events page |
 | 26 | A stop and the start after it, one sample apart, draw on the same pixel on a long range (red under green: looks like one green line, sometimes grayish) | caveat; 0.4.0 shows both in the legend count and the box at the line | Events page; a shorter range |
 | 27 | The UI check failed in about 1 of 5 runs at the chart dialog (bare `AssertionError`: read the canvas count before kit.js dropped the large chart) | fixed 2026-12-11, test only | - |
+| 28 | Version 0.5.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 28 |
 
 ## Details
 
@@ -285,6 +286,15 @@ bare `AssertionError` at `tests/ui_scenario.py` `chart_dialog`: `#chart-view-plo
 Esc closed the large chart. kit.js removes that chart in the dialog's `close` event, which comes after
 `#chart-view[open]` is gone (gotchas #133), so the scenario read it too early. Fix: it waits for the canvas to be
 detached. 6 of 6 runs OK afterwards. Found with a scratch copy of `ui_check.py` that prints the traceback.
+
+### 28. Version 0.5.1 on the devices (2026-12-11)
+
+Clean amd64 + arm64 snaps (built in the VirtualBox build VM, gotchas #134; snap check 0 errors), installed with
+`tools/ctrlx.py install --service` on the **X7** (amd64, SERVICE before and after) and the **X3** (arm64, OPERATING
+before and after): state `running`, heartbeat increasing, `settings.json` in app data, Logbook without errors,
+`snap services` active, `ui_check.py --device` as admin and as the test user kit-view (`--role reader`) OK on both.
+RSS from the System Analyzer a few minutes after the start: X7 59.4 MB, X3 59.2 MB. No leak run, no recording to a medium.
+Not done this round: configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
 
 ## Not tested yet
 

@@ -53,6 +53,7 @@ rate-limited). **Ask before scanning other networks.**
 | 20 | Anonymous view (setting `access.anonymousView`, 0.3.0): everyone who reaches the device's web server sees this device's network interfaces, the scans with their hosts, open ports and ratings, the PDF report and the CSV/JSON exports without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 | 21 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.3.1 (`frees_request` of template 0.9.0), see 21 | - |
 | 22 | `tests/test_probes.py` failed now and then (`received[0]` was the empty read of the probe's listen-only connection) | fixed 2026-12-11, test only | - |
+| 23 | Version 0.4.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 23 |
 
 ## Details
 
@@ -198,6 +199,15 @@ own 2 s timeout: if the probe's close arrives first, it records `b""` for that f
 empty; if the timeout fires first, nothing is recorded. A scratch script that printed `received` showed
 `[b'', b'GET / HTTP/1.0\r\n']` in 1 of 10 runs. Fix: the test checks the non-empty reads (exactly one, a `GET`).
 12 of 12 runs OK afterwards.
+
+### 23. Version 0.4.1 on the devices (2026-12-11)
+
+Clean amd64 + arm64 snaps (built in the VirtualBox build VM, gotchas #134; snap check 0 errors), installed with
+`tools/ctrlx.py install --service` on the **X7** (amd64, SERVICE before and after) and the **X3** (arm64, OPERATING
+before and after): state `running`, heartbeat increasing, `settings.json` in app data, Logbook without errors,
+`snap services` active, `ui_check.py --device` as admin and as the test user kit-view (`--role reader`) OK on both.
+RSS from the System Analyzer a few minutes after the start: X7 41.7 MB, X3 39.9 MB. No scan run.
+Not done this round: configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
 
 ## Not tested yet
 
