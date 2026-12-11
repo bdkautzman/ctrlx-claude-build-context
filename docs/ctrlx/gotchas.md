@@ -37,11 +37,12 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
 - **Web UI, reverse proxy, roles, widget**: #9 permission check · #35 "Set" wrote the old value back · #38 no proxy
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
   uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments ·
-  #128 uPlot draw hook drawn dashed
+  #128 uPlot draw hook drawn dashed · #133 a prevented `cancel` doesn't keep a modal `<dialog>` open
 - **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab ·
   #56 time-out during a build · #60 page speed in the VM · #114 setup stops on a fresh VM · #125 page.route gets no
   body of an uploaded file · #129 a mouse drag below the fold does nothing · #131 browser download: proxy CA
-  (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`) · #132 setup exits 141 (SIGPIPE)
+  (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`) · #132 setup exits 141 (SIGPIPE) · #133 Esc closes a modal dialog after all;
+  the `close` event comes late; new app has no kit gallery
 - **Settings, app data, Solutions**: #7 hard-coded solutions path · #18 app data mounted after the start · #24 load
   refused by Motion · #25 no abort after a refused query · #42 credentials in settings · #82 "Permission denied" at
   the first start · #85 app data kept after uninstall · #89 `PUT /settings` replaces all · #107 copy right after a
@@ -1033,3 +1034,23 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     (141) and `set -euo pipefail` ends the script. It shows up only when `find` still has output left to write when `head`
     exits, i.e. with many fonts. Fix: `find ... -print -quit` (no pipe) on that line and on the browser line after
     the download. `bash -x tools/setup-ui-test.sh` shows the last command. Never `| head` inside `$( )` under pipefail.
+133. **`ui_check.py`: `AssertionError: Esc does not close it` at the connection-lost step, now and then; on an app
+    from `tools/new_app.py` also `TimeoutError: Page.wait_for_selector: Timeout 90000ms exceeded`** (App Build
+    Environment VM, Playwright 1.64.1 / Chromium 156, 2026-12-11; template passed 2 of 3, new apps failed 4 of 4).
+    Two causes:
+    (1) Chromium (since ~120, the HTML "close watcher" rules) lets a page block **one** Esc on a modal `<dialog>`
+    with `cancel` + `preventDefault()`; a second Esc without a user activation (click, typing) in between gets a
+    `cancel` that is not cancelable and **closes the dialog anyway**. kit.js reopened the connection dialog in its
+    `close` handler, but `close` is a queued event: for a moment there was no `#conn-dialog[open]` - the test saw it
+    or not depending on timing, and a user saw the dialog flicker and lose the focus. Reproduced in a 10-line page:
+    20 of 20 double Escs closed it. Fix (kit.js): a capture `keydown` listener on `window` that calls
+    `preventDefault()` for Escape while the dialog is required - a prevented keydown never becomes a close request
+    (no `cancel`, no `close`; 30 of 30, also with the focus outside the dialog). Keep `cancel` + reopen on `close`
+    as a fallback for other close requests (Android's back button). The same applies to any dialog that must not
+    close with Esc. Test: count `close` events after Esc, wait ~300 ms, don't only check `[open]` right after the
+    key press. Same race in the other direction: `Kit.confirm` answers on the `close` event, so after
+    `#confirm-dialog[open]` is gone the answer may not be there yet - wait for its effect (`wait_text`, a row
+    `detached`), never read it at once (a bare `AssertionError:` in the gallery step, 1 of 5 runs).
+    (2) `new_app.py` leaves `www/kit-gallery.html` out of a new app, but the copied `tests/ui_scenario.py` opened it
+    (`gallery(ui)`): a 404 page that never gets `data-ui-ready` -> 90 s timeout. The scenario now runs the gallery
+    step only when the file is there. Source: `/tmp` probe pages with Playwright, `ui_check.py` runs before/after.
