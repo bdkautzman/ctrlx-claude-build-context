@@ -36,6 +36,8 @@ Optional, for UI checks in a real browser (`tools/ui_check.py`, §1): `tools/set
 without root, a venv with a pinned Playwright (`~/.cache/ctrlx-kit/uivenv`) and its headless Chromium
 (`~/.cache/ms-playwright`, ~280 MB) and prints one `sudo apt-get install ...` line for the shared libraries
 and fonts the VM lacks (~25 packages, ~42 MB). Run it again afterwards: it ends with `READY`.
+Behind the Bosch internet proxy the browser download fails with `unable to get local issuer certificate` until
+the VM trusts `RB RootCA RSA G01` (gotchas #131).
 Everything else in the kit works without it.
 
 ## 1. Inner loop (no snap, seconds)

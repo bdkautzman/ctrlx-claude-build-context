@@ -701,8 +701,9 @@ def _load_toml(path):
 def kit_toml(env):
     path = os.path.join(env.kit, "kit.toml")
     if not os.path.isfile(path):
-        yield optional("kit.toml", "none - tools/new_app.py then needs --author and --url (and --license for "
-                       "another license than MIT)", fix="cp kit.example.toml kit.toml, then fill in author and url")
+        yield optional("kit.toml", "none - tools/new_app.py then needs --author (and --url for an App page link, "
+                       "--license for another license than MIT)", fix="cp kit.example.toml kit.toml, then fill in author "
+                       "(and url)")
         return
     try:
         cfg = _load_toml(path)
@@ -717,14 +718,15 @@ def kit_toml(env):
     except Exception:
         example = {}
     same = [k for k in ("author", "url") if cfg.get(k) and cfg.get(k) == example.get(k)]
-    empty = [k for k in ("author", "url") if not cfg.get(k)]
+    empty = [k for k in ("author",) if not cfg.get(k)]   # an empty url is a valid choice: no App page link
     if same or empty:
         yield warn("kit.toml", "{} - new apps get these in snapcraft.yaml, LICENSE and the About dialog".format(
             "; ".join(filter(None, ["still the example value: " + ", ".join(same) if same else "",
                                     "empty: " + ", ".join(empty) if empty else ""]))), fix="edit kit.toml")
     else:
-        yield ok("kit.toml", "author and url set, license {}, company part: {}".format(
-            cfg.get("license") or "MIT", cfg.get("company") or "none (ctrlx-<app>)"))
+        yield ok("kit.toml", "author set, url {}, license {}, company part: {}".format(
+            "set" if cfg.get("url") else "none (no App page link)", cfg.get("license") or "MIT",
+            cfg.get("company") or "none (ctrlx-<app>)"))
 
 
 def devices_file(env):

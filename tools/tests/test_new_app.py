@@ -60,6 +60,44 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class NoUrlTest(unittest.TestCase):
+    """An empty url is a valid choice (user's choice 2026-12-11): no App page link, a bare `url:` in the description."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dest = tmp.name
+        for rel in ("snap/snapcraft.yaml", "www/index.html", "src/app/config.py"):
+            os.makedirs(os.path.dirname(os.path.join(self.dest, rel)), exist_ok=True)
+            with open(os.path.join(new_app.TEMPLATE, rel), encoding="utf-8") as f:
+                text = f.read().replace(new_app.T_URL, "")       # what main() does before apply_no_url
+            with open(os.path.join(self.dest, rel), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+
+    def read(self, rel):
+        with open(os.path.join(self.dest, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def test_template_has_the_url_everywhere(self):
+        for rel in ("snap/snapcraft.yaml", "www/index.html", "src/app/config.py"):
+            with open(os.path.join(new_app.TEMPLATE, rel), encoding="utf-8") as f:
+                self.assertIn(new_app.T_URL, f.read(), rel)
+
+    def test_no_app_page_link(self):
+        new_app.apply_no_url(self.dest)
+        html = self.read("www/index.html")
+        self.assertNotIn('id="help-page"', html)
+        self.assertNotIn('href=""', html)
+        self.assertIn('id="btn-about"', html)           # the rest of the help menu stays
+
+    def test_bare_url_key_in_description(self):
+        new_app.apply_no_url(self.dest)
+        yaml = self.read("snap/snapcraft.yaml")
+        self.assertRegex(yaml, r"(?m)^  url:$")
+        self.assertRegex(yaml, r"(?m)^  author: ACME Automation$")
+        self.assertIn('APP_URL = ""', self.read("src/app/config.py"))
+
+
 class TemplateIgnoreTest(unittest.TestCase):
     """What of the template stays out of a new app: build output, dev files, the UI kit gallery."""
 

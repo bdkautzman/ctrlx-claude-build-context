@@ -27,6 +27,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   COREvirtual · #99 arm64 snap with amd64 packages · #113 ENV-DATALAYER-DEB after `sudo snapcraft` · #118 unpinned
   `ctrlx-fbs` (new release in a clean build) · #119 corporate VPN on the host: pip proxy 503, device time-outs ·
   #120 `snapcraft --version` takes 48 s, HEAD requests through the build VM's proxy 6-22 s ·
+  #131 Bosch proxy re-signs TLS for some hosts (root CA) ·
   #122 two builds of one app at once · #130 `apt-get download` 404 (stale package lists on the build VM)
 - **Device, install, `tools/ctrlx.py`**: #21 build VM proxy, device time-outs · #22 install needs SERVICE · #23 HTTP 502
   right after an install · #26 Logbook text search answers 204 · #27 package version field · #37 real CORE vs
@@ -39,7 +40,8 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   #128 uPlot draw hook drawn dashed
 - **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab ·
   #56 time-out during a build · #60 page speed in the VM · #114 setup stops on a fresh VM · #125 page.route gets no
-  body of an uploaded file · #129 a mouse drag below the fold does nothing
+  body of an uploaded file · #129 a mouse drag below the fold does nothing · #131 browser download: proxy CA
+  (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`) · #132 setup exits 141 (SIGPIPE)
 - **Settings, app data, Solutions**: #7 hard-coded solutions path · #18 app data mounted after the start · #24 load
   refused by Motion · #25 no abort after a refused query · #42 credentials in settings · #82 "Permission denied" at
   the first start · #85 app data kept after uninstall · #89 `PUT /settings` replaces all · #107 copy right after a
@@ -1014,3 +1016,20 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     package they need is replaced the same way. Fix: `sudo apt-get update`, then build again. Before a long series of
     clean builds: `ls -l /var/lib/apt/lists/*noble-updates_main_binary-amd64_Packages` older than a few days → update
     first. The other apps (no `apt-get download` part) built fine with the same lists that night.
+131. **`tools/setup-ui-test.sh`: `Error: unable to get local issuer certificate` (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`),
+    `Failed to install browsers`** (App Build Environment behind the Bosch internet proxy `10.0.2.2:3128`, #21; Playwright
+    1.64.1, 2026-12-11). `cdn.playwright.dev` answers with a 307 to `storage.googleapis.com`, and the proxy intercepts TLS
+    for that host: `openssl s_client -proxy 10.0.2.2:3128 -connect storage.googleapis.com:443` shows the issuer
+    `CN = RB-Proxy-TLS-CA` (O = Robert Bosch GmbH), under `CN = RB RootCA RSA G01`. The VM doesn't trust that root, so
+    `curl` to googleapis fails the same way. pip, apt and `cdn.playwright.dev` itself are not intercepted and work. Fix:
+    export `RB RootCA RSA G01` from the Windows host's certificate store (certmgr.msc → Trusted Root Certification
+    Authorities → Export, Base-64 .CER) - never take it from the intercepted connection - then
+    `sudo cp <file> /usr/local/share/ca-certificates/rb-rootca-rsa-g01.crt && sudo update-ca-certificates`. That fixes
+    curl, but Node (Playwright's downloader) still uses only its own CA list: `setup-ui-test.sh` now sets
+    `NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt` when it is unset. Then a fresh download → `READY`.
+132. **`tools/setup-ui-test.sh` stopped without a message, exit code 141, right after the browser download** (and on
+    every later run, `--check` too; 2026-12-11, a VM with many fonts installed). Same pattern as #114, another line:
+    `fonts=$(find /usr/share/fonts -name '*.ttf' | head -1)` - `head` exits after the first line, `find` gets SIGPIPE
+    (141) and `set -euo pipefail` ends the script. It shows up only when `find` still has output left to write when `head`
+    exits, i.e. with many fonts. Fix: `find ... -print -quit` (no pipe) on that line and on the browser line after
+    the download. `bash -x tools/setup-ui-test.sh` shows the last command. Never `| head` inside `$( )` under pipefail.

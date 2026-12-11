@@ -5,6 +5,9 @@ Every release needs a higher version than the previous one (ctrlX validation rul
 
 ## Unreleased
 
+- `tests/test_about.py` accepts a bare `url:` in the snap description: an app created without a url (empty
+  `url` in kit.toml, user's choice 2026-12-11) has no App page link and `APP_URL = ""`.
+
 ## 0.10.0 - 2026-12-09
 
 One UI kit basis for every app (the user's request 2026-12-09): `www/kit.js` + `www/kit.css` are the same in every

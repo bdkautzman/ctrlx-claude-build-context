@@ -284,6 +284,13 @@ class ConfigTest(TempKit):
         self.assertIn("author", r["detail"])
         self.write("kit.toml", 'author = "Me"\nurl = "https://me.example"\n')
         self.assertEqual(statuses(kit_init.kit_toml(self.env())), [("OK", "kit.toml")])
+        # an empty url is a valid choice (no App page link); an empty author is not
+        self.write("kit.toml", 'author = "Me"\nurl = ""\n')
+        r = list(kit_init.kit_toml(self.env()))[0]
+        self.assertEqual((r["status"], r["name"]), ("OK", "kit.toml"))
+        self.assertIn("no App page link", r["detail"])
+        self.write("kit.toml", 'author = ""\nurl = "https://me.example"\n')
+        self.assertEqual(statuses(kit_init.kit_toml(self.env())), [("WARN", "kit.toml")])
 
 
 class RunTest(TempKit):
