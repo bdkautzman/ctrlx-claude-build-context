@@ -29,6 +29,7 @@ Not run by tools/check.sh (takes ~1 min in the build VM): run it after UI change
 
 import base64
 import json
+import re
 import time
 
 SNAP = "ctrlx-ads-connector"
@@ -254,13 +255,18 @@ def browse(ui, operate, configure):
         ui.shot("add-node", page.locator("#node-dialog"))
         page.click("#btn-node-ok")
         page.locator("#node-dialog[open]").wait_for(state="detached")
+        # at once, like a quick user: the struct's own refresh after "Add" (its 3 addresses, one of them .../nCount)
+        # must not show up over nCount (it did in about half the runs until 2026-12-11, KNOWN-ISSUES 18)
         page.fill("#goto", "MAIN.fbCounter.nCount")
         page.press("#goto", "Enter")
+        page.locator("#detail .detail-name", has_text=re.compile(r"^nCount$")).wait_for()
         page.locator('#detail .addr-field[value$="connections/{}/counter/nCount"]'.format(FAKE)).wait_for()
         page.locator("#detail .btn-copy-addr").wait_for()
         page.locator("#btn-detail-remove").wait_for()
         assert page.locator("#btn-detail-add").count() == 0, "no Add for a variable that is a node"
         ui.wait_ready()
+        assert page.locator("#detail .detail-name").text_content() == "nCount", "the struct's refresh came over nCount"
+        assert page.locator("#detail .btn-copy-addr").count() == 1
         ui.shot("browse-node")
 
     # the browser's tutorial
