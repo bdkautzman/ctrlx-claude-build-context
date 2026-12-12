@@ -192,7 +192,8 @@ deleted above `storage.maxMb`. Never the internal flash (kit rule).
 far - Python + Data Layer library (~35 MB), numpy + OpenCV (~45 MB), Aravis, the picture buffers, the pattern
 models (pyramids of every chosen pattern) and the matching's working memory (score maps of the top pyramid level
 over all angles, at most 64 MB: `matcher.TOP_MAP_BUDGET`). **Measured on the X7 (2026-12-11)**: 102 MB RSS, 87 MB PSS,
-49 MB anonymous with 3 patterns, steady over continuous detection (KNOWN-ISSUES 3).
+49 MB anonymous with 3 patterns, steady over continuous detection (KNOWN-ISSUES 3). 0.2.0 over 15 min of
+back-to-back detection: X7 111 MB RSS (max 121), X3 104 MB (max 115), no growth (KNOWN-ISSUES 14).
 `MALLOC_MMAP_THRESHOLD_` (snapcraft.yaml) gives large buffers back to the system when they are freed.
 
 ## Speed
@@ -200,6 +201,18 @@ over all angles, at most 64 MB: `matcher.TOP_MAP_BUDGET`). **Measured on the X7 
 Accuracy came first (the user's choice); measured on the X7 with 3 patterns: 544 ms per detection - image 54 ms
 (45 ms exposure), matching 490 ms: Square with size range 0.45-1.7 391 ms, Triangle 27 ms, Blob 69 ms. A size range
 costs most; a search region, a narrower angle range and fewer chosen patterns help. More: ROADMAP "Speed".
+
+**X7 vs X3** (0.2.0, 15 min of back-to-back detection each, 3 patterns incl. a size range 0.33-2.5, 6 objects per
+picture; KNOWN-ISSUES 14):
+
+| | X7 (amd64) | X3 (arm64) |
+|---|---|---|
+| time per detection (median / p95) | 611 / 624 ms | 5001 / 5470 ms |
+| detections per minute | 98 | 12 |
+| app CPU (one core) / RSS | 91 % / 111 MB | 90 % / 104 MB |
+| failed images | 0 of 1472 | 1 of 182 (GigE packets lost) |
+
+The app uses one core for matching; ctrlX OS gives apps cores 0-1 on both (2-3 are for real time).
 
 ## Camera and network
 

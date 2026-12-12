@@ -33,6 +33,9 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 9 | Edge matching compares outlines: an outlined square is found as a filled "Square" (score 0.95) | by design (caveat) | `method` = gray values tells filled from outlined; or a min. score above the outline's |
 | 10 | A pattern found at another size on a shape of other proportions has no exact position: the square model on a 67 × 63 px "square" has two fits 1-2 px apart | caveat | teach that shape as its own pattern; its score (0.74-0.9) shows the misfit |
 | 11 | Tiny parts (22 px, a 42 px pattern at 0.5×) flip between two fits 1.3-2 px and ~3° apart from one picture to the next (1 of 20 in one run, 1 of 2 in another; scores 0.79-0.82 for both) | caveat | teach small parts at their size; larger parts in the picture |
+| 12 | 0.2.0 on the X7 and the X3 (first arm64 test): install, smoke test, patterns copied X7 → X3 with Download / Upload | done 2026-12-12 | see 12 |
+| 13 | Two devices, one camera: the second app logs `Camera not available: no control of camera (first found)` every few seconds while the other holds the GigE control channel | by design (GigE Vision: one controller) | set the idle device's `camera.source` to `simulated` (or another camera); see 12 |
+| 14 | X7 vs X3: time per detection, CPU, RAM over 15 min of back-to-back continuous detection each | measured 2026-12-12 | see 14 |
 
 ## Details
 
@@ -107,13 +110,69 @@ the reported angle is still the smallest equivalent. Cost: the Square with size 
 * Logbook and journal: no warnings or errors. The device's Data Layer reconnect right after the install (state change)
   was handled (provider back after 25 s).
 
+### 12. 0.2.0 on the X7 and the X3 (2026-12-12)
+
+* Clean builds amd64 + arm64 (`--clean`, ~1-2 min each in the VirtualBox VM), `ctrlx_check --snap` 0 errors both, arm64
+  snap: 45 ELF files, all aarch64. FOSS list unchanged (`foss_from_prime --write`).
+* **X7** (0.1.0 → 0.2.0, `--service`): running, heartbeat counts, Logbook without errors, camera reconnected at once.
+  The 0.1.0 patterns (no `shape` / `polygon` / `color` in their pattern.json) load as rectangles with the palette
+  color and find the same 6 objects as before (Square ×4 incl. 0.48× / 1.5×, Triangle, Blob; 663 ms: image 54 ms,
+  matching 608 ms). `ui_check --device x7`: OK, version v0.2.0 in the header, Columns / Download / Upload shown.
+* **X3** (first install, arm64, ctrlX OS 4.6): running, heartbeat counts, `ui_check --device x3` OK. The X3 reaches the
+  camera (ping 0.35 ms). Default settings = first camera found → `no control of camera` while the X7 held it (13).
+* **Patterns X7 → X3** through the new routes: `GET /patterns/export` on the X7 (3 patterns, 253 535 bytes) → `POST
+  /patterns/import` on the X3: all three added under their numbers 1-3 (`replaced: false, from: n`). Settings then
+  differed only in `camera.exposureUs` (X7 45000, X3 20000) → X3 set to 45000.
+
+### 14. X7 vs X3: 15 minutes of back-to-back continuous detection each (2026-12-12)
+
+Setup: app 0.2.0 on both, the same 3 patterns (copied X7 → X3, 12): *Square Pattern* (67 × 62 px rectangle, edges,
+all angles, **sizes 0.33-2.5**, min. score 0.7), *Triangle* (min. score 0.5), *Blob*, all edges, all angles, max. 10;
+the same paper at rest under the Basler (6 objects found in each picture), Mono8 658 × 492, exposure 45 ms, single
+frame per image, `continuous.intervalMs` 10 (= the next detection starts when the last one is done). One device at a
+time holds the camera (13): X7 run, X3 run, X7 run again. Times from the app (`/history` every 10 s), CPU / RAM from
+the System Analyzer (5 s samples; app CPU in % of one core). Both CPUs: the app may use cores 0-1 only (`Cpus_allowed_list
+0-1`; cores 2-3 are `nohz_full` for the real-time side), and the matching runs in one thread.
+
+| | X7 (i7-1185GRE, 2.8 GHz) | X3 (Cortex-A53, 1.2 GHz) |
+|---|---|---|
+| detections in 15 min | 1472 (97.9 / min) | 182 (12.1 / min) |
+| time per detection: median / p95 / max | **611 / 624 / 644 ms** (σ 7) | **5001 / 5470 / 6508 ms** (σ 486) |
+| image (45 ms exposure + transfer) | 54 ms | 58 ms |
+| matching: Square (size range) / Triangle / Blob | 428 / 59 / 70 ms | 3702 / 582 / 543 ms |
+| failed images | 0 (0 missing, 0 resent packets) | **1** `image incomplete: timeout` (84 missing, 47 resent packets; packet delay 40 µs auto, 1520 B) |
+| app CPU (one core = 100 %) | 91 % | 90 % (max 106 %) |
+| app RSS mean / max, anon mean | 111 / 121 MB, 57 MB | 104 / 115 MB, 57 MB |
+| app idle before (RSS) | 104.5 MB | 90.2 MB |
+| cores 0 / 1 busy (all apps) | 30 / 70 % | 77 / 73 % (other apps alone: ~53 % of one core) |
+| RAM used / available (device) | 3.6 / 12.1 GB | 0.88 / 1.1 GB |
+
+* **The X3 is 8.2× slower** per detection (matching 8.9×, the size-range pattern 8.6×) - about what a 1.2 GHz in-order
+  A53 against a Tiger Lake core gives for numpy / OpenCV work. The X7 is very steady (σ 7 ms, no drift over 15 min);
+  the X3 varies ±10 % (other apps share its two cores, which ran at ~75 %).
+* No memory growth on either (RSS flat over each fifth of the run; the analyzer's `analysis/growing` does not list the
+  app). The RSS swings of ±8 MB are the matching's work buffers. RAM is no problem on the X3 either (1.1 GB free).
+* The X3's one lost image is the GigE packet loss already known on this X3 from ctrlx-barcode-reader (its KNOWN-ISSUES 2
+  and 26: about 1 image in 100, socket buffer under load); the detection reports it (`ok` false, error text) and the
+  next one is fine. The X7 lost no packet in 2944 images (two runs).
+* The first X7 run (same setup, CPU 90.9 %, RSS 104-120 MB) lost its timings to a System Analyzer bug (its CSV export of
+  `level=system` fails with HTTP 500, `IndexError` in `queries.py` line 173 - JSON works); it was repeated.
+* What this means: on the X3 the same patterns allow a detection every ~5 s; a narrower size range, an angle range,
+  a search region or fewer patterns per detection cut that most (the size range is 74 % of the time). The X7 does
+  ~1.6 per second.
+
 ## Not tested yet
 
 * On the X7 (2026-12-11, 8): teach, detect, continuous, Data Layer, PlcCommand, roles view and configure. Not yet on
   the device: the teach editor in a browser by a user (mouse tools - only locally in `ui_scenario.py`), the live picture,
   the operate role, a long run (hours), the camera unplugged, mirrored parts and gray-value patterns with the real camera.
+* 0.2.0 UI features (12): zoom, circle / polygon areas, Delete key, the list of drawn items, colors, column chooser,
+  the edit pen, one object per result row, sortable tables and the Upload dialog were tested only locally
+  (`ui_scenario.py`, simulated camera, as admin / operator / reader, also narrow); on the devices only the pages'
+  first view (`ui_check --device`) and the export / import routes (12). Circle and polygon patterns were not taught
+  from the real camera yet.
 * The paper was not moved or turned by hand: rotation was tested by turning the camera picture in software (7).
-* arm64 build, the X3, the COREvirtual.
+* The COREvirtual; on the X3 (12, 14): the PlcCommand, the roles other than admin, a long run (hours).
 * Save / load of the patterns with ctrlX configurations; editing them in "Manage app data".
 * A real PLC using `commands/detect`; image storage on a removable medium.
 

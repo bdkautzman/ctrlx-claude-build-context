@@ -35,6 +35,9 @@ The user's list of 2026-12-12:
 - Fixed: opening the editor for another pattern showed the previous pattern's drawing, area fields and model info
   until the new teach picture had loaded (an edit right after another could be saved with the wrong rectangle
   if one typed quickly; it also made the UI check fail now and then).
+- Tested on the X7 and, for the first time, the X3 (arm64): patterns copied with Download / Upload; 15 min of
+  back-to-back detection each: X7 611 ms, X3 5.0 s per detection (3 patterns, 6 objects), 111 / 104 MB RSS, no
+  growth (KNOWN-ISSUES 12-14).
 
 ## 0.1.0 (2026-12-11)
 
