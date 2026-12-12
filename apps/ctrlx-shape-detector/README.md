@@ -79,8 +79,13 @@ Roles: *View* (`ctrlx-shape-detector.web.all.r`) sees everything (results, pictu
 * **Reference point** = the center of the pattern's own edges (each piece of edge counted by its length, the
   paper's grid and masked parts left out), fixed on the part: for a symmetric part its center. Rendered parts on
   gridded paper: within 0.36 px of the geometric center; on every detection the same point of the part.
-* Repeatability on rendered test pictures (blur, noise, gridded paper): position ≤ 0.5 px, angle ≤ 0.5°,
-  typically 0.1 px / 0.1° (`tests/test_matcher.py`). On the real camera: KNOWN-ISSUES.md.
+* Accuracy on rendered test pictures (blur, noise, gridded paper): position ≤ 0.5 px, angle ≤ 0.5°, typically
+  0.1 px / 0.1° (`tests/test_matcher.py`). On the X7 with the Basler (hand-drawn shapes, paper at rest): repeatability
+  σ 0.004-0.025 px and 0.006-0.036°; a camera picture turned by software in 15° steps: every part found within
+  0.04 px / 0.07° of where it went (KNOWN-ISSUES 7, 8).
+* Edges compare outlines: a filled and an outlined square of the same size look alike to the default method; gray
+  values tell them apart. A pattern found at another size on a shape of other proportions (a square model on a
+  slightly rectangular "square") has no exact position: teach such shapes as patterns of their own.
 
 ## Data Layer (`ctrlx-shape-detector/...`)
 
@@ -161,8 +166,15 @@ deleted above `storage.maxMb`. Never the internal flash (kit rule).
 **Exception to the kit's 75 MB guideline, accepted by the user (2026-12):** this is the heaviest app of the kit so
 far - Python + Data Layer library (~35 MB), numpy + OpenCV (~45 MB), Aravis, the picture buffers, the pattern
 models (pyramids of every chosen pattern) and the matching's working memory (score maps of the top pyramid level
-over all angles, at most 64 MB: `matcher.TOP_MAP_BUDGET`). Measured values on the X7: KNOWN-ISSUES.md.
+over all angles, at most 64 MB: `matcher.TOP_MAP_BUDGET`). **Measured on the X7 (2026-12-11)**: 102 MB RSS, 87 MB PSS,
+49 MB anonymous with 3 patterns, steady over continuous detection (KNOWN-ISSUES 3).
 `MALLOC_MMAP_THRESHOLD_` (snapcraft.yaml) gives large buffers back to the system when they are freed.
+
+## Speed
+
+Accuracy came first (the user's choice); measured on the X7 with 3 patterns: 544 ms per detection - image 54 ms
+(45 ms exposure), matching 490 ms: Square with size range 0.45-1.7 391 ms, Triangle 27 ms, Blob 69 ms. A size range
+costs most; a search region, a narrower angle range and fewer chosen patterns help. More: ROADMAP "Speed".
 
 ## Camera and network
 

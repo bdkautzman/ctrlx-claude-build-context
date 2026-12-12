@@ -211,5 +211,52 @@ class OptionsTest(unittest.TestCase):
         self.assertEqual(len(search(p, model, dark)), 1)
 
 
+@unittest.skipUnless(HAVE_IMAGING, "OpenCV/numpy not available (README: Local development)")
+class RealCameraTest(unittest.TestCase):
+    """tests/data/camera-x7.png: the Basler on the X7, hand-drawn shapes on gridded paper (2026-12-11). Turned by
+    software (cubic interpolation), every part must be found where it went - also beyond 180/n degrees of a
+    symmetric pattern: hand-drawn shapes are not exactly symmetric (before the fix the triangle turned 150 deg was
+    4.3 px off with score 0.72, turned 240 deg not found at all)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import os
+        import cv2
+        cls.cv2 = cv2
+        cls.gray = cv2.imread(os.path.join(os.path.dirname(__file__), "data", "camera-x7.png"), cv2.IMREAD_GRAYSCALE)
+
+    def turned(self, deg):
+        h, w = self.gray.shape
+        m = self.cv2.getRotationMatrix2D(((w - 1) / 2.0, (h - 1) / 2.0), -deg, 1.0)   # clockwise on the picture
+        return m, self.cv2.warpAffine(self.gray, m, (w, h), flags=self.cv2.INTER_CUBIC,
+                                      borderMode=self.cv2.BORDER_REPLICATE)
+
+    def check(self, rect, order, angles, **params):
+        p, errors = patterns.normalize(dict({"name": "t", "rect": rect}, **params))
+        self.assertEqual(errors, [])
+        model, _crop, _box = patterns.build(self.gray, p)
+        self.assertEqual(patterns.effective_symmetry(p, model), order)
+        here = search(p, model, self.gray)[0]
+        self.assertGreater(here.score, 0.99)
+        for deg in angles:
+            m, img = self.turned(deg)
+            want_x, want_y = m[:, :2] @ (here.x, here.y) + m[:, 2]
+            found = [f for f in search(p, model, img) if math.hypot(f.x - want_x, f.y - want_y) < 15]
+            self.assertTrue(found, deg)
+            self.assertLess(math.hypot(found[0].x - want_x, found[0].y - want_y), 0.2, (deg, found[0]))
+            self.assertLess(angle_error(found[0].angle, here.angle + deg, order), 0.2, (deg, found[0]))
+            self.assertGreater(found[0].score, 0.99, deg)
+            self.assertLessEqual(abs(found[0].angle), 180.0 / order + 1e-6)
+
+    def test_triangle_every_orientation(self):
+        self.check({"x": 353, "y": 172.5, "width": 88, "height": 82, "angle": 0}, 3, (75, 150, 240))
+
+    def test_square_every_orientation(self):
+        self.check({"x": 255.5, "y": 250.5, "width": 56, "height": 56, "angle": 0}, 4, (60, 120, 200))
+
+    def test_blob_no_symmetry(self):
+        self.check({"x": 254.5, "y": 321.5, "width": 78, "height": 70, "angle": 0}, 1, (100, 250))
+
+
 if __name__ == "__main__":
     unittest.main()

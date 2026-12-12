@@ -28,8 +28,9 @@ Search, coarse to fine over an image pyramid (cv2.pyrDown, level L = 1/2^L):
   3. level 0: least-squares fit - edge: every model point looks for the image edge along its normal (sub-pixel),
      then a rigid (or similarity) transform minimizes the point-to-edge distances (robust weights, iterated);
      gray: Gauss-Newton on the gray values with gain/offset.
-Symmetric patterns (a square looks the same after 90 deg) are recognized when teaching; the search then covers only
-360/n degrees and the angle is reported in (-180/n, 180/n].
+Symmetric patterns (a square looks the same after 90 deg) are recognized when teaching; the top-level search then
+covers only 360/n degrees, each place found is then also tried in its other n-1 orientations (real parts are never
+exactly symmetric: the best fit decides the position), and the angle is reported in (-180/n, 180/n].
 """
 
 import logging
@@ -825,14 +826,12 @@ def find(model, gray, params, fields=None, timings=None):
 
     # refine down the pyramid; candidates far below the pattern's own score at a level are dropped there
     offs = np.array([(dx, dy) for dy in (-2, -1, 0, 1, 2) for dx in (-2, -1, 0, 1, 2)], np.float64)
-    results = []
-    dropped = 0
-    for score_top, x, y, hi_idx in cand:
-        angle, scale, mirrored = hyps[hi_idx]
-        px, py = float(x + ox), float(y + oy)
-        step = step_of[scale]
+
+    def descend(px, py, angle, scale, mirrored):
+        """Top-level pose -> level-0 pose (x, y, angle, scale) and its level-0 score, or None when dropped."""
+        step = step_of[scale] if scale in step_of else step_top
         sc_step = sstep
-        alive = True
+        best_s = -1.0
         for li in range(model.num_levels - 2, -1, -1):
             px, py = px * 2.0, py * 2.0
             step /= 2.0
@@ -848,11 +847,7 @@ def find(model, gray, params, fields=None, timings=None):
                         best_s, best_pose = float(sc[k]), (px + offs[k, 0], py + offs[k, 1], a, s)
             px, py, angle, scale = best_pose
             if best_s < params.min_score * model.levels[li].self_score * PRUNE_RATIO:
-                alive = False
-                break
-        if not alive:
-            dropped += 1
-            continue
+                return None
         if model.num_levels == 1:
             # no coarser level: one local search at level 0 around the top-level peak
             best_s, best_pose = -1.0, None
@@ -864,8 +859,42 @@ def find(model, gray, params, fields=None, timings=None):
                     best_s, best_pose = float(sc[j]), (px + offs[j, 0], py + offs[j, 1], a, scale)
             px, py, angle, scale = best_pose
             if best_s < params.min_score * model.levels[0].self_score * PRUNE_RATIO:
-                dropped += 1
-                continue
+                return None
+        return (px, py, angle, scale), best_s
+
+    # 1. every candidate down to level 0
+    alive = []
+    dropped = 0
+    for score_top, x, y, hi_idx in cand:
+        angle, scale, mirrored = hyps[hi_idx]
+        got = descend(float(x + ox), float(y + oy), angle, scale, mirrored)
+        if got is None:
+            dropped += 1
+            continue
+        alive.append((got[1], got[0], mirrored, score_top, (float(x + ox), float(y + oy))))
+    # 2. one per place (the best at level 0) - and for a symmetric pattern also its other n-1 orientations: a real
+    # part is never exactly symmetric, so the search, which covers only 360/n degrees, can reach it through a copy
+    # that fits worse (a hand-drawn triangle turned 120 deg further: 4 px off, score 0.72, or not found at all).
+    # Each orientation goes down the pyramid from the top level, the best refined fit wins.
+    alive.sort(key=lambda a: a[0], reverse=True)
+    min_place = 0.5 * min(model.rect_size)
+    places = []
+    for item in alive:
+        (px, py, _a, sc) = item[1]
+        if all(math.hypot(px - q[1][0], py - q[1][1]) >= min_place * min(sc, q[1][3]) for q in places):
+            places.append(item)
+    tries = []
+    for s0, pose, mirrored, score_top, top_xy in places:
+        tries.append((pose, mirrored, score_top))
+        if order >= 2:
+            px, py, a0, sc = pose
+            for k in range(1, order):
+                got = descend(px / f, py / f, a0 + k * 360.0 / order, sc, mirrored)
+                if got is not None:
+                    tries.append((got[0], mirrored, score_top))
+    # 3. level-0 fit
+    results = []
+    for (px, py, angle, scale), mirrored, score_top in tries:
         if model.method == EDGE:
             pose, detail = _refine_edge(model, fields, (px, py, angle, scale, mirrored), refine_scale=len(scales) > 1)
         else:
@@ -894,7 +923,7 @@ def find(model, gray, params, fields=None, timings=None):
     if timings is not None:
         timings.update(topMs=round((t_top - t0) * 1000, 1), refineMs=round((t_ref - t_top) * 1000, 1),
                        hypotheses=len(hyps), peaks=len(peaks), candidates=len(cand), dropped=dropped,
-                       refined=len(cand) - dropped, topLevel=L)
+                       places=len(places), refined=len(tries), topLevel=L)
     return kept
 
 

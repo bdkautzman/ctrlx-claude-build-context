@@ -19,3 +19,8 @@ taken over from `ctrlx-barcode-reader` 0.5.1.
 - Data Layer: PlcCommand `commands/detect` (Execute / Busy / Done / Error, parameter `patterns`), result arrays
   (REAL / DINT / STRING / BOOL) + `result/json`, camera state and counters, `patterns/list`.
 - Roles: view sees everything, operate detects, configure teaches and changes settings.
+- Symmetric patterns: every place found is also tried in its other n-1 orientations - real parts are never exactly
+  symmetric (a hand-drawn triangle turned 150° was 4.3 px off, turned 240° not found; now 0.02 px). Test on a real
+  camera picture (`tests/data/camera-x7.png`).
+- Tested on the ctrlX CORE X7 with a Basler acA640-120gc: repeatability σ ≤ 0.025 px / 0.04°, 544 ms per detection
+  with 3 patterns, 102 MB RSS (KNOWN-ISSUES 3, 8).

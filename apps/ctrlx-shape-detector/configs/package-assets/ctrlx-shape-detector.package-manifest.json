@@ -43,7 +43,7 @@
       {
         "id": "ctrlx-shape-detector",
         "title": "Shape Detector",
-        "icon": "bosch-ic-camera",
+        "icon": "bosch-ic-shape-circle-square",
         "link": "/ctrlx-shape-detector/?token=${bearertoken}",
         "target": "_blank",
         "permissions": [
@@ -59,7 +59,7 @@
         "id": "ctrlx-shape-detector-overview",
         "title": "Shape Detector",
         "description": "Finds taught shapes in GigE Vision camera images: position and rotation",
-        "icon": "bosch-ic-camera",
+        "icon": "bosch-ic-shape-circle-square",
         "link": "/ctrlx-shape-detector/?token=${bearertoken}",
         "target": "_blank",
         "permissions": [
@@ -94,7 +94,7 @@
       {
         "name": "ctrlx-shape-detector",
         "description": "Shape Detector settings and taught patterns (patterns/; test-images/: images for the simulated camera)",
-        "icon": "bosch-ic-camera",
+        "icon": "bosch-ic-shape-circle-square",
         "copyOnLoad": true,
         "writeProtected": false
       }
