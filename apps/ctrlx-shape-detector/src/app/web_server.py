@@ -43,6 +43,8 @@ Shape detector (detector.py, patterns.py):
   POST /<snap>/api/v1/teach/test               configure  body {teachId, imageId, pattern parameters} -> objects
   POST /<snap>/api/v1/patterns                 configure  body {teachId, pattern parameters} -> new pattern
   PUT  /<snap>/api/v1/patterns/<id>            configure  parameters (+ teachId: taught again)
+  GET  /<snap>/api/v1/patterns/export[?ids=1,3] view       download: the patterns as one JSON file (files as base64)
+  POST /<snap>/api/v1/patterns/import           configure  such a file (raw body): same name = replaced, others added
   DELETE /<snap>/api/v1/patterns/<id>          configure
 Live pictures need the operate role: they make the camera take pictures.
 All /api paths are "restricted" in the manifest -> the proxy validates the token.
@@ -267,7 +269,7 @@ class Teacher:
     def preview(self, body):
         params = self.params(body)
         model, box, ms = self.model(body.get("teachId"), params)
-        info = patterns_mod.taught_info(model, box)
+        info = patterns_mod.taught_info(model, box, params)
         ref, angle = info["ref"], params["rect"]["angle"]
         pts = matcher.transform_points(model.outline, ref[0], ref[1], angle) if model.outline is not None else []
         return {"taught": info, "symmetryUsed": patterns_mod.effective_symmetry(params, model),
@@ -283,7 +285,7 @@ class Teacher:
         t0 = time.monotonic()
         matches = matcher.find(model, gray, patterns_mod.search_params(params, symmetry), timings=timings)
         found_ms = (time.monotonic() - t0) * 1000.0
-        info = patterns_mod.taught_info(model, box)
+        info = patterns_mod.taught_info(model, box, params)
         return {"objects": [{"x": round(m.x, 3), "y": round(m.y, 3), "angle": round(m.angle, 3),
                              "score": round(m.score, 4), "scale": round(m.scale, 4), "mirrored": bool(m.mirrored)}
                             for m in matches],
@@ -776,6 +778,30 @@ def _make_handler(store, datalayer, detector=None, library=None, teach_images=No
                 saved = library.save(item["gray"], params, source=item["source"], color=item["color"])
                 log.info("Pattern %d %r taught by %s", saved["id"], saved["name"], auth.user_name(self.headers) or "?")
                 self._send_json(201, saved)
+                return True
+            if route == "/patterns/export" and method == "GET":
+                self._require(auth.VIEW)
+                ids_text = self._query().get("ids", "")
+                try:
+                    ids = [int(t) for t in ids_text.split(",") if t.strip()] or None
+                except ValueError:
+                    raise ValueError("ids: pattern numbers separated by commas")
+                doc = library.export_doc(ids, config.app_version())
+                data = json.dumps(doc, indent=1, ensure_ascii=False).encode("utf-8")
+                one = doc["patterns"][0]["pattern"]["name"] if len(doc["patterns"]) == 1 else None
+                name = "shape-detector-patterns" + ("-" + re.sub(r"[^A-Za-z0-9_-]+", "_", one) if one else "") + ".json"
+                self._send_bytes(200, data, "application/json", filename=name)
+                return True
+            if route == "/patterns/import" and method == "POST":
+                self._require(auth.CONFIGURE)
+                raw = self._read_upload(MAX_IMAGE_UPLOAD)
+                try:
+                    data = json.loads(raw.decode("utf-8"))
+                except (ValueError, UnicodeError) as exc:
+                    raise PatternError("not a JSON file: {}".format(exc))
+                done = library.import_doc(data)
+                log.info("%d pattern(s) imported by %s", len(done), auth.user_name(self.headers) or "?")
+                self._send_json(200, {"imported": done})
                 return True
             if route == "/detection/patterns" and method == "PUT":
                 self._require(auth.CONFIGURE)

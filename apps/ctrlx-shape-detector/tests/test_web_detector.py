@@ -180,6 +180,29 @@ class DetectorRoutesTest(unittest.TestCase):
         self.assertEqual(self.store.get()["detection"]["patterns"], [])
         self.assertEqual(self.req("GET", "/patterns/2", scope=VIEW)[0], 404)
 
+    def test_export_import(self):
+        self.save("Square", SQUARE_RECT, color="#ff8800", shape="circle")
+        self.save("Triangle", TRIANGLE_RECT)
+        status, doc = self.req("GET", "/patterns/export", scope=VIEW)
+        self.assertEqual(status, 200)
+        self.assertEqual([it["pattern"]["name"] for it in doc["patterns"]], ["Square", "Triangle"])
+        self.assertEqual((doc["patterns"][0]["pattern"]["color"], doc["patterns"][0]["pattern"]["shape"]), ("#ff8800", "circle"))
+        status, one = self.req("GET", "/patterns/export?ids=2", scope=VIEW)
+        self.assertEqual([it["pattern"]["name"] for it in one["patterns"]], ["Triangle"])
+        self.assertEqual(self.req("GET", "/patterns/export?ids=x", scope=VIEW)[0], 400)
+        self.assertEqual(self.req("GET", "/patterns/export?ids=9", scope=VIEW)[0], 404)
+        doc["patterns"][1]["pattern"]["name"] = "Triangle copy"
+        raw = json.dumps(doc).encode()
+        self.assertEqual(self.req("POST", "/patterns/import", raw=raw, scope=OPERATE)[0], 403)
+        status, body = self.req("POST", "/patterns/import", raw=raw)
+        self.assertEqual(status, 200, body)
+        self.assertEqual([(d["id"], d["name"], d["replaced"]) for d in body["imported"]],
+                         [(1, "Square", True), (3, "Triangle copy", False)])
+        status, lst = self.req("GET", "/patterns", scope=VIEW)
+        self.assertEqual([p["name"] for p in lst["patterns"]], ["Square", "Triangle", "Triangle copy"])
+        self.assertEqual(self.req("POST", "/patterns/import", raw=b"{not json")[0], 400)
+        self.assertEqual(self.req("POST", "/patterns/import", raw=b'{"format": "x"}')[0], 400)
+
     def test_roles(self):
         """Every route at the lowest role that may use it: show = view, run = operate, set up = configure."""
         self.save("Square", SQUARE_RECT)
@@ -187,6 +210,7 @@ class DetectorRoutesTest(unittest.TestCase):
         routes = [("GET", "/detector", None, auth.VIEW), ("GET", "/history", None, auth.VIEW),
                   ("GET", "/patterns", None, auth.VIEW), ("GET", "/patterns/1", None, auth.VIEW),
                   ("GET", "/patterns/1/teach.jpg", None, auth.VIEW), ("GET", "/media", None, auth.VIEW),
+                  ("GET", "/patterns/export", None, auth.VIEW),
                   ("POST", "/detect", {"wait": True}, auth.OPERATE), ("POST", "/continuous", {"enabled": False}, auth.OPERATE),
                   ("POST", "/camera/reconnect", None, auth.OPERATE),
                   ("POST", "/cameras/discover", None, auth.CONFIGURE),

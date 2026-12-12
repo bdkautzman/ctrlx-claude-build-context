@@ -2,6 +2,40 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.2.0 (2026-12-12)
+
+The user's list of 2026-12-12:
+- **Pattern color**: a color per pattern (editor, next to the name; default: the palette color of its number) - found
+  objects, the result table, the thumbnails and the test in the editor use it (`color` in pattern.json).
+- **Area shapes**: the area around the part is a rectangle, a circle (drag from its center; the ellipse inside the
+  rectangle) or a polygon (click its corners; drag a corner, double-click a corner to remove it or a side to add
+  one) - dropdown next to the Area tool. The rectangle's pixels outside a circle or polygon are ignored like a mask
+  stroke (`shape`, `polygon` in pattern.json; the outline is drawn for found objects).
+- **Zoom in the editor**: the mouse wheel over the teach picture zooms (up to 16×, at the mouse); the middle mouse
+  button or Space + drag moves the zoomed picture; **Fit** shows all of it again. Drawing stays in image pixels.
+- **Delete key** removes the selected item: the area (selected by a click on it or after drawing it), the search
+  region (a click on it with its tool; it can now be dragged too) or a stroke.
+- **List of what is drawn** under the teach picture: the area, the search region and every brush stroke (one per
+  mouse down to up) with its type (Ignore / Keep, changeable) - select, Delete or the trash button removes it.
+  **Remove all strokes** instead of *Clear mask* / *Clear region*.
+- **Download / Upload of patterns** on the Patterns page: one JSON file with every pattern's pattern.json,
+  template.png and teach.jpg (base64; `GET /patterns/export` view, `POST /patterns/import` configure). An upload
+  replaces patterns of the same name (their number stays) and adds the others (with their number from the file
+  when it is free); all are checked before the first is written.
+- **Columns** of the pattern table: a menu chooses them (kept in the browser): Detect, #, Shape, Color, Name, Area,
+  Method, Polarity, Edge contrast, Symmetry, Angles, Mirrored, Sizes, Min. score, Max. objects, Search region, Mask
+  strokes, Edge points, Changed.
+- **Edit pen** next to the pattern name in the result table (configure): opens that pattern in the editor.
+- **One object on the picture**: a click on a result row shows only that object (again: all; **Show all**); with
+  continuous detection the selection follows the same part (same pattern, nearest within 25 px).
+- **Sortable tables** (Results, Patterns, History; `Kit.setupSortable`): a click on a column title sorts high → low,
+  low → high, unsorted.
+- **Tutorial "Show me"** (kit, all apps): the ring moved to the opened settings drawer instead of staying on the
+  settings button under it (template CHANGELOG "Unreleased").
+- Fixed: opening the editor for another pattern showed the previous pattern's drawing, area fields and model info
+  until the new teach picture had loaded (an edit right after another could be saved with the wrong rectangle
+  if one typed quickly; it also made the UI check fail now and then).
+
 ## 0.1.0 (2026-12-11)
 
 First version, created from the ctrlX Python web-app template; camera, GigE handling, image storage and UI parts

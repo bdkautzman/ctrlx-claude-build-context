@@ -43,6 +43,13 @@
 .objects { font-size: 13px; }
 .objects td.num, .objects th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
+.objects .pat-cell { white-space: nowrap; }
+/* the edit pen next to a pattern's name (configure role): opens it in the editor */
+.objects .pen { width: 22px; height: 22px; border-radius: 4px; margin: -4px 0 -4px 4px; vertical-align: middle; color: var(--muted); }
+.objects .pen .ic { width: 14px; height: 14px; }
+.objects .pen:hover { color: var(--accent); }
+.sel-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 0; padding: 4px 4px 4px 10px;
+  border-radius: 4px; background: var(--selected); }
 .units-note { margin: 6px 0 10px; }
 .warn-list { color: var(--warn); margin: 8px 0 0; padding-left: 18px; }
 .storage-line { margin: 10px 0 0; }
@@ -57,6 +64,14 @@
 .library .pat-name { font-weight: 600; }
 .library .row-actions { white-space: nowrap; text-align: right; }
 .library .row-actions .btn + .btn { margin-left: 6px; }
+.library .color-cell { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+/* the column chooser (kit.css .menu: position, frame, shadow) */
+.cols-menu { min-width: 190px; max-height: 60vh; overflow-y: auto; }
+.col-opt { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+.col-opt:hover { background: var(--hover); }
+.col-opt input { margin: 0; width: 15px; height: 15px; }
+.cols-reset { width: 100%; margin-top: 4px; justify-content: center; }
 .shape-thumb { display: block; width: 64px; height: 48px; background: var(--stage); border-radius: 3px; }
 .shape-thumb .thumb-box { fill: none; stroke: #8a929a; stroke-width: 1; stroke-dasharray: 3 2; }
 .shape-thumb .thumb-edges { fill: none; stroke-width: 2.2; stroke-linecap: round; }
@@ -69,10 +84,21 @@
 .brush-size { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .brush-size input { width: 90px; }
 #brush-size-val { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.area-tool { display: inline-flex; align-items: center; gap: 0; }
+.area-tool .btn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.area-tool .shape-select { width: auto; height: 28px; padding: 0 4px; font-size: 13px; border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+.zoom-ctl { display: inline-flex; align-items: center; gap: 6px; }
+#zoom-label { min-width: 4.5ch; text-align: right; font-variant-numeric: tabular-nums; cursor: help; }
+.teach-stage:focus { outline: none; }
+.teach-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .teach-stage .overlay { pointer-events: auto; cursor: crosshair; }
 .teach-stage.empty .overlay, .teach-stage.testing .overlay { pointer-events: none; }
 .teach-stage[data-active-tool="ignore"] .overlay, .teach-stage[data-active-tool="keep"] .overlay { cursor: cell; }
 .overlay .teach-rect { fill: color-mix(in srgb, #ffcc00 8%, transparent); stroke: #ffcc00; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.overlay .teach-rect.sel { stroke-width: 3; fill: color-mix(in srgb, #ffcc00 14%, transparent); }
+.overlay .teach-frame { fill: none; stroke: #ffcc00; stroke-width: 1; stroke-dasharray: 3 4; opacity: .6; vector-effect: non-scaling-stroke; }
+.overlay .teach-drawing { fill: none; stroke: #ffcc00; stroke-width: 2; stroke-dasharray: 6 3; vector-effect: non-scaling-stroke; }
+.overlay .handle-first { fill: #ffcc00; }
 .overlay .teach-rect-line { stroke: #ffcc00; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .overlay .teach-axis { stroke: #ffcc00; stroke-width: 2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; marker-end: none; }
 .overlay .handle { fill: #fff; stroke: #1f2328; stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -82,10 +108,38 @@
 .overlay .stroke { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: .45; }   /* width: the brush (image pixels) */
 .overlay .stroke-ignore { stroke: #ff3b30; }
 .overlay .stroke-keep { stroke: #34c759; }
+.overlay .stroke.sel { opacity: .75; }
+.overlay .stroke-halo { fill: none; stroke: #fff; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
 .overlay .region { fill: none; stroke: #4fc3f7; stroke-width: 2; stroke-dasharray: 8 5; vector-effect: non-scaling-stroke; }
+.overlay .region.sel { stroke-width: 3.5; }
 .overlay .region-shade { fill: rgb(0 0 0 / .35); }
 
 .editor-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.row-name { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: 10px; }
+.color-field input[type="color"] { height: 34px; padding: 2px; cursor: pointer; }
+
+/* what is drawn on the teach image: one entry per item, selected = highlighted on the image, Delete removes it */
+.drawing { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.drawing-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.drawing-h { margin: 0; font-size: 13px; font-weight: 600; }
+.drawing-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 4px; max-height: 220px; overflow-y: auto; }
+.drawing-item { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 10px; font-size: 13px; cursor: pointer; min-height: 32px; }
+.drawing-item + .drawing-item { border-top: 1px solid var(--line); }
+.drawing-item:hover { background: var(--hover); }
+.drawing-item.selected { background: var(--selected); }
+.drawing-item.muted { cursor: default; padding: 7px 10px; }
+.drawing-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.drawing-label { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.drawing-item .del { width: 26px; height: 26px; border-radius: 4px; color: var(--muted); flex: none; }
+.drawing-item .del:hover { color: var(--err); }
+.drawing-item .del .ic { width: 15px; height: 15px; }
+.drawing-item .stroke-mode { width: auto; flex: none; height: 26px; padding: 0 4px; font-size: 12px; }
+.kind-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.area-dot { background: #ffcc00; }
+.region-dot { background: #4fc3f7; }
+.stroke-dot-ignore { background: #ff3b30; }
+.stroke-dot-keep { background: #34c759; }
+.drawing-hint { margin: 6px 0 0; }
 .editor-side .field input, .editor-side .field select { width: 100%; }
 .editor-side fieldset { padding: 8px 10px 10px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

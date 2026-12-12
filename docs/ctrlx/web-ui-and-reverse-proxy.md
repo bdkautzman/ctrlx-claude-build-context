@@ -173,7 +173,7 @@ What every app of the kit built the same way lives there instead of in each `app
 request limit), `Kit.download` / `Kit.upload`, `Kit.refreshStatus` (title, version, role pill, `data-role`
 elements), the connection-lost dialog (below), the **settings drawer** (`Kit.setupSettings`: form generated from `GET /settings/meta`,
 slides in from the right, configure role only), the **help menu + tutorial** (`Kit.setupHelp(steps)`: a card that
-steps through the page's controls and rings each one, "Show me" actions, ← → keys; from ctrlx-amr-fleet and
+steps through the page's controls and rings each one, "Show me" actions (the ring then moves to what they opened: the step's `shows()`, else a drawer or dialog that opened), ← → keys; from ctrlx-amr-fleet and
 ctrlx-core-connector), `Kit.ready`, `Kit.poll` (skips while the tab is hidden or the connection is lost), icons (`Kit.icon`, `<use href="#i-...">`),
 the login screen, log out and the anonymous view (template 0.7.0, "Login and remote access" above).
 The list of functions is at the top of `kit.js`.

@@ -5,6 +5,11 @@ Every release needs a higher version than the previous one (ctrlX validation rul
 
 ## Unreleased
 
+- **Tutorial: "Show me" moves the ring to what it opened** (`www/kit.js`, user's report 2026-12-12 from the Shape
+  Detector): after "Show me" of the Settings step the drawer slid in, but the ring kept blinking where the settings
+  button is - now under the drawer. The ring now follows what the action opened: the step's new `shows()` if it has
+  one, else a settings drawer or dialog that opened with it; back on the step's control once that closes or the step
+  changes. All apps' `www/kit.js` updated (identical to the template's).
 - **Connection dialog: Esc no longer closes it for a moment** (`www/kit.js`): Chromium closed the modal dialog on a
   second Esc without a click in between although its `cancel` was prevented; kit.js reopened it, so it flickered and
   lost the focus, and `ui_check.py` failed now and then at the connection-lost step. Esc is now blocked at its keydown

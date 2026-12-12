@@ -1510,7 +1510,11 @@ window.Kit = (function () {
   // top only when it would hide the control completely. Everything stays usable while the card is open; "Show
   // me" does the step's action. Steps:
   //   {title, text: string | () => string, target: () => element | element[] | null, page: "id" (Kit.setupTabs: the
-  //    tab to show first), when: () => bool (step shown?), act: () => void ("Show me"), canAct: () => bool (button shown?)}
+  //    tab to show first), when: () => bool (step shown?), act: () => void ("Show me"), canAct: () => bool (button shown?),
+  //    shows: () => element (what "Show me" opened: the ring moves there)}
+  // After "Show me" the ring rings what it opened: shows(), else a settings drawer or dialog that opened with it (the
+  // control of the step is often under it, e.g. the settings button under the drawer); back on the control once that
+  // closes or the step changes.
   // Markup (index.html): .menu-wrap with #btn-help and #help-menu (role=menu) holding #btn-tutorial.
   // A tour can continue on another page of the app: open it with ?tour=1 and check .handedOver there.
   function setupHelp(steps) {
@@ -1547,12 +1551,14 @@ window.Kit = (function () {
     const ring = el("div", { id: "tour-ring", class: "tour-ring", hidden: true, "aria-hidden": "true" });
     document.body.append(card, ring);
 
-    let tour = null;   // {i, step}
+    let tour = null;   // {i, step, acted}: acted = what was open before "Show me" (Set of elements) or null
+    const OPENED = ".drawer.open, dialog[open]";
     const shown = () => steps.filter((st) => !st.when || st.when());
     function render() {
       const list = shown();
       tour.i = Math.max(0, Math.min(tour.i, list.length - 1));
       const st = tour.step = list[tour.i];
+      tour.acted = null;
       if (st.page && tabs) tabs.show(st.page);
       $("tour-count").textContent = "Step " + (tour.i + 1) + " of " + list.length;
       $("tour-title").textContent = st.title;
@@ -1569,9 +1575,19 @@ window.Kit = (function () {
       place();
     }
     // every frame while open: the ring follows its control (data updated, page scrolled)
+    function ringed() {
+      const st = tour.step;
+      if (tour.acted) {
+        const s = st.shows ? st.shows() : null;
+        if (s && s.getClientRects().length) return s;
+        const opened = [...document.querySelectorAll(OPENED)].filter((e) => !tour.acted.has(e));
+        if (opened.length) return opened[opened.length - 1];
+      }
+      return st.target ? st.target() : null;
+    }
     function place() {
       if (!tour) return;
-      const t = tour.step.target ? tour.step.target() : null;
+      const t = ringed();
       const els = (Array.isArray(t) ? t : [t]).filter((e) => e && e.getClientRects().length);
       if (!els.length) { ring.hidden = true; card.classList.remove("at-top"); return; }
       const rs = els.map((e) => e.getBoundingClientRect());
@@ -1607,7 +1623,12 @@ window.Kit = (function () {
     prev.onclick = () => step(-1);
     next.onclick = () => step(1);
     close.onclick = end;
-    tryBtn.onclick = () => { if (tour && tour.step.act) tour.step.act(); };
+    tryBtn.onclick = () => {
+      if (!tour || !tour.step.act) return;
+      const before = new Set(document.querySelectorAll(OPENED));
+      tour.step.act();
+      if (tour) tour.acted = before;
+    };
     $("btn-tutorial").onclick = start;
     if ($("btn-about")) $("btn-about").onclick = showAbout;
     // ← → step, Escape ends - not while typing or in a dialog/the settings drawer

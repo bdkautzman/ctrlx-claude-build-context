@@ -77,6 +77,33 @@ class NormalizeTest(unittest.TestCase):
         sp = patterns.search_params(off, 1)
         self.assertEqual((sp.scale_min, sp.scale_max, sp.max_count), (1.0, 1.0, 10))
 
+    def test_shape_polygon_color(self):
+        p, errors = normalize(doc())
+        self.assertEqual(errors, [])
+        self.assertEqual((p["shape"], p["polygon"], p["color"]), ("rect", [], ""))
+        p, errors = normalize(doc(shape="polygon", polygon=[[-10, -10], [10.123, -10], [0, 12]], color="#3DDC84"))
+        self.assertEqual(errors, [])
+        self.assertEqual((p["polygon"][1], p["color"]), ([10.12, -10.0], "#3ddc84"))
+        p, errors = normalize(doc(shape="circle", polygon=[[0, 0], [1, 0], [0, 1]]))
+        self.assertEqual((errors, p["polygon"]), ([], []))              # only a polygon keeps its points
+        for changes, key in ((dict(shape="hexagon"), "shape"), (dict(shape="polygon", polygon=[[0, 0], [1, 1]]), "polygon"),
+                             (dict(shape="polygon", polygon=[[0, 0], [1, "x"], [2, 2]]), "polygon"),
+                             (dict(polygon=[[0, 0]] * 65), "polygon"), (dict(color="red"), "color"),
+                             (dict(color="#12345"), "color"), (dict(color=None), "color")):
+            _, errors = normalize(doc(**changes))
+            self.assertTrue(any(e.startswith(key) for e in errors), (changes, errors))
+
+    def test_area_points(self):
+        p, _ = normalize(doc())
+        self.assertIsNone(patterns.area_points(p))
+        p, _ = normalize(doc(shape="circle", rect=dict(SQUARE_RECT, width=100, height=60)))
+        pts = patterns.area_points(p)
+        self.assertEqual(len(pts), patterns.CIRCLE_POINTS)
+        self.assertAlmostEqual(max(u for u, _v in pts), 50.0)
+        self.assertAlmostEqual(max(v for _u, v in pts), 30.0, places=1)
+        p, _ = normalize(doc(shape="polygon", polygon=[[-10, -10], [10, -10], [0, 12]]))
+        self.assertEqual(patterns.area_points(p), [[-10.0, -10.0], [10.0, -10.0], [0.0, 12.0]])
+
     def test_effective_symmetry(self):
         p, _ = normalize(doc())
         self.assertEqual(patterns.effective_symmetry(p, {"symmetryDetected": 4}), 4)      # automatic
@@ -182,6 +209,103 @@ class LibraryTest(unittest.TestCase):
         crop = self.lib.get(1).doc["teach"]["crop"]
         x, y = crop["x"], crop["y"]
         self.assertTrue(np.array_equal(img[y:y + 50, x:x + 50], self.gray[y:y + 50, x:x + 50]), "template lossless")
+
+    def test_circle_and_polygon_area(self):
+        """Circle / polygon: the rectangle's pixels outside them are ignored (care mask), the area is kept for drawing."""
+        rect = patterns.normalize(doc())[0]["rect"]
+        box = patterns.crop_box(rect, 658, 492)
+        params = normalize(doc(shape="circle"))[0]
+        care = patterns.care_mask([], box, (box[3], box[2]), rect, patterns.area_points(params))
+        cx, cy = int(round(rect["x"] - box[0])), int(round(rect["y"] - box[1]))
+        corner = patterns.matcher.rect_corners(rect["x"] - box[0], rect["y"] - box[1], 116, 116, rect["angle"])[0]
+        self.assertEqual(care[cy, cx], 255)                                 # the center counts
+        self.assertEqual(care[int(round(corner[1])), int(round(corner[0]))], 0)   # a corner of the rectangle doesn't
+        self.assertIsNone(patterns.care_mask([], box, (box[3], box[2]), rect, None))
+        full = self.lib.model(1)[1]
+        circle = teach(self.lib, self.gray, doc(name="Round", shape="circle", rect=dict(SQUARE_RECT, width=80, height=80)))
+        self.assertEqual(len(circle["taught"]["area"]), patterns.CIRCLE_POINTS)
+        self.assertNotIn("area", self.lib.get(1).doc["taught"])
+        def radii(model):       # distance of the model's edge points from the rectangle's center
+            return np.hypot(*(model.levels[0].pts - np.array(model.rect_offset)).T)
+        self.assertGreater(radii(full).max(), 45.0)                       # the square's corners (side ~67 px)
+        self.assertLess(radii(self.lib.model(circle["id"])[1]).max(), 41.0)   # cut off by the circle (radius 40)
+        half = [[-60, -60], [0, -60], [0, 60], [-60, 60]]                    # the left half of the rectangle
+        poly = teach(self.lib, self.gray, doc(name="Half", shape="polygon", polygon=half, color="#FF8800"))
+        self.assertEqual((poly["shape"], poly["polygon"][1], poly["color"]), ("polygon", [0.0, -60.0], "#ff8800"))
+        half_model = self.lib.model(poly["id"])[1]
+        self.assertGreater((full.levels[0].pts[:, 0] - full.rect_offset[0]).max(), 30.0)
+        self.assertLess((half_model.levels[0].pts[:, 0] - half_model.rect_offset[0]).max(), 1.0)
+        with open(os.path.join(self.lib.folder, str(poly["id"]), "pattern.json"), encoding="utf-8") as f:
+            stored = json.load(f)
+        self.assertEqual((stored["shape"], len(stored["polygon"]), len(stored["taught"]["area"])), ("polygon", 4, 4))
+        for changes in ({"shape": "circle"}, {"polygon": [[0, 0], [5, 0], [0, 5]]}):
+            with self.assertRaises(PatternError):
+                self.lib.update(poly["id"], changes)                      # geometry: needs the teach image
+
+    def test_color_is_no_model_change(self):
+        _, model = self.lib.model(1)
+        listing = self.lib.update(1, {"color": "#FF0000"})
+        self.assertEqual(listing["color"], "#ff0000")
+        self.assertIs(self.lib.model(1)[1], model)
+
+    def test_export_import(self):
+        self.lib.update(2, {"color": "#00aaff", "minScore": 0.8})
+        doc_ = json.loads(json.dumps(self.lib.export_doc(app_version="1.2.3")))     # through JSON like a file
+        self.assertEqual((doc_["format"], doc_["formatVersion"], doc_["appVersion"]), (patterns.EXPORT_FORMAT, 1, "1.2.3"))
+        self.assertEqual([it["pattern"]["name"] for it in doc_["patterns"]], ["Square", "Triangle"])
+        self.assertEqual(sorted(doc_["patterns"][0]["files"]), ["teach.jpg", "template.png"])
+        self.assertEqual([it["pattern"]["name"] for it in self.lib.export_doc([2])["patterns"]], ["Triangle"])
+        with self.assertRaises(PatternError) as ctx:
+            self.lib.export_doc([7])
+        self.assertEqual(ctx.exception.status, 404)
+        # into an empty library: the numbers of the file, the same models
+        other = make_library(patterns=())
+        self.addCleanup(other.tmp.cleanup)
+        done = other.import_doc(doc_)
+        self.assertEqual(done, [{"id": 1, "name": "Square", "replaced": False, "from": 1},
+                                {"id": 2, "name": "Triangle", "replaced": False, "from": 2}])
+        self.assertEqual((other.get(2).doc["color"], other.get(2).doc["minScore"]), ("#00aaff", 0.8))
+        self.assertEqual(other.get(2).doc["taught"]["ref"], self.lib.get(2).doc["taught"]["ref"])
+        self.assertEqual(other.model(1)[1].levels[0].pts.shape, self.lib.model(1)[1].levels[0].pts.shape)
+        self.assertTrue(other.get(1).doc["teach"]["source"].startswith("imported"))
+        img = other.teach_image(1)
+        self.assertEqual(img.shape, self.gray.shape)
+        # again: same names are replaced (number kept); a new name whose number is taken gets the next free one
+        doc_["patterns"][1]["pattern"]["name"] = "Triangle 2"
+        doc_["patterns"][0]["pattern"]["minScore"] = 0.9
+        done = other.import_doc(doc_)
+        self.assertEqual([(d["id"], d["name"], d["replaced"]) for d in done], [(1, "Square", True), (3, "Triangle 2", False)])
+        self.assertEqual((other.ids(), other.get(1).doc["minScore"]), ([1, 2, 3], 0.9))
+        self.assertFalse([n for n in os.listdir(other.folder) if not n.isdigit()], "no .tmp / .old left")
+
+    def test_import_rejected(self):
+        good = json.loads(json.dumps(self.lib.export_doc()))
+        bad_png = json.loads(json.dumps(good))
+        bad_png["patterns"][1]["files"]["template.png"] = "aGVsbG8="           # "hello": not an image
+        twice = json.loads(json.dumps(good))
+        twice["patterns"][1]["pattern"]["name"] = "SQUARE"
+        no_crop = json.loads(json.dumps(good))
+        del no_crop["patterns"][0]["pattern"]["teach"]
+        bad_param = json.loads(json.dumps(good))
+        bad_param["patterns"][0]["pattern"]["minScore"] = 7
+        cases = [({"format": "other"}, "not a pattern file"), (dict(good, formatVersion=99), "newer"),
+                 (dict(good, patterns=[]), "no patterns"), (bad_png, "not an image"), (twice, "twice"),
+                 (no_crop, "teach.crop"), (bad_param, "minScore"), ([], "not a pattern file")]
+        other = make_library(patterns=())
+        self.addCleanup(other.tmp.cleanup)
+        for data, text in cases:
+            with self.assertRaises(PatternError) as ctx:
+                other.import_doc(data)
+            self.assertIn(text, str(ctx.exception))
+            self.assertEqual(other.ids(), [], "nothing written when one pattern of the file is wrong")
+        with mock.patch.object(patterns, "MAX_PATTERNS", 3):
+            other.import_doc(good)
+            renamed = json.loads(json.dumps(good))
+            for i, it in enumerate(renamed["patterns"]):
+                it["pattern"]["name"] = "Copy {}".format(i)
+            with self.assertRaises(PatternError) as ctx:
+                other.import_doc(renamed)
+            self.assertEqual(ctx.exception.status, 409)
 
     def test_write_failure_leaves_the_old_pattern(self):
         before = self.lib.get(1).doc

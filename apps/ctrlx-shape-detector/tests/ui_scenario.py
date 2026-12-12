@@ -14,9 +14,13 @@ simulated camera with the test image tests/data/scene-b.png (simulation.source =
 are taught in the page - New pattern, upload tests/data/scene-a.png, a rectangle drawn with the mouse around the
 square (and one typed in for the triangle), a mask stroke, Test, Save - then Detect finds them in scene-b.png (the
 poses are known: tests/data/README.md). Reader/operator: prepare() teaches the same two patterns through the API.
-Steps (local admin): detect without patterns (error), teach two patterns, choose the patterns (check boxes), detect,
-the history (pin an older result, back to the newest), the live picture, continuous detection, edit a pattern, the
-settings drawer (Discover lists the fake camera, an invalid value is rejected), light/dark, About, the tutorial.
+Steps (local admin): detect without patterns (error), teach two patterns (the list of what is drawn: a second stroke
+selected there and removed with Delete; zoom with the mouse wheel, the rectangle moved while zoomed; the triangle in
+its own color), polygon and circle areas (drawn, Delete), choose the patterns (check boxes), detect, the result
+table (a row shows only its object, sorting, the edit pen), the pattern table (columns, sorting), the history (pin an
+older result, back to the newest, sorting), the live picture, continuous detection, edit a pattern, the settings
+drawer (Discover lists the fake camera, an invalid value is rejected), download and upload of the patterns,
+light/dark, About, the tutorial ("Show me" of the settings: the ring moves to the drawer).
 On a device nothing is triggered and nothing taught (a detection changes the Data Layer result nodes a PLC may watch).
 """
 
@@ -181,7 +185,32 @@ def run(ui):
     page.click("#tool-ignore")                    # a mask stroke along the rectangle's lower edge (paper only)
     drag(page, ov, [(100, 200), (200, 200)])
     assert page.locator("#teach-overlay path.stroke-ignore").count() == 1
+    # a second stroke, selected in the list of what is drawn, removed with Delete
+    drag(page, ov, [(250, 60), (300, 60)])
+    items = page.locator("#drawing-list li.drawing-item")
+    assert items.count() == 3, items.all_text_contents()            # area + 2 strokes
+    items.nth(2).click()
+    page.locator("#drawing-list li.selected", has_text="Stroke 2").wait_for()
+    page.locator("#teach-overlay path.stroke-halo").wait_for(state="attached")    # a straight line: no height
+    page.keyboard.press("Delete")
+    page.locator("#drawing-list li.drawing-item").nth(2).wait_for(state="detached")
+    assert page.locator("#teach-overlay path.stroke-ignore").count() == 1
     page.click("#tool-rect")
+    # zoom with the mouse wheel over the rectangle; drawing stays in image pixels: the rectangle moved 10 px to the right
+    rect_box = page.locator("#teach-overlay polygon.teach-rect").bounding_box()
+    page.mouse.move(rect_box["x"] + rect_box["width"] / 2, rect_box["y"] + rect_box["height"] / 2)
+    page.mouse.wheel(0, -600)
+    page.wait_for_function("() => document.getElementById('zoom-label').textContent !== '100 %'")
+    zoomed = page.locator("#teach-overlay polygon.teach-rect").bounding_box()
+    assert zoomed["width"] > 1.8 * rect_box["width"], (zoomed, rect_box)
+    x0 = float(page.input_value("#r-x"))
+    drag(page, ov, [(150, 140), (160, 140)])
+    assert abs(float(page.input_value("#r-x")) - (x0 + 10)) < 0.21, page.input_value("#r-x")
+    drag(page, ov, [(160, 140), (150, 140)])
+    assert abs(float(page.input_value("#r-x")) - x0) < 0.21, page.input_value("#r-x")
+    ui.shot("teach-zoomed")
+    page.click("#btn-zoom-fit")
+    page.locator("#zoom-label", has_text="100 %").wait_for()
     page.click("#btn-pattern-test")
     page.locator("#model-info", has_text="Test: 1 found").wait_for()
     ui.shot("teach")
@@ -206,12 +235,15 @@ def run(ui):
     page.keyboard.up("Shift")
     assert abs(float(page.input_value("#r-a")) + 20) < 0.01, page.input_value("#r-a")
     page.fill("#p-name", "Triangle")
+    page.fill("#p-color", "#ff00ff")
     page.locator("#model-info", has_text="3-fold").wait_for()
     page.click("#btn-pattern-save")
     page.locator("#editor").wait_for(state="hidden")
     page.locator("#library-body tr", has_text="Triangle").wait_for()
     assert page.locator("#library-body input[type=checkbox]:checked").count() == 2
     page.locator("#selection-note", has_text="all patterns").wait_for()
+    shapes(ui)
+    pattern_table(ui)
     ui.shot("patterns")
 
     # ---- only the square: uncheck the triangle
@@ -241,7 +273,9 @@ def run(ui):
     page.locator("#overlay g.obj").nth(2).wait_for()
     tri = [o for o in ui.api("GET", "/detector", as_admin=True)["last"]["objects"] if o["name"] == "Triangle"]
     assert len(tri) == 1 and abs(tri[0]["x"] - 180) < 1 and abs(tri[0]["angle"] + 45) < 0.5, tri
+    assert page.locator("#overlay g.obj[style*='#ff00ff']").count() == 1, "the triangle in its own color"
     ui.shot("detect")
+    result_table(ui)
 
     # ---- history: its own page; a click on an older result shows it on the Detector page, then back to the newest
     page.click('#tabs a[href="#history"]')
@@ -255,6 +289,14 @@ def run(ui):
     assert page.locator("#overlay g.obj").count() == 2
     page.click("#btn-newest")
     page.locator("#viewing-note").wait_for(state="hidden")
+    # sorted by number: high to low (the newest first, as unsorted), then low to high
+    page.click('#tabs a[href="#history"]')
+    page.click("table.history th[data-sort=sequence]")
+    page.click("table.history th[data-sort=sequence]")
+    page.locator("table.history th[data-sort=sequence][data-dir=up]").wait_for()
+    assert page.locator("#history-body tr").first.locator("td").first.text_content() == "1"
+    page.click("table.history th[data-sort=sequence]")              # unsorted again
+    page.click('#tabs a[href="#detector"]')
 
     # ---- live picture (nothing detected), then continuous detection
     page.click("#btn-live")
@@ -303,6 +345,7 @@ def run(ui):
     page.click("#btn-revert")
     page.click("#btn-close-settings")
     page.locator("#drawer.open").wait_for(state="detached")
+    export_import(ui)
 
     widget(ui)
     connection_lost(ui)
@@ -310,17 +353,132 @@ def run(ui):
     tutorial(ui)
 
 
+def shapes(ui):
+    """New pattern: a polygon (4 clicks + Enter), Delete removes it; a circle (drag from the center); closed unsaved."""
+    page = ui.page
+    page.click("#btn-new-pattern")
+    page.set_input_files("#teach-file", SCENE_A)
+    page.locator("#teach-img:not([hidden])").wait_for()
+    ov = page.locator("#teach-overlay")
+    page.select_option("#p-shape", "polygon")
+    for p in ((345, 85), (495, 85), (495, 235), (345, 235)):
+        drag(page, ov, [p])                                        # a click: one corner each
+    page.keyboard.press("Enter")
+    poly = page.locator("#teach-overlay polygon.teach-rect")
+    poly.wait_for()
+    assert len(poly.get_attribute("points").split()) == 4, poly.get_attribute("points")
+    assert [round(float(page.input_value(i))) for i in ("#r-x", "#r-y", "#r-w", "#r-h")] == [420, 160, 150, 150]
+    page.locator("#model-info", has_text="3-fold").wait_for()       # the triangle inside it
+    page.locator("#drawing-list li", has_text="polygon, 4 corners").wait_for()
+    page.keyboard.press("Delete")                                  # the area is selected: Delete removes it
+    page.locator("#teach-overlay .teach-rect").wait_for(state="detached")
+    page.select_option("#p-shape", "circle")
+    drag(page, ov, [(150, 140), (210, 140)])                       # from the center: radius 60
+    page.locator("#teach-overlay ellipse.teach-rect").wait_for()
+    assert [round(float(page.input_value(i))) for i in ("#r-w", "#r-h")] == [120, 120]
+    page.locator("#model-info", has_text="4-fold").wait_for()
+    ui.shot("teach-circle")
+    page.click("#btn-editor-close")
+    page.click("#confirm-ok")                                      # discard
+    page.locator("#editor").wait_for(state="hidden")
+
+
+def pattern_table(ui):
+    """Columns: one more and back; sorted by name (A -> Z, Z -> A)."""
+    page = ui.page
+    page.click("#btn-columns")
+    page.locator("#cols-menu label", has_text="Color").click()
+    page.locator("table.library th", has_text="Color").wait_for()
+    page.locator("#library-body td", has_text="#ff00ff").wait_for()
+    page.locator("#cols-menu label", has_text="Color").click()
+    page.locator("table.library th", has_text="Color").wait_for(state="detached")
+    page.click("#btn-columns")
+    page.locator("#cols-menu").wait_for(state="hidden")
+    names = lambda: [t.strip() for t in page.locator("#library-body .pat-name").all_text_contents()]   # noqa: E731
+    page.click("table.library th[data-sort=name]")
+    assert names() == ["Square", "Triangle"], names()
+    page.click("table.library th[data-sort=name]")
+    assert names() == ["Triangle", "Square"], names()
+    page.click("table.library th[data-sort=name]")                 # unsorted: by number
+    assert names() == ["Square", "Triangle"], names()
+
+
+def result_table(ui):
+    """3 objects: a row shows only its object, again all; sorted by X; the pen opens the pattern in the editor."""
+    page = ui.page
+    rows = page.locator("#objects-body tr")
+    rows.nth(1).click()
+    page.locator("#objects-body tr.selected").wait_for()
+    page.locator("#sel-note:not([hidden])").wait_for()
+    assert page.locator("#overlay g.obj").count() == 1
+    ui.shot("detect-one")
+    rows.nth(1).click()
+    page.locator("#sel-note").wait_for(state="hidden")
+    assert page.locator("#overlay g.obj").count() == 3
+    xs = lambda: [float(rows.nth(i).locator("td").nth(2).text_content()) for i in range(rows.count())]   # noqa: E731
+    page.click("table.objects th[data-sort=x]")                     # numbers: high to low first
+    assert xs() == sorted(xs(), reverse=True), xs()
+    page.click("table.objects th[data-sort=x]")
+    assert xs() == sorted(xs()), xs()
+    page.click("table.objects th[data-sort=x]")
+    page.locator("#objects-body tr", has_text="Triangle").locator("button.pen").click()
+    page.locator('[data-page="patterns"]:not([hidden])').wait_for()
+    page.locator("#editor-h", has_text="Edit pattern 2").wait_for()
+    page.locator("#teach-overlay path.teach-edges").wait_for()
+    assert page.input_value("#p-color") == "#ff00ff"
+    page.click("#btn-editor-close")
+    page.locator("#editor").wait_for(state="hidden")
+    page.click("#tabs a[href='#detector']")
+
+
+def export_import(ui):
+    """Download: one JSON file with both patterns; upload it back with one renamed: Square replaced, a copy added."""
+    page = ui.page
+    page.click("#tabs a[href='#patterns']")
+    with page.expect_download() as dl:
+        page.click("#btn-export")
+    with open(dl.value.path(), encoding="utf-8") as f:
+        doc = json.load(f)
+    assert [it["pattern"]["name"] for it in doc["patterns"]] == ["Square", "Triangle"], doc.get("patterns")
+    doc["patterns"][1]["pattern"]["name"] = "Triangle copy"
+    path = os.path.join(ui.app.tmp, "patterns-upload.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(doc, f)
+    page.set_input_files("#import-file", path)
+    page.locator("#confirm-dialog[open]", has_text="replaces pattern 1").wait_for()
+    ui.shot("upload")
+    page.click("#confirm-ok")
+    page.locator("#library-body tr", has_text="Triangle copy").wait_for()
+    assert page.locator("#library-body tr").count() == 3
+    lib = ui.api("GET", "/patterns", as_admin=True)["patterns"]
+    assert [(p["id"], p["name"]) for p in lib] == [(1, "Square"), (2, "Triangle"), (3, "Triangle copy")], lib
+
+
 def tutorial(ui):
-    """Help menu -> Tutorial, step through to the end (the steps depend on the role)."""
+    """Help menu -> Tutorial, step through to the end (the steps depend on the role). Settings step: "Show me"
+    opens the drawer and the ring moves onto it (it stayed on the settings button under the drawer before)."""
     page = ui.page
     page.click("#btn-help")
     page.click("#btn-tutorial")
     page.locator("#tour:not([hidden])").wait_for()
     ui.shot("tutorial")
     disabled_hover(ui)
-    for _ in range(20):
+    for _ in range(25):
         if page.locator("#tour").is_hidden():
             break
+        if page.locator("#tour-title").text_content() == "Settings":
+            page.click("#tour-try")
+            page.locator("#drawer.open").wait_for()
+            page.wait_for_timeout(400)                             # the drawer slides in
+            ring, drawer = page.locator("#tour-ring").bounding_box(), page.locator("#drawer").bounding_box()
+            assert ring and abs(ring["x"] - drawer["x"]) < 8 and ring["width"] > drawer["width"] - 4, (ring, drawer)
+            ui.shot("tutorial-show-me")
+            page.click("#btn-close-settings")
+            page.locator("#drawer.open").wait_for(state="detached")
+            page.wait_for_timeout(100)
+            ring = page.locator("#tour-ring").bounding_box()
+            button = page.locator("#btn-settings").bounding_box()
+            assert ring and abs(ring["x"] - button["x"]) < 8, (ring, button)   # back on the button
         page.click("#tour-next")
     assert page.locator("#tour").is_hidden(), "the tutorial did not end"
 

@@ -39,7 +39,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
   uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments ·
   #128 uPlot draw hook drawn dashed · #133 a prevented `cancel` doesn't keep a modal `<dialog>` open
-- **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab ·
+- **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab · #136 a straight SVG line is never "visible" ·
   #56 time-out during a build · #60 page speed in the VM · #114 setup stops on a fresh VM · #125 page.route gets no
   body of an uploaded file · #129 a mouse drag below the fold does nothing · #131 browser download: proxy CA
   (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`) · #132 setup exits 141 (SIGPIPE) · #133 Esc closes a modal dialog after all;
@@ -1077,3 +1077,9 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     Python dist-infos; Ubuntu packages: `unsquashfs -cat <snap> usr/share/<snap>/debs.txt` where an app writes one).
     Fix: when the file changes, build again (~1 min in a fast VM, #134) and install that snap; check with
     `unsquashfs -cat <snap> package-assets/<snap>/<snap>.fossinfo.json`. Skill step 4 says so now.
+136. **`ui_check.py`: `Locator.wait_for: Timeout` on an SVG line that is plainly on the screenshot** (2026-12-12,
+    ctrlx-shape-detector, the white halo around a selected brush stroke): Playwright's default `wait_for()` state is
+    *visible*, and visible means a non-empty bounding box - `getBoundingClientRect()` of an SVG `<path>` / `<line>`
+    measures the geometry without the stroke, so a horizontal or vertical straight line has height 0 (width 0) and
+    is never "visible", however thick its stroke. Fix in the scenario: `wait_for(state="attached")` for such
+    elements (or check them with `count()`); a test drawing a diagonal or curved line doesn't hit it.

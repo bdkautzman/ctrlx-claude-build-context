@@ -24,6 +24,10 @@
     <symbol id="i-brush" viewBox="0 0 24 24"><path d="M20 4l-9 9M11 13c-2-1-5 0-5 3 0 2-1 3-3 4 4 1 8 0 9-3 .5-1.5 0-3-1-4z"/></symbol>
     <symbol id="i-region" viewBox="0 0 24 24"><path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4M9 3h6M9 21h6M3 9v6M21 9v6"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+    <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v-2"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="i-polygon" viewBox="0 0 24 24"><path d="M5 9l8-6 7 7-4 10H6z"/></symbol>
+    <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M9 4v16M15 4v16"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8" y="8" width="8" height="8"/></symbol>
   </svg>
 
   <header class="topbar">
@@ -100,12 +104,15 @@
         </div>
         <div class="table-wrap">
           <table class="data objects">
-            <thead><tr><th class="num">#</th><th>Pattern</th><th class="num">X</th><th class="num">Y</th>
-              <th class="num">Angle</th><th class="num">Score</th></tr></thead>
+            <thead><tr><th class="num" data-sort="i">#</th><th data-sort="name" data-text>Pattern</th><th class="num" data-sort="x">X</th>
+              <th class="num" data-sort="y">Y</th><th class="num" data-sort="angle">Angle</th><th class="num" data-sort="score">Score</th></tr></thead>
             <tbody id="objects-body"><tr><td colspan="6" class="muted">No result yet.</td></tr></tbody>
           </table>
         </div>
-        <p class="muted small units-note">Pixels and degrees: x right, y down, angle clockwise.</p>
+        <p id="sel-note" class="small sel-note" hidden><span id="sel-text"></span>
+          <button type="button" id="btn-show-all" class="btn btn-small">Show all</button></p>
+        <p class="muted small units-note">Pixels and degrees: x right, y down, angle clockwise. Click a row to show only that
+          object on the image.</p>
         <p id="result-error" class="error small" hidden></p>
         <ul id="result-warnings" class="warn-list small" hidden></ul>
         <dl class="kv small" id="result-kv">
@@ -154,9 +161,14 @@
             <span id="teach-source" class="muted small"></span>
           </div>
           <div class="toolbar" role="toolbar" aria-label="Drawing tools">
-            <button type="button" id="tool-rect" class="btn btn-small btn-with-icon btn-toggle" aria-pressed="true" data-tool="rect"
-                    title="Rectangle around the part: drag to draw; drag inside to move, the corners and sides to resize, the round handle to rotate">
-              <svg class="ic"><use href="#i-rect"/></svg>Rectangle</button>
+            <span class="area-tool">
+              <button type="button" id="tool-rect" class="btn btn-small btn-with-icon btn-toggle" aria-pressed="true" data-tool="rect">
+                <svg class="ic"><use id="tool-rect-icon" href="#i-rect"/></svg>Area</button>
+              <select id="p-shape" class="shape-select" aria-label="Shape of the area around the part"
+                      title="Shape of the area around the part: the pattern uses only the edges inside it">
+                <option value="rect">Rectangle</option><option value="circle">Circle</option><option value="polygon">Polygon</option>
+              </select>
+            </span>
             <button type="button" id="tool-ignore" class="btn btn-small btn-with-icon btn-toggle" aria-pressed="false" data-tool="ignore"
                     title="Paint areas inside the rectangle the pattern should not use (clutter, a varying label)">
               <svg class="ic"><use href="#i-brush"/></svg>Ignore</button>
@@ -168,25 +180,42 @@
                     title="Search region: where the part's reference point may be found (drag to draw)">
               <svg class="ic"><use href="#i-region"/></svg>Search region</button>
             <span class="spacer"></span>
-            <button type="button" id="btn-clear-mask" class="btn btn-small btn-ghost" title="Remove all brush strokes">Clear mask</button>
-            <button type="button" id="btn-clear-region" class="btn btn-small btn-ghost" title="Search the whole image">Clear region</button>
+            <span class="zoom-ctl">
+              <span id="zoom-label" class="muted small" title="Zoom: mouse wheel over the image. Move the zoomed image: drag with the middle mouse button, or with the Space key held">100 %</span>
+              <button type="button" id="btn-zoom-fit" class="btn btn-small btn-with-icon" title="Show the whole image (zoom: mouse wheel over the image)" disabled>
+                <svg class="ic"><use href="#i-fit"/></svg>Fit</button>
+            </span>
           </div>
           <div id="teach-note" class="viewing-note" hidden>
             <span id="teach-note-text"></span>
             <button type="button" id="btn-back-teach" class="btn btn-small">Back to the teach image</button>
           </div>
-          <div id="teach-stage" class="stage teach-stage empty">
+          <div id="teach-stage" class="stage teach-stage empty" tabindex="0" aria-label="Teach image: draw on it with the tools above; Delete removes the selected item">
             <img id="teach-img" alt="Teach image" hidden>
             <svg id="teach-overlay" class="overlay" aria-hidden="true"></svg>
             <p id="teach-placeholder" class="placeholder muted">Take or upload an image of the part first.</p>
           </div>
           <p id="teach-info" class="muted small img-info"></p>
+          <div class="drawing" id="drawing">
+            <div class="drawing-head">
+              <h3 class="drawing-h">Drawn on the image</h3>
+              <span class="spacer"></span>
+              <button type="button" id="btn-clear-mask" class="btn btn-small btn-ghost" title="Remove all brush strokes">Remove all strokes</button>
+            </div>
+            <ul id="drawing-list" class="drawing-list" aria-label="Drawn on the image"></ul>
+            <p class="muted small drawing-hint">Click an entry to select it; Delete (or its trash button) removes it. The area and the search
+              region are also selected by a click on them with their tool.</p>
+          </div>
         </div>
 
         <form id="pattern-form" class="editor-side" novalidate>
-          <div class="field"><label for="p-name">Name</label><input id="p-name" type="text" maxlength="64" autocomplete="off" required></div>
+          <div class="row-name">
+            <div class="field"><label for="p-name">Name</label><input id="p-name" type="text" maxlength="64" autocomplete="off" required></div>
+            <div class="field color-field"><label for="p-color">Color <span class="info" tabindex="0" data-tip="The color found objects of this pattern are drawn in (image, result table, thumbnails)."></span></label>
+              <input id="p-color" type="color" value="#3ddc84"></div>
+          </div>
           <fieldset class="field-group">
-            <legend>Rectangle <span class="info" tabindex="0" data-tip="Center, size and angle of the teach rectangle in image pixels (angle clockwise). The found objects report the direction of the rectangle's x axis as their angle."></span></legend>
+            <legend>Area <span class="info" tabindex="0" data-tip="Center, size and angle of the area around the part in image pixels (angle clockwise; for a circle or polygon: the rectangle around it). The found objects report the direction of its x axis as their angle."></span></legend>
             <div class="row5">
               <label>X<input id="r-x" type="number" step="0.5"></label>
               <label>Y<input id="r-y" type="number" step="0.5"></label>
@@ -238,14 +267,26 @@
     <section class="card" aria-labelledby="library-h">
       <div class="card-head">
         <h2 id="library-h">Patterns <span id="library-count" class="muted"></span></h2>
-        <button type="button" id="btn-new-pattern" class="btn btn-primary btn-small btn-with-icon" data-role="configure" hidden>
-          <svg class="ic"><use href="#i-plus"/></svg>New pattern</button>
+        <div class="head-actions">
+          <div class="menu-wrap" id="cols-wrap">
+            <button type="button" id="btn-columns" class="btn btn-small btn-with-icon" aria-haspopup="true" aria-expanded="false"
+                    aria-controls="cols-menu" title="Choose the columns of the table (kept in this browser)"><svg class="ic"><use href="#i-columns"/></svg>Columns</button>
+            <div id="cols-menu" class="menu cols-menu" role="group" aria-label="Columns" hidden></div>
+          </div>
+          <button type="button" id="btn-export" class="btn btn-small btn-with-icon" title="Download all patterns as one JSON file (with their images)">
+            <svg class="ic"><use href="#i-download"/></svg>Download</button>
+          <button type="button" id="btn-import" class="btn btn-small btn-with-icon" data-role="configure" hidden
+                  title="Upload a pattern file (JSON): patterns with the same name are replaced, the others added">
+            <svg class="ic"><use href="#i-upload"/></svg>Upload…</button>
+          <input type="file" id="import-file" accept="application/json,.json" hidden>
+          <button type="button" id="btn-new-pattern" class="btn btn-primary btn-small btn-with-icon" data-role="configure" hidden>
+            <svg class="ic"><use href="#i-plus"/></svg>New pattern</button>
+        </div>
       </div>
       <p class="muted small" id="selection-note"></p>
       <div class="table-wrap">
         <table class="data library">
-          <thead><tr><th class="use">Detect</th><th class="num">#</th><th>Shape</th><th>Name</th><th>Method</th>
-            <th>Symmetry</th><th>Angles</th><th class="num">Min. score</th><th></th></tr></thead>
+          <thead id="library-head"></thead>
           <tbody id="library-body"><tr><td colspan="9" class="muted">Loading…</td></tr></tbody>
         </table>
       </div>
@@ -257,11 +298,12 @@
     <section class="card history-card" aria-labelledby="history-h">
       <div class="card-head">
         <h2 id="history-h">History <span id="history-count" class="muted"></span></h2>
-        <span class="muted small">In RAM · click a row to show its image</span>
+        <span class="muted small">In RAM · click a row to show its image · click a column title to sort</span>
       </div>
       <div class="table-wrap">
         <table class="data history">
-          <thead><tr><th class="num">#</th><th>Time</th><th>Source</th><th>Image</th><th>Objects</th><th class="num">Duration</th></tr></thead>
+          <thead><tr><th class="num" data-sort="sequence">#</th><th data-sort="timestamp" data-text>Time</th><th data-sort="source" data-text>Source</th>
+            <th>Image</th><th data-sort="count">Objects</th><th class="num" data-sort="durationMs">Duration</th></tr></thead>
           <tbody id="history-body"><tr><td colspan="6" class="muted">No results yet.</td></tr></tbody>
         </table>
       </div>

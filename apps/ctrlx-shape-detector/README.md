@@ -34,22 +34,39 @@ for now (see "RAM").
 ## Web UI
 
 * **Detector** (start page): **Detect** (operate), **Live** picture for setting up (not searched), **Continuous**
-  detection, **PNG** download of the newest picture in full size. The picture shows every found object: its outline
-  in the pattern's color, the reference point (cross), the direction (arrow) and a label (number, pattern). Next to
-  it the result table (pattern, X, Y, angle, score; scale and *mirrored* when they are used) and the times;
-  below the camera card (state, model, address, image size, exposure, counters, **Reconnect**).
-* **Patterns** (the library): thumbnail, name, method, symmetry, angle range, min. score; the check boxes choose
-  the patterns a detection looks for (none checked = all; setting `detection.patterns`, configure). **New pattern**
-  and **Edit** open the editor (configure):
+  detection, **PNG** download of the newest picture in full size. The picture shows every found object: its area
+  (rectangle, circle or polygon) and edges in the pattern's color, the reference point (cross), the direction
+  (arrow) and a label (number, pattern). Next to it the result table (pattern, X, Y, angle, score; scale and
+  *mirrored* when they are used) and the times; below the camera card (state, model, address, image size, exposure,
+  counters, **Reconnect**). A click on a result row shows only that object on the picture (again, or **Show all**:
+  all of them; with continuous detection the selection follows the same part). The pen next to a pattern's name
+  (configure) opens it in the editor.
+* **Patterns** (the library): thumbnail, name, method, symmetry, angle range, sizes, min. score - **Columns** chooses
+  more (color, area, polarity, edge contrast, mirrored, max. objects, search region, mask strokes, edge points,
+  changed; kept in the browser). The check boxes choose the patterns a detection looks for (none checked = all;
+  setting `detection.patterns`, configure). **Download** (view) saves all patterns as one JSON file with their
+  pictures; **Upload…** (configure) loads such a file: a pattern with the same name is replaced (its number stays),
+  the others are added (with their number from the file when it is free) - after a confirmation that lists them.
+  **New pattern** and **Edit** open the editor (configure):
   1. *Teach image*: **Camera** (a new picture), **Newest result**, **Upload…** (PNG/JPEG/BMP/TIFF, 8 or 16 bit).
-  2. *Rectangle* tool: drag to draw it, drag inside to move, the corner / edge handles to resize, the round handle to
-     turn (Shift: 5° steps) - or type X, Y, W, H, angle. Draw it tight around the part, turned with the part:
-     the rectangle's angle becomes the part's angle, and results add the rotation found (a part taught with
+     The mouse wheel over the picture zooms in (up to 16×); the middle mouse button or Space + drag moves the
+     zoomed picture, **Fit** shows all of it.
+  2. *Area* tool, its shape from the dropdown next to it:
+     *Rectangle*: drag to draw it, drag inside to move, the corner / edge handles to resize, the round handle to
+     turn (Shift: 5° steps) - or type X, Y, W, H, angle. *Circle*: drag from its center outwards; a point on it
+     resizes. *Polygon*: click its corners, close it with a double-click, Enter or a click on the first corner
+     (Backspace takes the last one back, Esc stops); drag a corner to move it, double-click a corner to remove it
+     or a side to add one. Only the edges inside the area count. Draw it tight around the part, turned with the
+     part: the area's angle becomes the part's angle, and results add the rotation found (a part taught with
      the rectangle at 10° and found turned 12° further reports 22°). Draw it at 0° to get angles relative to
      the taught position.
-  3. *Ignore* / *Keep* brush (size slider): paint over things in the rectangle that are not part of the pattern
+  3. *Ignore* / *Keep* brush (size slider): paint over things in the area that are not part of the pattern
      (other parts, the paper's grid, a shadow); *Keep* takes it back. *Search region*: where the reference point
-     may be found (default: the whole picture). **Clear mask**, **Clear region**.
+     may be found (default: the whole picture; drag it to move it).
+     *Drawn on the image* (under the picture) lists the area, the search region and every stroke with its type
+     (changeable): a click selects one (highlighted on the picture), **Delete** or its trash button removes it -
+     the area and the search region are also selected by a click on them with their tool. **Remove all strokes**.
+     Color: the color the pattern's objects are drawn in.
   4. Parameters: method (edges / gray values), polarity (*same as taught*, or *any* to find inverted contrast too),
      edge contrast (0 = automatic), symmetry (automatic = detected), angle from / to, min. score (0.1-1), max.
      objects, *find mirrored parts too*, *find other sizes* (scale from / to).
@@ -57,10 +74,11 @@ for now (see "RAM").
      levels, contrast, symmetry, reference point). **Test** finds it in the teach picture, **Test on new image**
      takes a camera picture and finds it there (**Back to teach image** returns). **Save**.
   Editing a saved pattern brings back its teach picture (stored with it); changing only the search parameters
-  (angle range, score, count, mirror, scale, name) keeps the model, rectangle/mask/method/polarity/contrast build it
-  again.
+  (angle range, score, count, mirror, scale, name, color) keeps the model, area/mask/method/polarity/contrast build
+  it again.
 * **History**: the last `images.historySize` results with thumbnails (RAM only); a click shows that result's
   picture and objects on the Detector page.
+* Every table sorts by a click on a column title: high → low, low → high, unsorted (texts A → Z first).
 * **Settings** (configure): camera, detection, live picture, continuous interval, images, storage, simulation,
   page colors, anonymous view.
 
@@ -148,6 +166,13 @@ set `execute` FALSE. A new start while `busy` is rejected.
 The patterns are in the app data too (`ctrlx-shape-detector/patterns/<number>/`: `pattern.json`, `template.png`
 = the part of the teach picture the model is built from, `teach.jpg` = the whole teach picture), so they are saved
 and loaded with ctrlX configurations. Changing them in "Manage app data" is noticed within seconds.
+
+Pattern file (Patterns page **Download** / **Upload…**; `GET /<snap>/api/v1/patterns/export[?ids=1,3]`, `POST
+/<snap>/api/v1/patterns/import` with the file as the body): one JSON file
+`{"format": "ctrlx-shape-detector.patterns", "formatVersion": 1, "appVersion", "exported", "patterns": [{"pattern":
+<pattern.json>, "files": {"template.png": <base64>, "teach.jpg": <base64>}}]}` - about 100-300 kB per pattern.
+The model is built again from `template.png` on upload, so a file from another version of the app works as long as
+its format version is not newer.
 
 ## Image storage on a removable medium
 

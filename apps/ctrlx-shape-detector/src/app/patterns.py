@@ -15,7 +15,17 @@ after a configuration load and every few seconds with stat() only) notices chang
 
 Teach images (TeachImages): the images a user teaches from - from the camera, an upload or a result - held in RAM
 for a while under a token; nothing of them is written until a pattern is saved.
+
+The area of a pattern: the teach rectangle ("rect"), or a circle (the ellipse inside the rectangle) or a polygon
+(points in the rectangle's frame: relative to its center, x along its angle) inside it - everything of the rectangle
+outside the circle or polygon is ignored, like a brush stroke "ignore" (care_mask()).
+
+Export / import (export_doc(), PatternLibrary.import_doc()): one JSON file with every pattern's pattern.json and its
+template.png and teach.jpg as base64 - the patterns of one controller on another, or a backup outside the
+configurations.
 """
+
+import base64
 
 import copy
 import datetime
@@ -44,12 +54,21 @@ TEACH_JPEG_QUALITY = 92
 TEACH_SLOTS = 4
 TEACH_TTL_S = 3600.0
 MIN_RECT = 8.0
+SHAPES = ("rect", "circle", "polygon")
+MAX_POLYGON = 64
+CIRCLE_POINTS = 72                 # the circle as a polygon (mask, outline for drawing)
+COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
+EXPORT_FORMAT = "ctrlx-shape-detector.patterns"
+EXPORT_VERSION = 1
 
 # The pattern parameters, their defaults and limits (normalize()). Geometry is in teach-image pixels.
 DEFAULTS = {
     "name": "",
     "method": matcher.EDGE,
     "rect": None,                      # {"x", "y", "width", "height", "angle"}: center, size, angle (deg, CW)
+    "shape": "rect",                   # the area inside rect: rect, circle (ellipse inside it), polygon
+    "polygon": [],                     # shape polygon: [[u, v], ...] in the rect frame (center 0, 0; along its angle)
+    "color": "",                       # "#rrggbb" for drawing found objects; "" = by number (the UI's palette)
     "mask": [],                        # brush strokes: {"mode": "ignore"|"keep", "size": px, "points": [[x, y], ...]}
     "searchRegion": None,              # {"x", "y", "width", "height"}: where the reference point may be; None = all
     "contrast": 0.0,                   # edge threshold (gray levels per pixel), 0 = automatic
@@ -62,7 +81,8 @@ DEFAULTS = {
     "maxCount": 10,
     "symmetry": -1,                    # -1 automatic (taught), 0 round, 1 none, 2..8 n-fold
 }
-MODEL_KEYS = ("method", "rect", "mask", "contrast", "polarity")
+MODEL_KEYS = ("method", "rect", "mask", "contrast", "polarity", "shape", "polygon")
+GEOMETRY_KEYS = ("rect", "mask", "shape", "polygon")
 SYMMETRY_CHOICES = (-1, 0, 1, 2, 3, 4, 5, 6, 8)
 
 
@@ -128,6 +148,17 @@ def normalize(doc, partial_base=None):
             errors.append("searchRegion: at least 1 x 1 pixels")
         out["searchRegion"] = region
     out["mask"] = _strokes(out["mask"], errors)
+    if out["shape"] not in SHAPES:
+        errors.append("shape: one of {}".format(", ".join(SHAPES)))
+    out["polygon"] = _polygon(out["polygon"], errors)
+    if out["shape"] == "polygon" and len(out["polygon"]) < 3:
+        errors.append("polygon: at least 3 points")
+    if out["shape"] != "polygon":
+        out["polygon"] = []
+    if not isinstance(out["color"], str) or (out["color"] and not COLOR_RE.fullmatch(out["color"])):
+        errors.append("color: \"#rrggbb\" or \"\" (automatic)")
+    else:
+        out["color"] = out["color"].lower()
     out["contrast"] = _num(out["contrast"], "contrast", 0.0, 255.0, errors)
     lo = _num(out["angleMin"], "angleMin", -360.0, 360.0, errors)
     hi = _num(out["angleMax"], "angleMax", -360.0, 360.0, errors)
@@ -181,6 +212,34 @@ def _strokes(value, errors):
     return out
 
 
+def _polygon(value, errors):
+    if not isinstance(value, list) or len(value) > MAX_POLYGON:
+        errors.append("polygon: a list of at most {} points".format(MAX_POLYGON))
+        return []
+    pts = []
+    for p in value:
+        if (not isinstance(p, (list, tuple)) or len(p) != 2
+                or any(isinstance(c, bool) or not isinstance(c, (int, float)) or not math.isfinite(c) or abs(c) > 1e5
+                       for c in p)):
+            errors.append("polygon: points are [u, v] numbers")
+            return []
+        pts.append([round(float(p[0]), 2), round(float(p[1]), 2)])
+    return pts
+
+
+def area_points(params):
+    """The pattern's area as a polygon in the rect frame (center 0, 0), or None for the plain rectangle."""
+    rect = params.get("rect")
+    shape = params.get("shape", "rect")
+    if not rect or shape == "rect":
+        return None
+    if shape == "circle":
+        a, b = rect["width"] / 2.0, rect["height"] / 2.0
+        return [[a * math.cos(t), b * math.sin(t)]
+                for t in (2 * math.pi * i / CIRCLE_POINTS for i in range(CIRCLE_POINTS))]
+    return [list(p) for p in params.get("polygon") or []] or None
+
+
 def crop_box(rect, width, height, margin=matcher.CROP_MARGIN):
     """The part of the teach image kept with a pattern: the rotated rectangle's bounding box plus margin, in the image."""
     corners = matcher.rect_corners(rect["x"], rect["y"], rect["width"], rect["height"], rect["angle"])
@@ -193,9 +252,10 @@ def crop_box(rect, width, height, margin=matcher.CROP_MARGIN):
     return x0, y0, x1 - x0, y1 - y0
 
 
-def care_mask(strokes, box, shape):
-    """The brush strokes (teach-image pixels) -> uint8 mask of the crop at `box` (0 = ignore), or None if none."""
-    if not strokes:
+def care_mask(strokes, box, shape, rect=None, area=None):
+    """The brush strokes (teach-image pixels) and the pattern's area (area_points(), rect frame of `rect`) -> uint8
+    mask of the crop at `box` (0 = ignore), or None if everything counts."""
+    if not strokes and not area:
         return None
     cv2, np = matcher._cv()
     mask = np.full(shape, 255, np.uint8)
@@ -208,6 +268,14 @@ def care_mask(strokes, box, shape):
             cv2.circle(mask, tuple(int(v) for v in pts[0, 0]), int(round(s["size"] * 8)), color, -1, cv2.LINE_8, 4)
         else:
             cv2.polylines(mask, [pts], False, color, thick, cv2.LINE_8, 4)
+    if area:
+        a = math.radians(rect["angle"])
+        c, s_ = math.cos(a), math.sin(a)
+        poly = np.array([[(rect["x"] + c * u - s_ * v - ox) * 16, (rect["y"] + s_ * u + c * v - oy) * 16]
+                         for u, v in area], np.int32).reshape(-1, 1, 2)
+        inside = np.zeros(shape, np.uint8)
+        cv2.fillPoly(inside, [poly], 255, cv2.LINE_8, 4)
+        mask = cv2.bitwise_and(mask, inside)
     return mask
 
 
@@ -225,15 +293,17 @@ def _build_from_crop(crop, box, params):
     rect = params["rect"]
     local = (rect["x"] - box[0], rect["y"] - box[1], rect["width"], rect["height"], rect["angle"])
     try:
-        return matcher.build_model(crop, local, care=care_mask(params["mask"], box, crop.shape),
+        care = care_mask(params["mask"], box, crop.shape, rect, area_points(params))
+        return matcher.build_model(crop, local, care=care,
                                    method=params["method"], contrast=params["contrast"] or None,
                                    polarity=params["polarity"])
     except ValueError as exc:
         raise PatternError(str(exc))
 
 
-def taught_info(model, box):
-    """What pattern.json keeps about the built model (shown in the UI, outline for drawing found objects)."""
+def taught_info(model, box, params=None):
+    """What pattern.json keeps about the built model (shown in the UI, outline for drawing found objects; area: the
+    circle or polygon in the pattern frame, drawn instead of the box)."""
     np = matcher._cv()[1]
     ref = (box[0] + model.ref_in_crop[0], box[1] + model.ref_in_crop[1])
     outline = model.outline
@@ -245,6 +315,10 @@ def taught_info(model, box):
         box=[[round(float(a), 2), round(float(b), 2)] for a, b in model.rect_frame_corners()],
         outline=[[round(float(a), 1), round(float(b), 1)] for a, b in (outline if outline is not None else [])],
     )
+    area = area_points(params) if params else None
+    if area:
+        cx, cy = model.rect_offset
+        info["area"] = [[round(cx + u, 2), round(cy + v, 2)] for u, v in area]
     return info
 
 
@@ -520,7 +594,7 @@ class PatternLibrary:
                    teach={"width": int(gray.shape[1]), "height": int(gray.shape[0]),
                           "crop": {"x": box[0], "y": box[1], "width": box[2], "height": box[3]},
                           "source": source or ""},
-                   taught=taught_info(model, box))
+                   taught=taught_info(model, box, params))
         teach_img = color if color is not None else gray
         files = {"template.png": imaging.png(crop), "teach.jpg": imaging.jpeg(teach_img, TEACH_JPEG_QUALITY)}
         return self._write(pid, doc, files, model)
@@ -530,7 +604,7 @@ class PatternLibrary:
         pat = self.get(pid)
         if pat is None:
             raise PatternError("pattern {} does not exist".format(pid), 404)
-        for key in ("rect", "mask"):
+        for key in GEOMETRY_KEYS:
             if key in changes and changes[key] != pat.doc[key]:
                 raise PatternError("{}: changing the geometry needs the teach image (teachId)".format(key))
         params, errors = normalize(changes, partial_base=pat.params())
@@ -546,14 +620,15 @@ class PatternLibrary:
             c = doc["teach"]["crop"]
             box = (c["x"], c["y"], crop.shape[1], crop.shape[0])
             model = _build_from_crop(crop, box, params)
-            doc["taught"] = taught_info(model, box)
+            doc["taught"] = taught_info(model, box, params)
         elif pat.model is not None:
             model = pat.model
         return self._write(pid, doc, {}, model)
 
-    def _write(self, pid, doc, files, model):
-        new = pid is None
-        if new:
+    def _write(self, pid, doc, files, model, created=None):
+        """Store pattern `pid` (None = the next free number). created: a new pattern with the number `pid`."""
+        new = pid is None or bool(created)
+        if pid is None:
             pid = self._next_id()
         doc["id"] = pid
         final = os.path.join(self.folder, str(pid))
@@ -567,6 +642,10 @@ class PatternLibrary:
             os.makedirs(tmp)
         try:
             for name, data in files.items():
+                if data is None:                 # the file is not part of the pattern any more
+                    if os.path.exists(os.path.join(tmp, name)):
+                        os.remove(os.path.join(tmp, name))
+                    continue
                 with open(os.path.join(tmp, name), "wb") as f:
                     f.write(data)
             with open(os.path.join(tmp, "pattern.json"), "w", encoding="utf-8") as f:
@@ -596,6 +675,111 @@ class PatternLibrary:
             pat.model = model
         log.info("Pattern %d %r %s", pid, doc["name"], "created" if new else "saved")
         return pat.listing()
+
+    # -- export / import ----------------------------------------------------------------------
+    def export_doc(self, ids=None, app_version=""):
+        """The patterns `ids` (None = all) as one JSON-able dict with their files as base64. PatternError."""
+        with self._lock:
+            pats = [p for pid, p in sorted(self._patterns.items()) if ids is None or pid in ids]
+        if ids is not None:
+            missing = sorted(set(ids) - {p.id for p in pats})
+            if missing:
+                raise PatternError("pattern {} does not exist".format(missing[0]), 404)
+        items = []
+        for pat in pats:
+            files = {}
+            for name in ("template.png", "teach.jpg"):
+                try:
+                    with open(os.path.join(pat.folder, name), "rb") as f:
+                        files[name] = base64.b64encode(f.read()).decode("ascii")
+                except OSError:
+                    if name == "template.png":
+                        raise PatternError("template.png of pattern {} is missing".format(pat.id), 500)
+            doc = {k: copy.deepcopy(v) for k, v in pat.doc.items()}
+            items.append({"pattern": doc, "files": files})
+        return {"format": EXPORT_FORMAT, "formatVersion": EXPORT_VERSION, "appVersion": app_version,
+                "exported": _now_iso(), "patterns": items}
+
+    def import_doc(self, data):
+        """Patterns from an export file (dict). A pattern whose name exists is replaced (its number stays); the others
+        are added - with their number from the file when it is free. All are checked before the first is written.
+        -> [{"id", "name", "replaced", "from"}]. PatternError."""
+        if not isinstance(data, dict) or data.get("format") != EXPORT_FORMAT:
+            raise PatternError("not a pattern file of the Shape Detector (format {!r} expected)".format(EXPORT_FORMAT))
+        if not isinstance(data.get("formatVersion"), int) or data["formatVersion"] > EXPORT_VERSION:
+            raise PatternError("pattern file format {} is newer than this app understands ({})".format(
+                data.get("formatVersion"), EXPORT_VERSION))
+        items = data.get("patterns")
+        if not isinstance(items, list) or not items:
+            raise PatternError("the file holds no patterns")
+        cv2 = matcher._cv()[0]
+        prepared, names = [], set()
+        for i, item in enumerate(items):
+            doc = item.get("pattern") if isinstance(item, dict) else None
+            files = item.get("files") if isinstance(item, dict) else None
+            label = "pattern {} of the file".format(i + 1)
+            if not isinstance(doc, dict) or not isinstance(files, dict):
+                raise PatternError(label + ": {\"pattern\": {...}, \"files\": {...}} expected")
+            params, errors = normalize(doc)
+            if errors:
+                raise PatternError("{} ({}): {}".format(label, doc.get("name"), "; ".join(errors)))
+            label = "pattern '{}'".format(params["name"])
+            if params["name"].casefold() in names:
+                raise PatternError(label + " is twice in the file")
+            names.add(params["name"].casefold())
+            try:
+                png = base64.b64decode(files.get("template.png") or "", validate=True)
+                jpg = base64.b64decode(files["teach.jpg"], validate=True) if files.get("teach.jpg") else None
+            except (ValueError, TypeError):
+                raise PatternError(label + ": its files are not base64")
+            crop = imaging.decode_image(png) if png else None
+            if crop is None:
+                raise PatternError(label + ": template.png is missing or not an image")
+            if crop.ndim == 3:
+                crop = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+            if jpg is not None and imaging.decode_image(jpg) is None:
+                raise PatternError(label + ": teach.jpg is not an image")
+            teach = doc.get("teach") if isinstance(doc.get("teach"), dict) else {}
+            c = teach.get("crop") if isinstance(teach.get("crop"), dict) else {}
+            if not all(isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and c.get(k) >= 0
+                       for k in ("x", "y")):
+                raise PatternError(label + ": teach.crop (where template.png was in the teach image) is missing")
+            box = (c["x"], c["y"], crop.shape[1], crop.shape[0])
+            model = _build_from_crop(crop, box, params)
+            fid = doc.get("id")
+            prepared.append({"params": params, "model": model, "box": box, "png": png, "jpg": jpg,
+                             "teach": {"width": int(teach.get("width") or crop.shape[1]),
+                                       "height": int(teach.get("height") or crop.shape[0]),
+                                       "crop": {"x": box[0], "y": box[1], "width": box[2], "height": box[3]},
+                                       "source": "imported" + (" ({})".format(teach["source"])
+                                                               if teach.get("source") else "")},
+                             "created": doc.get("created") if isinstance(doc.get("created"), str) else None,
+                             "fileId": fid if isinstance(fid, int) and not isinstance(fid, bool) else None})
+        with self._lock:
+            by_name = {p.name.casefold(): pid for pid, p in self._patterns.items()}
+            new_count = sum(1 for it in prepared if it["params"]["name"].casefold() not in by_name)
+            if len(self._patterns) + new_count > MAX_PATTERNS:
+                raise PatternError("at most {} patterns: {} there, {} new in the file".format(
+                    MAX_PATTERNS, len(self._patterns), new_count), 409)
+        done, taken = [], set()
+        for it in prepared:
+            name = it["params"]["name"]
+            pid = by_name.get(name.casefold())
+            replaced = pid is not None
+            if pid is None:
+                fid = it["fileId"]
+                with self._lock:
+                    free = fid is not None and 1 <= fid <= MAX_ID and fid not in self._patterns and fid not in taken
+                pid = fid if free else self._next_id()
+            taken.add(pid)
+            doc = dict(it["params"])
+            doc.update(formatVersion=FORMAT_VERSION, created=it["created"] or _now_iso(), modified=_now_iso(),
+                       teach=it["teach"], taught=taught_info(it["model"], it["box"], it["params"]))
+            files = {"template.png": it["png"], "teach.jpg": it["jpg"]}     # None: no teach.jpg (not the old one)
+            saved = self._write(pid, doc, files, it["model"], created=not replaced)
+            done.append({"id": saved["id"], "name": saved["name"], "replaced": replaced, "from": it["fileId"]})
+        log.info("Imported %d pattern(s): %s", len(done), ", ".join("{} {}".format(d["id"], d["name"]) for d in done))
+        return done
 
     def delete(self, pid):
         pat = self.get(pid)
