@@ -11,17 +11,17 @@
         {
           "identifier": "ctrlx-shape-detector.web.all.r",
           "name": "View Shape Detector",
-          "description": "View: status and values of the Shape Detector"
+          "description": "View: results, images, history, patterns and camera state of the Shape Detector"
         },
         {
           "identifier": "ctrlx-shape-detector.web.operate.x",
           "name": "Operate Shape Detector",
-          "description": "View and operate: also write runtime values and start actions of the Shape Detector (no settings)"
+          "description": "View and operate: also detect, continuous detection, live picture and camera reconnect (no teaching, no settings)"
         },
         {
           "identifier": "ctrlx-shape-detector.web.all.rw",
           "name": "Configure Shape Detector",
-          "description": "View, operate and configure: also change the settings of the Shape Detector"
+          "description": "View, operate and configure: also teach and edit patterns, choose them and change the settings and camera of the Shape Detector"
         }
       ]
     }
@@ -43,7 +43,7 @@
       {
         "id": "ctrlx-shape-detector",
         "title": "Shape Detector",
-        "icon": "bosch-ic-components",
+        "icon": "bosch-ic-camera",
         "link": "/ctrlx-shape-detector/?token=${bearertoken}",
         "target": "_blank",
         "permissions": [
@@ -58,8 +58,8 @@
       {
         "id": "ctrlx-shape-detector-overview",
         "title": "Shape Detector",
-        "description": "Web UI, Data Layer nodes and app-data settings",
-        "icon": "bosch-ic-components",
+        "description": "Finds taught shapes in GigE Vision camera images: position and rotation",
+        "icon": "bosch-ic-camera",
         "link": "/ctrlx-shape-detector/?token=${bearertoken}",
         "target": "_blank",
         "permissions": [
@@ -93,14 +93,15 @@
     "appDirectories": [
       {
         "name": "ctrlx-shape-detector",
-        "description": "Shape Detector",
-        "icon": "bosch-ic-components",
+        "description": "Shape Detector settings and taught patterns (patterns/; test-images/: images for the simulated camera)",
+        "icon": "bosch-ic-camera",
         "copyOnLoad": true,
         "writeProtected": false
       }
     ],
     "appPrivateFiles": [
-      "^ctrlx-shape-detector/.*\\.tmp$"
+      "^ctrlx-shape-detector/.*\\.tmp$",
+      "^ctrlx-shape-detector/patterns/[0-9]+\\.(tmp|old)/.*"
     ]
   },
   "uiExtensions": {
@@ -110,7 +111,7 @@
         "src": "/ctrlx-shape-detector/widgets.js",
         "tag": "ctrlx-shape-detector-widget",
         "title": "Shape Detector",
-        "description": "Status and values of the Shape Detector",
+        "description": "Camera state and newest result of the Shape Detector",
         "image": "/ctrlx-shape-detector/widget.svg",
         "initialSize": {
           "cols": 3,

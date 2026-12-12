@@ -316,11 +316,26 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
         return xs[ok].astype(np.float64), ys[ok].astype(np.float64), gxs[ok] / m[ok], gys[ok] / m[ok]
 
     xs0, ys0, ux0, uy0 = edge_points(0)
-    strong = in_rect0 & (mag0 >= contrast)
-    if len(xs0) >= 8 and strong.any():
+    # the band of 4 px around the pattern's own edges, and there only gradients that point like the nearest edge
+    # point's: other structure in the rectangle (the paper's grid, texture) is not part of the model
+    strong = np.zeros((H, W), bool)
+    if len(xs0) >= 8:
+        not_edge = np.full((H, W), 255, np.uint8)
+        not_edge[ys0.astype(np.intp), xs0.astype(np.intp)] = 0
+        dist, labels = cv2.distanceTransformWithLabels(not_edge, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+        order = np.lexsort((xs0, ys0))               # labels number the edge pixels in row-major order
+        nearest = order[np.clip(labels - 1, 0, len(xs0) - 1)]
+        agree = (gx0 * ux0[nearest] + gy0 * uy0[nearest]) / np.maximum(mag0, 1e-6)
+        strong = in_rect0 & (dist <= 4.0) & (agree > 0.7)
+    if strong.any():
         # center of the edges: every pixel at an edge weighted with its gradient - across an edge the gradient adds
         # up to the edge's contrast whatever its direction, so each piece of edge counts by its length (thinned edge
-        # pixels don't: a diagonal edge has 1/1.41 of them per length, an edge on pixel centers sometimes two rows)
+        # pixels don't: a diagonal edge has 1/1.41 of them per length, Canny leaves some pieces 2 px wide).
+        # No threshold on the gradient: cutting the edge profiles shifted the center up to 1.1 px (a square at
+        # 0 deg); without the band the paper's grid pulled it. Left: an edge counts by its contrast, so where the
+        # grid meets a part's edge it counts a little less. Rendered parts: within 0.36 px of the geometric center
+        # on gridded paper, 0.15 px (filled) / 0.32 px (outlined) on plain paper; and it is the same point on the
+        # part in every image (2026-12-11, tests/test_matcher.py TeachCenterTest)
         wgt = mag0[strong].astype(np.float64)
         ref = (float((xx[strong] * wgt).sum() / wgt.sum()), float((yy[strong] * wgt).sum() / wgt.sum()))
     else:

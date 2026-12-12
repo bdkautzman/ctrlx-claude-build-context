@@ -1,69 +1,233 @@
 # Shape Detector (`ctrlx-shape-detector`)
 
-ctrlX OS 4.6 app (snap, `core24`) written in Python:
+Finds shapes a user taught in the images of a GigE Vision camera on ctrlX OS 4.6 and reports where they are:
+X, Y and rotation of every found object, in the web UI and in the ctrlX Data Layer. Tested with a **Basler
+acA640-120gc** (658 × 492, Mono8/Bayer, GigE); only standard GenICam (SFNC) features are used.
 
-* **Web UI** served on a Unix socket behind the ctrlX reverse proxy, opened from the ctrlX
-  sidebar / overview (new tab). No Settings-page tile: the ctrlX Settings page can't open a new tab
-  (docs/ctrlx/package-manifest.md). Settings in a drawer (help texts as info tooltips, page colors under Styling),
-  help menu with a tutorial and an About dialog (version, author, license, AI note), light/dark mode per browser
-  (top bar button), pages as tabs (Overview, Data Layer), switches for true/false.
-* **Three roles** (ctrlX scopes, Settings → Users & Permissions): *View* (`ctrlx-shape-detector.web.all.r`: status
-  and values), *Operate* (`.web.operate.x`: also write the runtime values), *Configure* (`.web.all.rw`: also settings).
-* **Home screen widget** "Shape Detector" (state and values, "Open" button) - add it from the home screen's widget list.
-* **Data Layer provider** with nodes under `ctrlx-shape-detector/…`.
-* **Settings** as `settings.json` in the ctrlX **app data** (Solutions active configuration),
-  saved/loaded with configurations and editable in the web UI or "Manage app data".
+* **Acquisition**: [Aravis](https://github.com/AravisProject/aravis) 0.8.30 through PyGObject, taken over from
+  `ctrlx-barcode-reader` (`src/app/camera.py`): every detection is a fresh exposure (one SingleFrame acquisition).
+* **Teaching** in the web UI: take a picture (camera, newest result or a file), draw a rotated rectangle around
+  the part, paint what doesn't belong to it away (mask brush), optionally limit where it is searched (search
+  region). The model is built and shown at once (its edges over the picture), **Test** finds it in the same or a
+  new picture. Patterns are kept in a library; one, several or all are searched.
+* **Matching** (`src/app/matcher.py`, OpenCV 4.14 + numpy, accuracy first): edge directions (default; robust to
+  light changes, clutter and partly hidden parts) or gray values (normalized correlation, per pattern) on an
+  image pyramid - FFT search over all angles at the top level, coarse-to-fine tracking, then sub-pixel / sub-degree
+  refinement (ICP + Gauss-Newton on the edges). Per pattern: angle range, mirrored parts, size range, minimum
+  score, max. count; rotational symmetry detected when teaching (a square: 4-fold), changeable.
+* **Results**: web UI (picture with outlines, table, history with thumbnails), Data Layer (REAL arrays + JSON),
+  a PLC starts a detection with a PlcCommand (Execute / Busy / Done / Error); optionally images + CSV on a
+  removable medium.
 
-## Layout
+**Known issues, caveats, measurements and what is not tested yet: [KNOWN-ISSUES.md](KNOWN-ISSUES.md)** (working
+document - keep it current). Plans: [ROADMAP.md](ROADMAP.md).
 
-| Path | What |
-|---|---|
-| `snap/snapcraft.yaml` | snap definition (name, version, plugs/slots, parts `app` + `files`) |
-| `src/pyproject.toml`, `src/app/` | the Python package - the only folder the snap's Python part builds (fast incremental builds) |
-| `wrapper/run.sh` | start script of the daemon (`bin/run.sh` in the snap) |
-| `configs/package-assets/<snap>.package-manifest.json` | ctrlX integration: proxy, menus, scopes, app-data commands |
-| `configs/package-assets/<snap>.fossinfo.json` | open source components shipped in the snap |
-| `LICENSE` | MIT (new apps: `tools/new_app.py` writes the year and author; `--license` for another) |
-| `KNOWN-ISSUES.md` | working document: problems, workarounds, caveats, what is not tested on a device, diagnostics (keep current) |
-| `defaults/settings.json` | default settings = structure + types of `settings.json` |
-| `src/app/settings_rules.py` | value rules for settings (enum/min/max/labels) |
-| `src/app/datalayer_nodes.py` | **the nodes this app provides** (`build_node_specs`) |
-| `src/app/datalayer_service.py` | ctrlxdatalayer provider glue (reconnects automatically); `on_client` for a client |
-| `src/app/datalayer_client.py` | `DataLayerClient`: read / write / browse / metadata of other nodes (PLC variables) |
-| `src/app/web_server.py` | HTTP routes (static UI + `/api/v1/...`) with their roles (`self._require(role)`); helpers for downloads and uploads; `/public/v1`: the anonymous view while the setting `access.anonymousView` is on (the view role's GET routes), else 404 (the page then shows its login screen) |
-| `src/app/auth.py` | roles view / operate / configure from the token's scopes |
-| `src/app/dev_login.py` | dev only (`run-local.sh --login`): stand-in for the ctrlX login with fixed dev users |
-| `src/app/settings_store.py` | load/validate/persist/watch settings in app data |
-| `src/app/appdata_commands.py` | Solutions save/load phases |
-| `www/` | web UI (plain HTML/JS/CSS, no CDN): `index.html` + `app.js` + `style.css` = this app's page; `kit.js` + `kit.css` = the kit's shared parts, the same in every app (leave them as they are); `kit-gallery.html` + `kit-gallery.js` = all kit parts on one page with their class names (template only, development: `/ctrlx-shape-detector/kit-gallery.html`); `vendor/` = uPlot 1.6.32 for `Kit.chart` (MIT, in `fossinfo.json`, part of the kit: copied like kit.js); `widgets.js` + `widget.svg` = home screen widget |
-| `validation/` | slot/plug, unix socket, port descriptions (Bosch app validation) |
-| `tests/` | unit tests incl. a fake `ctrlxdatalayer`; `ui_scenario.py` for `tools/ui_check.py` |
+Design decisions (the user's, 2026-12): based on `ctrlx-barcode-reader` (UI parts, camera, GigE, storage); OpenCV;
+edge matching by default with gray-value matching per pattern; angle range and mirrored parts per pattern; a
+library of patterns, one or several chosen for a detection; **pixels for now - a calibration to mm may come
+later**; REAL arrays + JSON on the Data Layer with a PlcCommand; continuous detection, live picture, file upload
+for teaching (no hardware trigger); degrees -180..180, clockwise positive; rotated rectangle + mask brush + search
+region as teach tools; accuracy before speed; optional size range; symmetry detected and overridable; one camera
+now, with the code laid out for more; history in RAM + optional removable medium; **no RAM limit** for this app
+for now (see "RAM").
 
-## Develop
+## Web UI
+
+* **Detector** (start page): **Detect** (operate), **Live** picture for setting up (not searched), **Continuous**
+  detection, **PNG** download of the newest picture in full size. The picture shows every found object: its outline
+  in the pattern's color, the reference point (cross), the direction (arrow) and a label (number, pattern). Next to
+  it the result table (pattern, X, Y, angle, score; scale and *mirrored* when they are used) and the times;
+  below the camera card (state, model, address, image size, exposure, counters, **Reconnect**).
+* **Patterns** (the library): thumbnail, name, method, symmetry, angle range, min. score; the check boxes choose
+  the patterns a detection looks for (none checked = all; setting `detection.patterns`, configure). **New pattern**
+  and **Edit** open the editor (configure):
+  1. *Teach image*: **Camera** (a new picture), **Newest result**, **Upload…** (PNG/JPEG/BMP/TIFF, 8 or 16 bit).
+  2. *Rectangle* tool: drag to draw it, drag inside to move, the corner / edge handles to resize, the round handle to
+     turn (Shift: 5° steps) - or type X, Y, W, H, angle. Draw it tight around the part, turned with the part:
+     the rectangle's angle becomes the part's angle, and results add the rotation found (a part taught with
+     the rectangle at 10° and found turned 12° further reports 22°). Draw it at 0° to get angles relative to
+     the taught position.
+  3. *Ignore* / *Keep* brush (size slider): paint over things in the rectangle that are not part of the pattern
+     (other parts, the paper's grid, a shadow); *Keep* takes it back. *Search region*: where the reference point
+     may be found (default: the whole picture). **Clear mask**, **Clear region**.
+  4. Parameters: method (edges / gray values), polarity (*same as taught*, or *any* to find inverted contrast too),
+     edge contrast (0 = automatic), symmetry (automatic = detected), angle from / to, min. score (0.1-1), max.
+     objects, *find mirrored parts too*, *find other sizes* (scale from / to).
+  5. The model appears over the picture (green dots: the edges it matches) with its info (edge points, pyramid
+     levels, contrast, symmetry, reference point). **Test** finds it in the teach picture, **Test on new image**
+     takes a camera picture and finds it there (**Back to teach image** returns). **Save**.
+  Editing a saved pattern brings back its teach picture (stored with it); changing only the search parameters
+  (angle range, score, count, mirror, scale, name) keeps the model, rectangle/mask/method/polarity/contrast build it
+  again.
+* **History**: the last `images.historySize` results with thumbnails (RAM only); a click shows that result's
+  picture and objects on the Detector page.
+* **Settings** (configure): camera, detection, live picture, continuous interval, images, storage, simulation,
+  page colors, anonymous view.
+
+Roles: *View* (`ctrlx-shape-detector.web.all.r`) sees everything (results, pictures, history, patterns);
+*Operate* (`.web.operate.x`) also detects, runs continuous detection and the live picture, reconnects the camera;
+*Configure* (`.web.all.rw`) also teaches, edits, deletes and chooses patterns and changes the settings.
+
+## Coordinates, angles, reference point
+
+* **Pixels** of the camera picture: X to the right, Y downwards, (0, 0) = the **center** of the top left pixel.
+  No calibration to millimeters yet (ROADMAP.md) - a PLC has to convert (scale, offset, rotation of the camera).
+* **Angle** in degrees, **clockwise positive** on the picture (Y points down), -180 < a ≤ 180. It is the angle of
+  the found part's rectangle, so a part found exactly as it was taught reports the angle the rectangle was drawn
+  with. Symmetric patterns report the smallest equivalent angle: an n-fold pattern within ±180/n (a square
+  -45 < a ≤ 45, an equilateral triangle -60 < a ≤ 60); a round pattern always 0.
+* **Reference point** = the center of the pattern's own edges (each piece of edge counted by its length, the
+  paper's grid and masked parts left out), fixed on the part: for a symmetric part its center. Rendered parts on
+  gridded paper: within 0.36 px of the geometric center; on every detection the same point of the part.
+* Repeatability on rendered test pictures (blur, noise, gridded paper): position ≤ 0.5 px, angle ≤ 0.5°,
+  typically 0.1 px / 0.1° (`tests/test_matcher.py`). On the real camera: KNOWN-ISSUES.md.
+
+## Data Layer (`ctrlx-shape-detector/...`)
+
+| Node | Type | Access | Meaning |
+|---|---|---|---|
+| `commands/detect/execute` | bool8 | write (operate) | PlcCommand: rising edge starts a detection; write false after done/error |
+| `commands/detect/patterns` | string | write (operate) | patterns to look for: names or numbers, comma separated (`Square, 3`); empty = the chosen ones (Patterns page), none chosen = all |
+| `commands/detect/busy`, `done`, `error` | bool8 | read | the handshake; **all result nodes are set before `done`** |
+| `commands/detect/error-text` | string | read | why it failed (camera, unknown pattern, no pattern) |
+| `continuous` | bool8 | write (operate) | detect continuously (`continuous.intervalMs`) |
+| `busy` | bool8 | read | a detection is waiting or running |
+| `result/sequence` | uint32 | read | counts up with every result, set last |
+| `result/source` | string | read | `plc`, `ui`, `continuous` |
+| `result/ok` | bool8 | read | at least one object found, no error |
+| `result/count` | uint32 | read | objects found = length of the arrays |
+| `result/x`, `result/y` | array-of-float32 (ARRAY OF REAL) | read | reference point of each object [px] |
+| `result/angle` | array-of-float32 | read | rotation [°], clockwise positive |
+| `result/score` | array-of-float32 | read | match quality 0..1 |
+| `result/scale` | array-of-float32 | read | size relative to the taught pattern (1.0 without size range) |
+| `result/pattern-id` | array-of-int32 (ARRAY OF DINT) | read | pattern number of each object |
+| `result/pattern` | array-of-string | read | pattern name of each object |
+| `result/mirrored` | array-of-bool8 | read | found mirrored |
+| `result/duration-ms`, `grab-ms`, `detect-ms` | float32 | read | request → result, image acquisition, matching |
+| `result/timestamp` | string | read | time of the picture (ISO 8601) |
+| `result/error` | string | read | error text of the detection, else empty |
+| `result/json` | string (JSON) | read | the whole result in one consistent read: `{sequence, ok, count, objects: [{pattern, name, x, y, angle, score, scale, mirrored}], times, error}` |
+| `camera/state`, `model`, `address`, `error` | string | read | camera state (`connected`, `connecting`, `disconnected`, `error`) |
+| `camera/frames`, `failures`, `resent-packets`, `missing-packets` | uint32 | read | camera counters |
+| `patterns/list` | string (JSON) | read | the library: `[{id, name, method, symmetry}]` |
+| `status/state`, `status/version`, `status/heartbeat` | | read | as in every app of this kit |
+| `settings/active` | string (JSON) | read (configure) | the active settings |
+
+Objects are ordered by `detection.order`: by pattern (the order asked for, then score), score, X or Y. At most
+`detection.maxResults` objects; each pattern finds at most its own *max. objects*.
+
+PLC sequence (e.g. ctrlX PLC, Structured Text): write `commands/detect/patterns` (optional), set
+`commands/detect/execute` TRUE, wait for `done` or `error`, read `result/count` and the arrays (or `result/json`),
+set `execute` FALSE. A new start while `busy` is rejected.
+
+## Settings (app data `ctrlx-shape-detector/settings.json`)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `camera.source` | `gige` | `gige` or `simulated` (Aravis' fake camera with generated or stored pictures) |
+| `camera.address` | empty | IP address (or Aravis id) of the camera; **Discover** lists the cameras in reach |
+| `camera.pixelFormat` | `Mono8` | the matching works on gray; a Bayer format only for color pictures in the UI |
+| `camera.exposureUs`, `exposureAuto` | 20000, Off | fixed exposure recommended (one frame per detection) |
+| `camera.gain`, `gainAuto` | 0, Off | in the camera's own unit (Basler acA640-120gc: raw 100-1023) |
+| `camera.acquisition` | `singleframe` | or `trigger` (software trigger) for cameras where it works |
+| `camera.packetSize`, `packetDelayUs`, `timeoutMs`, `buffers` | 0 (auto), -2 (auto), 3000, 2 | GigE stream |
+| `detection.maxResults` | 50 | objects per picture, all patterns together |
+| `detection.order` | `pattern` | `pattern`, `score`, `x`, `y` |
+| `detection.patterns` | `[]` | the chosen patterns (Patterns page check boxes); empty = all |
+| `continuous.intervalMs` | 1000 | time between two continuous detections |
+| `live.intervalMs`, `live.width` | 500, 960 | live picture |
+| `images.displayWidth`, `jpegQuality`, `historySize` | 1280, 80, 50 | pictures in the UI and the history (RAM) |
+| `storage.*` | RAM only | see below |
+| `simulation.*` | generated, 658 × 492, 8 shapes, fixed | simulated camera: generated shapes on gridded paper (`fixed`: the same shapes, moved and turned a little each time) or the pictures in the app data folder `test-images/` |
+
+The patterns are in the app data too (`ctrlx-shape-detector/patterns/<number>/`: `pattern.json`, `template.png`
+= the part of the teach picture the model is built from, `teach.jpg` = the whole teach picture), so they are saved
+and loaded with ctrlX configurations. Changing them in "Manage app data" is noticed within seconds.
+
+## Image storage on a removable medium
+
+Mount the medium in ctrlX **Settings → Storage**; it appears under `/media/<name>`. Settings → Image storage:
+`Store images` = medium, choose the medium. Each detection (or only those that found nothing, `storage.save` =
+`notfound`) is written to
+
+    /media/<name>/ctrlx-shape-detector/<YYYY-MM-DD>/<HHMMSS>-<sequence>-<ok|none>.<jpg|png>
+                                                   /results.csv   (time, sequence, source, ok, count, objects, durationMs, error, file)
+
+(`objects`: JSON `[[pattern, name, x, y, angle, score, scale], ...]`) by its own thread; the oldest images are
+deleted above `storage.maxMb`. Never the internal flash (kit rule).
+
+## RAM
+
+**Exception to the kit's 75 MB guideline, accepted by the user (2026-12):** this is the heaviest app of the kit so
+far - Python + Data Layer library (~35 MB), numpy + OpenCV (~45 MB), Aravis, the picture buffers, the pattern
+models (pyramids of every chosen pattern) and the matching's working memory (score maps of the top pyramid level
+over all angles, at most 64 MB: `matcher.TOP_MAP_BUDGET`). Measured values on the X7: KNOWN-ISSUES.md.
+`MALLOC_MMAP_THRESHOLD_` (snapcraft.yaml) gives large buffers back to the system when they are freed.
+
+## Camera and network
+
+As in `ctrlx-barcode-reader` (its README "Camera and network": GVCP/GVSP over UDP, the 208 KB socket buffer limit
+of ctrlX OS and the automatic packet delay, one controlling application per camera, reconnecting after a cable
+pull, the COREvirtual with port forwarding getting no images). Here: Basler acA640-120gc at 192.168.1.18 in the
+X7's network. Only one app may control a camera: don't point the barcode reader and this app at the same one.
+
+## Test setup
+
+* **Real camera**: the ctrlX CORE X7 in the camera's network, a sheet of gridded paper with squares, triangles and
+  blobs drawn on it (the user's first test).
+* **Local runs, COREvirtual**: `camera.source` = `simulated`. Aravis' fake camera delivers the frames, the content
+  is a generated scene (`simulation.shapes` random shapes - square, rectangle, triangle, right triangle, circle,
+  L-shape, cross, arrow, blob - filled or outlined, on gridded paper, blur and noise) or the pictures in
+  `test-images/`. Each generated result carries the true poses (`simulation.expected`).
+* `tests/data/`: two rendered scenes with known poses (unit tests and `tests/ui_scenario.py` teach in one and
+  detect in the other).
+
+## Local development
+
+OpenCV, numpy and Aravis are not installed in the build VM. Put them into `.dev/` (git-ignored, no root needed),
+PyGObject is the VM's `python3-gi`:
 
 ```bash
-python3 -m unittest discover -s tests -t .     # tests, any PC
-./run-local.sh                                  # http://127.0.0.1:8080/ctrlx-shape-detector/  (UI kit: .../kit-gallery.html)
-#   there: Alt+click an element -> note in .dev/feedback.json; skill /ui-feedback fixes the notes (dev only)
-APP_DEV_HTTP_HOST=0.0.0.0 ./run-local.sh        # the same, reachable through the VM's port forwarding
-./run-local.sh --login                          # like a page opened without the ctrlX menu: the login screen
-#   users kit-admin, kit-configure, kit-operate, kit-view, kit-none (no permission); password = user name
-python3 ../../tools/ui_check.py . --role operator   # the page in headless Chromium as an operator (reader, writer)
-../../tools/check.sh .                          # ctrlX compliance checks
-./build-snap-amd64.sh                           # snap for amd64: CORE X5/X7, COREvirtual (incremental)
-./build-snap-arm64.sh                           # snap for arm64: CORE X2/X3
-./build-snap-amd64.sh --clean                   # full clean build (hand-over / release)
-../../tools/ctrlx.py install ./*_amd64.snap --service   # install on the default test device (needs SERVICE state)
+python3 -m pip install --no-deps --only-binary=:all: --target .dev/pylib -r wheels/requirements.txt --require-hashes
+mkdir -p .dev/debs && (cd .dev/debs && apt-get download libaravis-0.8-0 gir1.2-aravis-0.8)
+for f in .dev/debs/*.deb; do dpkg-deb -x "$f" .dev/aravis; done
 ```
 
-## On the device
+Then `./run-local.sh` (it evaluates `./dev-env.sh`), `../../tools/check.sh .` (tests/__init__.py finds `.dev/`
+itself) and `eval "$(./dev-env.sh)"; python3 ../../tools/ui_check.py .` (it switches the app to the simulated
+camera and teaches two patterns in the page). Started with the defaults, the local app has no camera address;
+set `camera.source` = `simulated` in the settings. `./run-local.sh --login`: the login screen with the dev users.
 
-* Open: sidebar → **Shape Detector** (opens a new tab with the token in the URL).
-* Opened without the menu (an IXON web view, a bookmark: `https://<core>/ctrlx-shape-detector/`): the page shows a
-  login screen for a ctrlX user (or takes the ctrlX UI's login of the same tab). With **Settings → Access → Allow
-  anonymous view access** on, it shows the app view only without a login instead ("View only"); the user button in
-  the top bar logs in. Logged in, the user button shows who it is and has **Log out**. An expired login brings the
-  login screen back. Details: `docs/ctrlx/web-ui-and-reverse-proxy.md` "Login and remote access".
-* Settings file: `Settings → Manage app data → ctrlx-shape-detector/settings.json`.
-* Data Layer: `Settings → Data Layer → ctrlx-shape-detector/`.
-* Logs: Diagnostics → Logbook, filter on the app (`snap.ctrlx-shape-detector.service`).
+## More cameras later
+
+One camera today. Prepared: `datalayer_nodes.station_specs(prefix, ...)` makes the command, result and camera
+nodes of one station (today prefix "" → `ctrlx-shape-detector/result/...`; a second camera would get
+`cameras/2/...`), `Detector(prefix=...)` publishes under its prefix, and the pattern library is shared. Missing: the
+settings per camera, one Detector per camera in `main.py`, a camera choice in the UI.
+
+## Licenses (FOSS)
+
+The app itself: MIT (`LICENSE`).
+
+All components and their license texts: `configs/package-assets/ctrlx-shape-detector.fossinfo.json` (shown by
+ctrlX OS with the app). LGPL-2.1+ and GPL-3.0 (with GCC Runtime Library Exception) components are linked
+dynamically and can be replaced; their sources are available through the **written offer**
+`configs/package-assets/ctrlx-shape-detector.foss-offer.txt` (as in `ctrlx-barcode-reader`).
+
+| Component | Version | License | How it gets into the snap |
+|---|---|---|---|
+| Aravis (`libaravis-0.8-0`, `gir1.2-aravis-0.8`) | 0.8.30 | LGPL-2.1-or-later | Ubuntu package |
+| PyGObject (`python3-gi`) + GObject Introspection, GLib typelibs | 3.48.2 / 1.80.1 / 2.80 | LGPL-2.1-or-later | Ubuntu packages |
+| libxml2 + ICU, libusb-1.0 (Aravis dependencies) | Ubuntu 24.04 | MIT, Unicode-3.0, LGPL-2.1-or-later | Ubuntu packages |
+| opencv-python-headless | 4.14.0.94 | Apache-2.0 + bundled libraries (FFmpeg LGPL-2.1+, libgfortran GPL-3.0+ WITH GCC-exception-3.1, …) | PyPI wheel (part `wheels`) |
+| numpy | 2.3.5 | BSD-3-Clause + bundled OpenBLAS, LAPACK, libgfortran, libquadmath | PyPI wheel (2.4+ needs x86-64-v2: not on the COREvirtual) |
+| ctrlx-datalayer, ctrlx-fbs, flatbuffers | 3.5.0 / see fossinfo / 24.3.25 | MIT, Apache-2.0 | as in every app of this kit |
+
+## Files
+
+`src/app/`: `matcher.py` (teaching and finding: pyramid, FFT search, refinement, symmetry), `patterns.py` (pattern
+library in app data, parameter checks, teach pictures in RAM), `detector.py` (camera thread, queue, modes, history,
+Data Layer publishing), `camera.py` (Aravis), `imaging.py` (OpenCV), `simulator.py` (generated scenes),
+`storage.py` (medium), `datalayer_nodes.py`, `web_server.py` (routes, teach preview/test), `settings_rules.py`.
+`wheels/requirements.txt`: the hash-pinned binary wheels. `www/`: the page. `tests/`: unit tests (fake camera,
+fake Data Layer) and `ui_scenario.py`.

@@ -17,11 +17,11 @@
   "plugs": [
     {
       "name": "network",
-      "purpose": "Network client access required by the ctrlX Data Layer client/provider library."
+      "purpose": "Network client access for the ctrlX Data Layer library and for the GigE Vision camera: GVCP commands to UDP port 3956 of the camera (and a discovery broadcast to that port), the camera's replies and the GVSP image stream come back to UDP ports the OS chooses."
     },
     {
       "name": "network-bind",
-      "purpose": "Allows the app to create and listen on its web server Unix socket."
+      "purpose": "Allows the app to create and listen on its web server Unix socket and to bind the UDP sockets Aravis receives the camera's replies and image stream on (OS-chosen ports, see portlist-description)."
     },
     {
       "name": "datalayer",
@@ -30,6 +30,10 @@
     {
       "name": "active-solution",
       "purpose": "Access to the active configuration (app data) to store and load the app settings JSON file."
+    },
+    {
+      "name": "removable-media",
+      "purpose": "Optional image storage: when the user selects a USB stick or SD card in the settings, every detection (or only those that found nothing) is saved as an image + CSV row to <medium>/ctrlx-shape-detector/, so nothing is written cyclically to the internal flash. Connected by the ctrlX installer."
     }
   ]
 }

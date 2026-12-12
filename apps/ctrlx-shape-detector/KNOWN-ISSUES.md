@@ -12,86 +12,65 @@ measurements, error texts), what was tried and what is still open, so a later an
 
 ## Test setup
 
-<!-- devices, firmware/OS versions, external hardware, library versions the findings below refer to -->
+2026-12-11: build VM (amd64, Python 3.12), app 0.1.0 with Aravis 0.8.30 (Ubuntu 24.04 debs in `.dev/aravis`),
+PyGObject 3.48.2, OpenCV 4.14.0.94, numpy 2.3.5 (`.dev/pylib`). Camera **Basler acA640-120gc** (serial 22275904,
+658 × 492, Mono8, exposure 4 µs - 1 s, gain raw 100-1023, software trigger supported) at 192.168.1.18; **ctrlX COREplus
+X7** `x7` (amd64) in its network. The user's test object: gridded white paper with squares, triangles and blobs of
+several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s settings so that app doesn't hold it (7).
 
 ## Overview
 
 | # | Issue | Status | Workaround / fix |
 |---|---|---|---|
-| 1 | **Memory grew ~70 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.9.0 (`frees_request`), see 1 | apps from 0.8.0 or earlier: copy `frees_request` (template CHANGELOG 0.9.0) |
-
-<!-- Status: open / worked around / fixed in <version> / by design / caveat / accepted (by whom, date) -->
+| 1 | Reference point up to 1.1 px off a part's center (gradient threshold, the paper's grid) | fixed in 0.1.0 (before the first build) | now ≤ 0.36 px on rendered gridded paper, see 1 |
+| 2 | Results in pixels only, no calibration | by design for 0.1.0 (user, 2026-12) | a PLC converts; ROADMAP "Calibration" |
+| 3 | RAM above the kit's 75 MB guideline | accepted (user, 2026-12: "ignore the RAM limit") | figures in 3 |
+| 4 | `camera.gain` default 0 is below the Basler's raw minimum 100 | open: check on the X7 | set the gain in the settings (100-1023) |
+| 5 | Taken over from ctrlx-barcode-reader: one controlling app per camera, COREvirtual with port forwarding gets no images, packet delay per device, numpy pinned 2.3.5 | caveats | its KNOWN-ISSUES 2, 3, 4, 7 |
+| 6 | Not tested yet (list below) | open | - |
 
 ## Details
 
-<!-- One section per issue: symptom (exact error text), evidence and measurements, what was tried (table of
-     attempts and results), workaround, open questions / next steps for the analysis. -->
+### 1. Reference point off the part's center (fixed in 0.1.0, 2026-12-11)
 
-### 1. Memory growth with every Data Layer read (fixed in 0.9.0, 2026-12-01)
+The reference point is the point of the part a result reports. 0.1.0 at first took the gradient-weighted center of
+all pixels in the teach rectangle with a gradient ≥ the edge contrast. On rendered parts (`app.simulator.render`,
+gridded paper, blur 0.8, noise 2.5) that was up to **1.1 px** off the geometric center (a square at 0°): the
+threshold cuts each edge's gradient profile unevenly. Attempts (worst offset over circle, square, triangle,
+rectangle, cross; filled and outlined; 0/12/37/45°; x + 0/0.3/0.5 px):
 
-`ctrlxdatalayer` 3.5.0 / 3.6.0 `ProviderNode` wraps a callback's request data in `VariantRef(c_data)`; a read has none,
-so a new native variant is created that nothing deletes: ~70 B per read of any of the app's nodes (gotchas #127; found
-in ctrlx-ads-connector 0.2.0 on the X7 2026-11-25, fix written there and in this template; upstream:
-boschrexroth/ctrlx-automation-sdk#258). 0.9.0 has `frees_request()` around on_create / on_read / on_write. Ported on
-2026-12-01 to ctrlx-amr-fleet 1.2.1, ctrlx-barcode-reader 0.4.1, ctrlx-core-connector 0.4.1, ctrlx-network-scanner
-0.3.1, ctrlx-system-analyzer 0.3.1 and ctrlx-simple-hmi 0.2.2 (ctrlx-ads-connector has it since 0.2.1); their
-KNOWN-ISSUES have the measurements of each.
+| Variant | gridded paper | plain paper |
+|---|---|---|
+| gradient ≥ contrast, all pixels in the rectangle | 1.1 px | - |
+| + only a band of 3 px around the model's edge pixels | (circle unchanged 0.45) | - |
+| band 4 px, no threshold | 0.38 | - |
+| + only gradients pointing like the nearest edge pixel's (**0.1.0**) | 0.36 filled / 0.36 outlined | 0.15 filled / 0.32 outlined |
+| each band pixel divided by the nearest edge pixel's gradient | 1.14 | - |
+| sub-pixel edge points (parabola), weighted by length | 3.7 (outlined triangle: Canny leaves 2 px wide pieces) | 3.9 |
+| gradient / gray step ±3 px across the edge | 1.95 (outlined: the step crosses the other edge) | 1.90 |
 
-Measured 2026-12-01 with clean builds: 2500 REST reads of `ctrlx-shape-detector/status/heartbeat` (6 threads), the app's
-RssAnon over SSH before / after, 60 s without reads before (and after, 0.9.0) as a control:
+What is left: an edge counts by its contrast, so where the grid meets a part's edge it counts a little less. Every
+detection reports the same point of the part either way (repeatability ≤ 0.1 px typical) - the offset only matters
+against an absolute "center" of the part. `tests/test_matcher.py` TeachCenterTest keeps it below 0.4 px.
 
-| Device | Version | RssAnon during the reads | B/read |
-|---|---|---|---|
-| X3 | 0.8.0 | +176 kB, idle 0 | 72 |
-| X7 | 0.9.0 | +12 kB, idle 0 | 4.9 |
-| COREvirtual | 0.9.0 | +8 kB, idle 0 | 3.3 |
-| X3 | 0.9.0 | +16 kB, idle 0 | 6.6 |
+### 3. RAM
 
-Writes through the fix on the X7, the COREvirtual and the X3 (0.9.0): `values/setpoint` 12.5 written and read back, a string
-refused with `DL_TYPE_MISMATCH`, set back to 0. The old apps on the X7 (before their own fix): 61-79 B/read.
+Not measured on a device yet. Expected: ~35 MB (Python + Data Layer) + ~45 MB (numpy, OpenCV) + Aravis + pictures +
+models + the top-level score maps (≤ 64 MB, `matcher.TOP_MAP_BUDGET`, only while a detection runs).
 
 ## Not tested yet
 
-* Everything only checked locally (unit tests, `run-local.sh`, `tools/ui_check.py` without `--device`).
-* 0.5.0 (UI changes of 2026-11-09/10) runs on the COREvirtual only (2026-11-10, CHANGELOG 0.5.0): not on a real CORE
-  (X3 / X7 not reachable that day), no arm64 build yet. Saving Styling colors was tested locally only.
-* 0.6.0 (2026-11-12, kit hooks from the apps' move onto kit.js): **arm64 on the real CORE X3**: app data of 2026-11-05
-  kept, Data Layer and log clean, 33.2 MB; roles through the API with kit-view / kit-operate / kit-configure (settings and
-  settings/meta 403/403/200, `PUT /values/values/setpoint` 403/200/200 - runtime only); `ui_check --device x3` as admin
-  and the three test users OK. amd64 built, not installed (the COREvirtual had stopped).
-* 0.7.0 (2026-11-14, login screen and Log out from ctrlx-amr-fleet 1.1.0): the template itself only locally (unit
-  tests, `ui_check --role reader` with the identity manager simulated in the browser). The same kit.js / kit.css
-  were tested in AMR Fleet 1.1.0 on the X7 and X3 against the real identity manager (2026-11-13/14) and by the user
-  through a real IXON web view (2026-11-14). amd64 snap built (incremental) and checked (`check.sh --snap`), not
-  installed on a device; no arm64 build.
-* 0.8.0 (2026-11-15, the user button with Log out, the top bar divider, the anonymous view on the server side): only
-  locally (unit tests, `ui_check` admin + `--role reader` with the identity manager simulated, a 390 px window). Clean
-  amd64 + arm64 snaps built and checked (2026-11-15), not installed on a device; not through the reverse proxy: on a
-  device, the anonymous view's routes go through `/public/v1` unrestricted.
-* 0.9.0 (2026-12-01, the Data Layer leak fix `frees_request` and `Kit.setupSortable`): clean amd64 + arm64 snaps on the
-  X7, the COREvirtual and the X3 - status API, Data Layer reads (1) and writes. The UI was not opened on a device
-  (no change the template's page shows: it has no sortable table); `Kit.setupSortable` is tested in
-  ctrlx-ads-connector only. 0.8.0 had been installed on all three devices a few hours before (2026-12-01, no test).
-* 0.10.0 (2026-12-09, the UI kit basis: the apps' shared parts in kit.css / kit.js, `Kit.confirm`, `Kit.chart`, the
-  connection-lost dialog, the gallery, no hover on disabled buttons): headless Chromium only (`ui_check` admin,
-  reader, narrow; the gallery light + dark). **Update 2026-12-10**: copied into all seven apps; clean amd64 + arm64
-  snaps of the template and the apps installed on the X7 and the X3, `ui_check --device` OK on both for each (the
-  template's page, the connection dialog with the browser offline: it names 192.168.1.5). The gallery and its chart
-  were not opened on a device (`tools/new_app.py` leaves the gallery out; the apps' charts were: System Analyzer,
-  Simple HMI's own). The FOSS list in these snaps still names ctrlx-fbs 2.5.1 (shipped: 2.7.0, gotchas #118); fixed with the next version (user, 2026-12-10).
-  `:where()` needs Chrome 88 / Firefox 78 / Safari 14, older than `color-mix()` below, so no new browser limit;
-  `text-box` (centered pill text) Chrome 133 / Safari 18.2 - older browsers and Firefox get the previous look.
-  **Connection dialog, not tested on a device**: the browser offline, a faked 502 and a faked HTML answer were tested;
-  a real stopped app behind the ctrlX reverse proxy (Caddy: 502 with an empty body expected, gotchas #23), a real
-  unplugged cable / VPN and an uninstalled app (the ctrlX UI's HTML, gotchas #38) were not. **Charts**: uPlot is
-  vendored by hand like in the System Analyzer (no Node.js in the build VM, gotchas #70); an update means repeating
-  that in the template and copying it to the apps.
-* Info tooltips, Styling colors, light/dark mode, switches and tabs (2026-11-09): headless Chromium only (`tools/ui_check.py`), not
-  through the ctrlX reverse proxy, not on a touch panel (tap on the "i" icon) and not in Firefox/Safari.
-  `color-mix()` needs Chrome 111 / Firefox 113 / Safari 16.2 or newer - older browsers show the page without colors
-  for the derived parts (the AMR Fleet app has used it since 0.2.1).
+* Everything: only checked locally (186 unit tests, `run-local.sh` with the simulated camera, `tools/ui_check.py` as
+  admin, reader and operator - 2026-12-11). Not on a device, not with the real camera, no snap built yet.
+* arm64 build, the X3, the COREvirtual.
+* Save / load of the patterns with ctrlX configurations; editing them in "Manage app data".
+* A real PLC using `commands/detect`; image storage on a removable medium.
 
 ## Diagnostics
 
-<!-- commands / snippets used: tools/ctrlx.py calls, SSH commands, scripts run in the app's sandbox
-     (`echo <base64> | base64 -d | sudo snap run --shell <snap>.service -c 'python3 -'`), counters, logs -->
+```bash
+python3 tools/ctrlx.py --device x7 dl-read ctrlx-shape-detector/result/json
+python3 tools/ctrlx.py --device x7 api GET /ctrlx-shape-detector/api/v1/detector
+python3 tools/ctrlx.py --device x7 dl-read ctrlx-system-analyzer/apps/summary      # RAM / CPU of every app
+python3 tools/ctrlx.py --device x7 ssh 'sudo snap logs -n 100 ctrlx-shape-detector'
+```

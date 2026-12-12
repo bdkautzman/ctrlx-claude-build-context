@@ -783,6 +783,9 @@ def _make_handler(store, datalayer, detector=None, library=None, teach_images=No
                 ids = body.get("patterns") if isinstance(body, dict) else None
                 if not isinstance(ids, list):
                     raise ValueError("body must be {\"patterns\": [pattern numbers]}")
+                missing = [i for i in ids if isinstance(i, int) and not isinstance(i, bool) and library.get(i) is None]
+                if missing:
+                    raise PatternError("pattern {} does not exist".format(missing[0]), 404)
                 self._set_selection(ids)
                 self._send_json(200, {"selected": store.get()["detection"]["patterns"]})
                 return True
