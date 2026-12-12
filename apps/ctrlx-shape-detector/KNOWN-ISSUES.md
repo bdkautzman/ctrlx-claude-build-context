@@ -32,7 +32,7 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 8 | First test on the X7 with the Basler: repeatability, times, Data Layer, roles | done 2026-12-11 | see 8 |
 | 9 | Edge matching compares outlines: an outlined square is found as a filled "Square" (score 0.95) | by design (caveat) | `method` = gray values tells filled from outlined; or a min. score above the outline's |
 | 10 | A pattern found at another size on a shape of other proportions has no exact position: the square model on a 67 × 63 px "square" has two fits 1-2 px apart | caveat | teach that shape as its own pattern; its score (0.74-0.9) shows the misfit |
-| 11 | Tiny parts (22 px, a 42 px pattern at 0.5×) can flip between two fits 1.3 px apart (1 of 20 detections) | caveat | teach small parts at their size; larger parts in the picture |
+| 11 | Tiny parts (22 px, a 42 px pattern at 0.5×) flip between two fits 1.3-2 px and ~3° apart from one picture to the next (1 of 20 in one run, 1 of 2 in another; scores 0.79-0.82 for both) | caveat | teach small parts at their size; larger parts in the picture |
 
 ## Details
 
@@ -102,6 +102,8 @@ the reported angle is still the smallest equivalent. Cost: the Square with size 
   PlcCommand: patterns "Triangle, Blob" → done with 2 objects in that order; execute false resets done; "Hexagon" →
   error, error-text "unknown pattern 'Hexagon'"; an int32 write to execute → `DL_TYPE_MISMATCH`.
 * `ui_check --device x7` as admin and as kit-view: OK; the page shows the outlines on the real picture, view = read-only.
+* Clean build (`--clean`) installed over it the same evening: patterns and settings kept, detections and PlcCommand as
+  before, Logbook without warnings or errors.
 * Logbook and journal: no warnings or errors. The device's Data Layer reconnect right after the install (state change)
   was handled (provider back after 25 s).
 
