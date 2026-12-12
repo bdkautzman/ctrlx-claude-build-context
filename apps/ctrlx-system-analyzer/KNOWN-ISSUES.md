@@ -63,6 +63,7 @@ Older state notes:
 | 26 | A stop and the start after it, one sample apart, draw on the same pixel on a long range (red under green: looks like one green line, sometimes grayish) | caveat; 0.4.0 shows both in the legend count and the box at the line | Events page; a shorter range |
 | 27 | The UI check failed in about 1 of 5 runs at the chart dialog (bare `AssertionError`: read the canvas count before kit.js dropped the large chart) | fixed 2026-12-11, test only | - |
 | 28 | Version 0.5.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 28 |
+| 29 | CSV export of the **system** level always answered HTTP 500 (found 2026-12-12 on the X7, measuring ctrlx-shape-detector) | fixed in 0.5.2; on the X7 + X3 2026-12-12 | before 0.5.2: JSON; see 29 |
 
 ## Details
 
@@ -295,6 +296,31 @@ before and after): state `running`, heartbeat increasing, `settings.json` in app
 `snap services` active, `ui_check.py --device` as admin and as the test user kit-view (`--role reader`) OK on both.
 RSS from the System Analyzer a few minutes after the start: X7 59.4 MB, X3 59.2 MB. No leak run, no recording to a medium.
 Not done this round: configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
+
+### 29. System-level CSV export: HTTP 500 (fixed in 0.5.2, 2026-12-12)
+
+Found 2026-12-12 on the **X7** (0.5.1) during a 15-minute performance run of ctrlx-shape-detector: `GET
+/ctrlx-system-analyzer/api/v1/export?level=system&format=csv&from=..&to=..` (and the page's Export with "System" +
+CSV) always answered 500. The journal (`tools/ctrlx.py --device x7 ssh 'sudo snap logs -n 50 ctrlx-system-analyzer'`)
+showed `IndexError: list index out of range` at `src/app/queries.py` line 173 in `export()`. Cause: the CSV branch
+built the id columns of all four levels in one dict for every row and then picked one; for the system entity `sys`,
+`entity.split(".")` is `["sys"]`, so the processes/threads entries' `parts[1]` failed before the pick. `format=json`
+returns before that code, and the apps, processes and threads levels have a second part, so only system + CSV broke.
+It was there since the first version (0.1.0); the unit test only exported the system level as JSON.
+
+Fix in 0.5.2: `_id_cells()` builds only the requested level's columns. New unit test
+`WebApiTest.test_export_csv_every_level`: all four levels as CSV (200, header, at least one row, every row as wide as
+the header); it failed with the same `IndexError` on 0.5.1. Workaround before 0.5.2: export the system level as JSON.
+
+**On the devices, 2026-12-12**: before the update both answered 500 to the system CSV export (0.5.1, last 10 min) -
+the **X7** and the **X3** (the X3 too, so not device-specific). Clean amd64 + arm64 0.5.2 snaps (snap check 0 errors,
+`fossinfo.json` unchanged by `foss_from_prime.py`), installed with `tools/ctrlx.py install --service` on the **X7**
+(amd64) and the **X3** (arm64), both OPERATING before and after. Smoke test on both: version 0.5.2, `snap services`
+active, heartbeat increasing, `settings.json` in app data, 11 Data Layer nodes, journal without errors since the start
+(the only traceback is the 0.5.1 reproduction before the install), `ui_check.py --device` (admin) OK. Export of the
+last 10 min a minute after the start, all **HTTP 200**: system CSV X7 6 rows / X3 9 rows (35 columns, all 4 cores; the
+X3's pressure columns are empty, no PSI in its kernel [#74]), apps, processes and threads CSV and system JSON too;
+every row as wide as its header. RSS of the analyzer a minute after the start: X7 57.9 MB, X3 57.4 MB.
 
 ## Not tested yet
 

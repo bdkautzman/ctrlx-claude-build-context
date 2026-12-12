@@ -292,6 +292,28 @@ class WebApiTest(unittest.TestCase):
         status, _ = self.req("GET", self.api + "/export?level=nope", scopes=(config.SCOPE_VIEW,))
         self.assertEqual(status, 400)
 
+    def test_export_csv_every_level(self):
+        """CSV export of each level (0.5.1: level=system answered 500, IndexError on the entity "sys")."""
+        t1 = int(time.time()) + 1
+        rng = "&from={}&to={}".format(t1 - 300, t1)
+        expect = {"system": ("epoch,time,cpu_pct_min,", None),
+                  "apps": ("epoch,time,app,name,procs_min,", ",snap:alpha,alpha,"),
+                  "processes": ("epoch,time,app,process,pid,name,service,cpu_pct_min,", ",snap:alpha,"),
+                  "threads": ("epoch,time,app,thread,pid,tid,name,cpu_pct_min,", ",snap:alpha,")}
+        for level, (header, row_part) in expect.items():
+            status, data, res = self.req("GET", self.api + "/export?format=csv&level=" + level + rng,
+                                         scopes=(config.SCOPE_VIEW,), raw=True)
+            self.assertEqual(status, 200, level)
+            self.assertTrue(res.getheader("Content-Type").startswith("text/csv"), level)
+            lines = data.decode().splitlines()
+            self.assertTrue(lines[0].startswith(header), (level, lines[0]))
+            self.assertGreater(len(lines), 1, level + ": no data rows")
+            width = len(lines[0].split(","))
+            for line in lines[1:]:
+                self.assertEqual(len(line.split(",")), width, (level, line))
+                if row_part:
+                    self.assertIn(row_part, line, level)
+
     def test_appdata_endpoints(self):
         status, _ = self.req("POST", self.api + "/appdata/save", {"phase": "save", "id": "t"})
         self.assertEqual(status, 204)

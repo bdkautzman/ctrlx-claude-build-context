@@ -4,6 +4,12 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+## 0.5.2 (2026-12-12)
+
+- **Fix: the CSV export of the system level answered HTTP 500** (`IndexError` in `queries.export`: the id columns of
+  every level were built for each row, and the system entity `sys` has no app part; KNOWN-ISSUES 29). JSON and the
+  other levels were not affected. New unit test exports every level as CSV.
+
 ## 0.5.1 (2026-12-11)
 
 - `www/kit.js` from template Unreleased (gotchas #133): the connection dialog and the required login no longer close

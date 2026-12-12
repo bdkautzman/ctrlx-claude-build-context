@@ -22,6 +22,18 @@ class QueryError(ValueError):
     pass
 
 
+def _id_cells(level, entity, info):
+    """The CSV id columns of one entity row, built for its level only (the system entity "sys" has no parts)."""
+    parts = entity.split(".")
+    if level == "apps":
+        return [parts[-1], info.get("name", "")]
+    if level == "processes":
+        return [parts[1], parts[-1], info.get("pid", ""), info.get("name", ""), info.get("service", "")]
+    if level == "threads":
+        return [parts[1], parts[-1], info.get("pid", ""), info.get("tid", ""), info.get("name", "")]
+    return []
+
+
 class Queries:
     def __init__(self, history, collector, events, medium, store):
         self.history = history
@@ -168,11 +180,5 @@ class Queries:
                     cells += ["" if c is None or c[k][i] is None else c[k][i] for k in range(3)]
                 if not any(x != "" for x in cells):
                     continue
-                parts = entity.split(".")
-                ids = {"system": [], "apps": [parts[-1], info.get("name", "")],
-                       "processes": [parts[1], parts[-1], info.get("pid", ""), info.get("name", ""),
-                                     info.get("service", "")],
-                       "threads": [parts[1], parts[-1], info.get("pid", ""), info.get("tid", ""),
-                                   info.get("name", "")]}[level]
-                w.writerow([int(t), local_time(t)] + ids + cells)
+                w.writerow([int(t), local_time(t)] + _id_cells(level, entity, info) + cells)
         return buf.getvalue().encode("utf-8"), "text/csv"
