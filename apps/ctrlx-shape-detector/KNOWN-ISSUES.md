@@ -168,7 +168,8 @@ the System Analyzer (5 s samples; app CPU in % of one core). Both CPUs: the app 
   the operate role, a long run (hours), the camera unplugged, mirrored parts and gray-value patterns with the real camera.
 * 0.2.0 UI features (12): zoom, circle / polygon areas, Delete key, the list of drawn items, colors, column chooser,
   the edit pen, one object per result row, sortable tables and the Upload dialog were tested only locally
-  (`ui_scenario.py`, simulated camera, as admin / operator / reader, also narrow); on the devices only the pages'
+  (`ui_scenario.py`, simulated camera, 1400 px wide, as admin / operator / reader; `--narrow` only adds one
+  picture of the start page; 2026-12-23 the column chooser and the area tool also looked at 390 px wide); on the devices only the pages'
   first view (`ui_check --device`) and the export / import routes (12). Circle and polygon patterns were not taught
   from the real camera yet.
 * The paper was not moved or turned by hand: rotation was tested by turning the camera picture in software (7).

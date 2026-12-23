@@ -41,8 +41,8 @@ for now (see "RAM").
   counters, **Reconnect**). A click on a result row shows only that object on the picture (again, or **Show all**:
   all of them; with continuous detection the selection follows the same part). The pen next to a pattern's name
   (configure) opens it in the editor.
-* **Patterns** (the library): thumbnail, name, method, symmetry, angle range, sizes, min. score - **Columns** chooses
-  more (color, area, polarity, edge contrast, mirrored, max. objects, search region, mask strokes, edge points,
+* **Patterns** (the library): thumbnail, name, method, symmetry, angle range, sizes, min. score - the gear at
+  the right end of the title row chooses more columns (color, area, polarity, edge contrast, mirrored, max. objects, search region, mask strokes, edge points,
   changed; kept in the browser). The check boxes choose the patterns a detection looks for (none checked = all;
   setting `detection.patterns`, configure). **Download** (view) saves all patterns as one JSON file with their
   pictures; **Upload…** (configure) loads such a file: a pattern with the same name is replaced (its number stays),
@@ -51,10 +51,11 @@ for now (see "RAM").
   1. *Teach image*: **Camera** (a new picture), **Newest result**, **Upload…** (PNG/JPEG/BMP/TIFF, 8 or 16 bit).
      The mouse wheel over the picture zooms in (up to 16×); the middle mouse button or Space + drag moves the
      zoomed picture, **Fit** shows all of it.
-  2. *Area* tool, its shape from the dropdown next to it:
+  2. *Area* tool (the first button, named after its shape); the caret next to it chooses the shape:
      *Rectangle*: drag to draw it, drag inside to move, the corner / edge handles to resize, the round handle to
      turn (Shift: 5° steps) - or type X, Y, W, H, angle. *Circle*: drag from its center outwards; a point on it
-     resizes. *Polygon*: click its corners, close it with a double-click, Enter or a click on the first corner
+     resizes. *Polygon*: drag for one with five corners (a drawn rectangle or circle switched to *Polygon* gets five
+     too), or click your own corners and close it with a double-click, Enter or a click on the first corner
      (Backspace takes the last one back, Esc stops); drag a corner to move it, double-click a corner to remove it
      or a side to add one. Only the edges inside the area count. Draw it tight around the part, turned with the
      part: the area's angle becomes the part's angle, and results add the rotation found (a part taught with

@@ -2,6 +2,18 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## Unreleased
+
+The user's UI notes of 2026-12-23:
+- The column chooser of the pattern table is a gear at the right end of the title row, above the trash buttons (was a
+  *Columns* button over the table).
+- The area tool is one split button as high as its neighbors: it is named after its shape (Rectangle / Circle /
+  Polygon, was *Area*), and a narrow caret opens the choice (was a dropdown that repeated the name). Both halves
+  are highlighted while the tool is selected.
+- The polygon area has five corners: switching a drawn area to *Polygon* turns it into a pentagon in the same X / Y /
+  W / H (was the rectangle's four corners, which looked unchanged), and dragging with the Polygon tool draws one.
+  Clicking any number of own corners works as before.
+
 ## 0.2.0 (2026-12-12)
 
 The user's list of 2026-12-12:
