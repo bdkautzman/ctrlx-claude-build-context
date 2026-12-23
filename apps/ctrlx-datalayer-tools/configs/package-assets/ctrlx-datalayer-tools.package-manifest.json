@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.boschrexroth.com/ctrlx-automation/ctrlx-os/apps/package-manifest/package-manifest.v1.7.schema.json",
+  "version": "1.0.0",
+  "id": "ctrlx-datalayer-tools",
+  "scopes-declaration": [
+    {
+      "identifier": "ctrlx-datalayer-tools.web",
+      "name": "Data Layer Tools",
+      "description": "Permissions for the Data Layer Tools",
+      "scopes": [
+        {
+          "identifier": "ctrlx-datalayer-tools.web.all.r",
+          "name": "View Data Layer Tools",
+          "description": "View: search the Data Layer nodes on the ctrlX Data Layer page, state of the search index"
+        },
+        {
+          "identifier": "ctrlx-datalayer-tools.web.operate.x",
+          "name": "Operate Data Layer Tools",
+          "description": "View and operate: also refresh the search index (no settings)"
+        },
+        {
+          "identifier": "ctrlx-datalayer-tools.web.all.rw",
+          "name": "Configure Data Layer Tools",
+          "description": "View, operate and configure: also create nodes in the Key Value Database and change the settings"
+        }
+      ]
+    }
+  ],
+  "services": {
+    "proxyMapping": [
+      {
+        "name": "ctrlx-datalayer-tools.web",
+        "url": "/ctrlx-datalayer-tools",
+        "binding": "unix://{$SNAP_DATA}/package-run/ctrlx-datalayer-tools/web.sock",
+        "restricted": [
+          "/ctrlx-datalayer-tools/api"
+        ]
+      }
+    ]
+  },
+  "menus": {
+    "sidebar": [
+      {
+        "id": "ctrlx-datalayer-tools",
+        "title": "Data Layer Tools",
+        "icon": "bosch-ic-components",
+        "link": "/ctrlx-datalayer-tools/?token=${bearertoken}",
+        "target": "_blank",
+        "permissions": [
+          "ctrlx-datalayer-tools.web.all.r",
+          "ctrlx-datalayer-tools.web.operate.x",
+          "ctrlx-datalayer-tools.web.all.rw"
+        ],
+        "items": []
+      }
+    ],
+    "overview": [
+      {
+        "id": "ctrlx-datalayer-tools-overview",
+        "title": "Data Layer Tools",
+        "description": "Search and new nodes for the Data Layer page",
+        "icon": "bosch-ic-components",
+        "link": "/ctrlx-datalayer-tools/?token=${bearertoken}",
+        "target": "_blank",
+        "permissions": [
+          "ctrlx-datalayer-tools.web.all.r",
+          "ctrlx-datalayer-tools.web.operate.x",
+          "ctrlx-datalayer-tools.web.all.rw"
+        ],
+        "items": []
+      }
+    ]
+  },
+  "commands": {
+    "activeConfiguration": {
+      "save": [
+        {
+          "id": "ctrlx-datalayer-tools",
+          "subject": "Data Layer Tools settings",
+          "url": "/ctrlx-datalayer-tools/api/v1/appdata/save"
+        }
+      ],
+      "load": [
+        {
+          "id": "ctrlx-datalayer-tools",
+          "subject": "Data Layer Tools settings",
+          "url": "/ctrlx-datalayer-tools/api/v1/appdata/load"
+        }
+      ]
+    }
+  },
+  "configuration": {
+    "appDirectories": [
+      {
+        "name": "ctrlx-datalayer-tools",
+        "description": "Data Layer Tools",
+        "icon": "bosch-ic-components",
+        "copyOnLoad": true,
+        "writeProtected": false
+      }
+    ],
+    "appPrivateFiles": [
+      "^ctrlx-datalayer-tools/.*\\.tmp$"
+    ]
+  },
+  "uiExtensions": {
+    "header": [
+      {
+        "order": 200,
+        "src": "/ctrlx-datalayer-tools/header.js",
+        "tag": "ctrlx-datalayer-tools-header"
+      }
+    ]
+  }
+}

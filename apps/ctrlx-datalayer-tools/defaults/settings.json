@@ -1,0 +1,24 @@
+{
+  "settingsVersion": 1,
+  "general": {
+    "logLevel": "INFO",
+    "heartbeatIntervalMs": 1000
+  },
+  "index": {
+    "refreshMinutes": 10,
+    "maxNodes": 50000,
+    "exclude": [
+      "devices/remotes"
+    ]
+  },
+  "style": {
+    "accent": "#007bc0",
+    "panel": "#ffffff",
+    "text": "#1f2328",
+    "panelDark": "#1c2128",
+    "textDark": "#e6e8eb"
+  },
+  "access": {
+    "anonymousView": false
+  }
+}

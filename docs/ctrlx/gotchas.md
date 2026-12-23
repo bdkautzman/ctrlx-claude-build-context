@@ -51,7 +51,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
 - **Data Layer**: #28 CLIENT_NOT_CONNECTED at the first start · #39 sharing = remote connection · #40 remote never comes
   up · #41 remote to the device itself · #43 read-only before type mismatch · #44 ctrlX OS 3.6 node layout · #50 rejected
   write changed the value · #65 command node that rejects a value · #77 remote after a clock change · #78 result
-  names differ per API · #79 client: JSON, metadata, bulk · #126 bulk read at a broker restart: "OK" with no value · #80 KVD restarts on `nodes.json` changes · #81 WebDAV
+  names differ per API · #79 client: JSON, metadata, bulk · #137 controls in Bosch's own pages (header extension) · #126 bulk read at a broker restart: "OK" with no value · #80 KVD restarts on `nodes.json` changes · #81 WebDAV
   ignores `If-Match` · #83 `array-of-<type>` · #86 ctrlX OS 3.6 without `system/info` · #87 empty KVD value · #88
   wildcard provider node · #90 write cost · #111 PLC types: exact node type needed · #124 PLC variables as nodes: structs, types
   · #127 every provider read leaked a native variant (`frees_request`)
@@ -1083,3 +1083,10 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     measures the geometry without the stroke, so a horizontal or vertical straight line has height 0 (width 0) and
     is never "visible", however thick its stroke. Fix in the scenario: `wait_for(state="attached")` for such
     elements (or check them with `count()`); a test drawing a diagonal or curved line doesn't hit it.
+137. **An app can add controls to Bosch's own pages: `uiExtensions.header`** (ctrlX OS 4.6, COREvirtual 2026-12-15, X7
+    2026-12-23). The shell of every Bosch page (`/`, `/automationcore/...`) reads all manifests and per entry appends a
+    `<script type="module" src>` to the body and an element `tag` to `#pluginContainer` in the header: no iframe, same
+    origin, the user's token in `sessionStorage["idm_token"]`. So it runs with that user's rights on every page. An entry has only `order`, `src`, `tag` - no
+    `permissions`: check the page path and the token's scopes in the script. The Data Layer page has no Shadow DOM
+    (`dl-command-bar`, `dl-tree-view`) and opens a node with `/automationcore/datalayer?nodepath=a%2Fb` (decodes `%2F` only;
+    not documented). Bosch's element names can change: have a fallback. Example: `apps/ctrlx-datalayer-tools/www/header.js`.
