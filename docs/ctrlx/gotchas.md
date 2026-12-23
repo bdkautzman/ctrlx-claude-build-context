@@ -38,7 +38,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   20-40x slower; `ui_check --device` to it fails through the proxy
 - **Web UI, reverse proxy, roles, widget**: #9 permission check · #35 "Set" wrote the old value back · #38 no proxy
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
-  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments ·
+  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #139 traceback in the Logbook when a page is closed · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments ·
   #128 uPlot draw hook drawn dashed · #133 a prevented `cancel` doesn't keep a modal `<dialog>` open
 - **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab · #136 a straight SVG line is never "visible" ·
   #56 time-out during a build · #60 page speed in the VM · #114 setup stops on a fresh VM · #125 page.route gets no
@@ -1114,3 +1114,11 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     Benchmark with the snap's own environment: with `MALLOC_MMAP_THRESHOLD_` (#105) the same code took 138 instead of
     121 ms on the X7, because every array from 1 MiB on is fetched from the system again (`ru_minflt` counts it).
     How to compare two versions: the same input for both, many pictures × options, and a control that must differ.
+139. **`BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook: the browser closed the page while it loaded**
+    (2026-12-23, ctrlx-barcode-reader 0.5.2 on the X3 with 50 thumbnails, `ui_check.py --device`; the template's
+    `web_server.py` and every app made from it). Harmless, but one traceback per request still on its way. 60 clients that
+    left in the middle wrote 240 log entries, also from outside of the routes (`socketserver` prints a traceback on stderr
+    when reading the request line or answering a 401/404 fails). Catching the two exceptions around the routes (as
+    ctrlx-system-analyzer does) also hides a connection the *app* lost (PLC, camera): no log entry and no answer. Fix in
+    the template: rfile / wfile are wrapped, only their errors become `ClientGone`, and the server's `handle_error` stays
+    quiet for it. Test without a browser or a race: `socket.socketpair()`, send the request, close, run the handler.

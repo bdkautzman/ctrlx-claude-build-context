@@ -54,7 +54,7 @@ Update 2026-12-10: 0.5.0 on the X7 (camera 192.168.1.18 not reachable that night
 | 34 | Download enabled for about a second after picking an older read in the history (the PNG of the newest read) | fixed in 0.5.1 (2026-12-11) | - |
 | 35 | Version 0.5.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 35 |
 | 36 | Version 0.5.2 on the X3 (2026-12-23) | smoke test OK, retry tested with provoked losses; X7 open | see 36 and 26 |
-| 37 | A page closed while it loads the history's thumbnails: a `BrokenPipeError` traceback per image in the Logbook | **open**, harmless (log only) | see 37 |
+| 37 | A page closed while it loads the history's thumbnails: a `BrokenPipeError` traceback per image in the Logbook | harmless (log only); fixed in the template, **open** in this app | see 37 |
 
 ## 1. Software trigger of the STC-MCS500POE produces no frame (open)
 
@@ -650,12 +650,12 @@ The retry with real losses: 26. The camera was borrowed from the shape detector;
 added) and the Basler released (control register free).
 Not done: the X7 (amd64 snap), configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
 
-## 37. Traceback in the Logbook when a page closes while images load (open, 2026-12-23)
+## 37. Traceback in the Logbook when a page closes while images load (fixed in the template 2026-12-23, not in this app yet)
 
 Seen on the X3 with 0.5.2 during `ui_check.py --device x3`, which opens the page and closes it about a second later, with 50 reads in the
 history: `web: Unhandled error for GET .../api/v1/images/142/thumb` with a `BrokenPipeError` traceback for each image still on its way.
 The browser was gone, so nothing is lost; the app keeps running. `web_server.py` did not change in 0.5.2, and the template and the other
-apps have the same `_dispatch`: a fix (a closed connection is no error, log it at debug level) belongs into the template.
+apps have the same `_dispatch`. Fixed in the template's `web_server.py` (`ClientGone`, gotchas #139); this app needs the same change.
 
 ## Diagnostics (how the findings were made)
 
