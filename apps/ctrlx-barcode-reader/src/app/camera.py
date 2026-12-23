@@ -74,6 +74,10 @@ class CameraError(Exception):
     pass
 
 
+class IncompleteImageError(CameraError):
+    """The image arrived with packets missing (lost on the network); the next one is usually complete."""
+
+
 def port_reserved(port):
     return port in RESERVED_PORTS or any(lo <= port <= hi for lo, hi in RESERVED_RANGES)
 
@@ -466,7 +470,7 @@ class Camera:
             status = buf.get_status()
             if status != ar.BufferStatus.SUCCESS:
                 self._image_failed()
-                raise CameraError("image incomplete: {}".format(status.value_nick))
+                raise IncompleteImageError("image incomplete: {}".format(status.value_nick))
             if self._images_since_failure is not None:
                 self._images_since_failure += 1
             frame_id = buf.get_frame_id()

@@ -43,7 +43,7 @@ Update 2026-12-10: 0.5.0 on the X7 (camera 192.168.1.18 not reachable that night
 | 23 | Long-term impact of the workarounds | analysis, 2026-11-04 | - |
 | 24 | Version 0.2.0 on the devices | measurements, 2026-11-04 | - |
 | 25 | A stream port reserved by ctrlX cut the image stream | fixed in 0.2.0 | - |
-| 26 | Camera region on the X3: about 1 image in 100 fails | **open** | check `result/ok`, read again |
+| 26 | Camera region on the X3: about 1 image in 100 fails | worked around in 0.5.2 (not tested on a device yet), cause **open** | taken again up to 2 times, see 26; check `result/ok` |
 | 27 | One HTTP 502 during a Reconnect loop | not repeated | - |
 | 28 | Save and load with ctrlX configurations | tested on the X3, 2026-11-05 | - |
 | 29 | Camera cable pull: recovers by itself, but `camera/state` lags several seconds | recovery tested on the X7, 2026-11-05; lag **open** | check `result/ok` and `camera/error` |
@@ -236,8 +236,12 @@ user first; candidate: extend `tools/foss_from_prime.py` with wheel license file
 
 ## 19. Not tested yet
 
-Updated 2026-11-14; results in 24, 28 and 29.
+Updated 2026-12-23; results in 24, 28 and 29.
 
+* **0.5.2 on a device**: not installed yet (2026-12-23: first neither CORE reachable, then the X3 and the camera in use for the shape
+  detector's test; clean amd64 + arm64 snaps are built, snap check 0 errors). Open: the smoke test, and a real incomplete image
+  taken again (26) - whether the STC-MCS500POE starts the next acquisition right after an incomplete one, and what a lost image costs.
+  To provoke losses: the X3 with a camera region (0.3-1.1 %), or `camera.packetDelayUs` 20 (the worst value in 2: 3 of 6 images lost).
 * **The anonymous view and the user button** (template 0.8.0, 2026-11-15, in 0.4.0): unit tests (`AnonymousViewTest`)
   and `ui_check` admin + `--role reader` locally only - not through the device's reverse proxy, where `/public/v1` is
   unrestricted, and not through IXON.
@@ -481,11 +485,30 @@ The app kept the rejected stream object until a good port was found. Dropping a 
 Reproduced on the X7: two streams, the first dropped afterwards: port register 0, no frames; first dropped before the next is created: frames arrive. The reserved range is ~3.5 % of the ports the OS
 hands out, so this hit about 1 in 30 camera opens since 0.1.0, and cost 3 failed reads (9 s) until the app reopened the camera. Gotchas #106.
 
-## 26. Camera region on the X3: about 1 image in 100 fails (open, 2026-11-04)
+## 26. Camera region on the X3: about 1 image in 100 fails (2026-11-04; worked around in 0.5.2, cause open)
 
-With a camera region the X3 loses whole images: 1 of 289, 5 of 1291, 4 of 364 (0.3-1.1 %), with `image incomplete: timeout`, the packets of about one frame missing. The read ends with an error result, the next one works.
+With a camera region the X3 loses whole images: 1 of 289, 5 of 1291, 4 of 364 (0.3-1.1 %), with `image incomplete: timeout`, the packets of about one frame missing. The read ended with an error result (until 0.5.1), the next one worked.
 It doesn't depend on the read rate: the last run was at 1.5 reads/s (600 ms exposure), with 60 µs delay. On full frames the X3 lost 1 image in 8850; the X7 lost none with a region (over 580 reads) or on full frames (31395). Cause unknown. A PLC should
 check `result/ok` and read again. Open: test smaller and larger regions, 40 against 100 µs, `packet-timeout` and `frame-retention` of the Aravis stream.
+
+**Since 0.5.2 (2026-12-23, user's request) an incomplete image is taken again** within the same read, as in ctrlx-shape-detector 0.3.1
+(its KNOWN-ISSUES 18):
+
+* Up to 2 times (`IMAGE_RETRIES` in `reader.py`), not once: the shape detector's test on the X3 with a Basler lost 2 of 184 images,
+  one after the other.
+* Taken again: reads from the page, the PLC and continuous reading. Not taken again: live images (the next one comes anyway),
+  `no image within ... ms` (it already waited the whole timeout) and camera errors that last.
+* Every lost image counts in `camera/failures`; `imageRetries` in the result says how many came before the one that was used, `grab-ms`
+  includes them. A read that loses all three ends with the error, `imageRetries` 0 and no `grabMs`; it counts as one error in a
+  row, three such reads reopen the camera, as before.
+* The second loss within 20 images still raises the automatic packet delay by one step (2), so the third try already runs with it.
+* Caveat for moving parts: the image used is later than the trigger (README "Incomplete images").
+* Cost: exposure and transfer of the lost image plus Aravis' wait for its missing packets (`frame-retention`, default 100 ms, not changed by
+  the app). Expected from that, not measured with this camera; the shape detector measured 168-170 ms per lost image (Basler, X3).
+* Not shown on the page: only the *failed* counter of the camera card goes up. The page has no warnings in a result.
+* Tested: unit tests with scripted losses (`test_reader.py`, `test_camera.py::GrabTest`); the reader with Aravis' fake camera and buffers
+  reported as `timeout`, `singleframe` and `trigger`: 0-3 losses in a row, one result per read, `failures` counted.
+  **Open**: a real loss on a device (19).
 
 ## 27. One HTTP 502 during a Reconnect loop (not repeated, 2026-11-04)
 

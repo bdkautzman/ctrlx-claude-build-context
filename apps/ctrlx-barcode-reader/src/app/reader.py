@@ -13,6 +13,8 @@ trigger = false (if the read came from it), then busy. result/json holds the who
 A read while the camera is down tries to open it once; if that fails the read ends with an error result,
 so every PLC request gets an answer. The camera is reopened after settings changes that need it,
 after "control lost" and after MAX_CAMERA_ERRORS failed reads in a row.
+
+An image with lost network packets is taken again within the same read, up to IMAGE_RETRIES times (KNOWN-ISSUES.md 26).
 """
 
 import collections
@@ -24,7 +26,7 @@ import time
 
 from app import camera as camera_mod
 from app import imaging
-from app.camera import Camera, CameraError
+from app.camera import Camera, CameraError, IncompleteImageError
 from app.datalayer_nodes import ReaderBusyError
 from app.decoder import Decoder
 
@@ -34,6 +36,7 @@ MAX_QUEUE = 4
 LIVE_HOLD_S = 5.0
 RECONNECT_S = (1, 2, 5, 10, 20, 30)
 MAX_CAMERA_ERRORS = 3
+IMAGE_RETRIES = 2              # an incomplete image is taken again up to this many times
 THUMB_WIDTH = 192
 REOPEN_KEYS = ("source", "address", "pixelFormat", "acquisition", "packetSize", "packetDelayUs", "buffers")
 EXPOSURE_KEYS = ("exposureUs", "exposureAuto", "gain", "gainAuto")
@@ -341,27 +344,49 @@ class Reader:
             self._camera = None
             self._update_cam(state="disconnected", info={}, stats={})
 
-    def _grab(self):
+    def _grab(self, retries=IMAGE_RETRIES):
+        """A complete image -> imaging.Frame, CameraError. An incomplete one (packets lost on the network) is taken again
+        up to `retries` times; each lost image counts in `failures`. Other camera errors are not tried again: they
+        last (no camera) or already took the whole image timeout."""
         s = self._settings
         if self._camera is None and not self._open_camera():
             raise CameraError("camera not connected: {}".format(self._cam.get("error") or "unknown error"))
-        try:
-            frame = self._camera.grab(s["camera"]["timeoutMs"])
-        except CameraError as exc:
-            self._errors_in_row += 1
-            self._update_cam(failures=self._cam["failures"] + 1, error=str(exc), stats=self._camera.stats(),
-                             info=dict(self._camera.info))
-            if self._errors_in_row >= MAX_CAMERA_ERRORS:
-                self._reopen = True
-            raise
+        t0 = time.monotonic()
+        lost = 0
+        while True:
+            try:
+                frame = self._camera.grab(s["camera"]["timeoutMs"])
+                break
+            except IncompleteImageError as exc:
+                if lost >= retries or self._stop.is_set() or self._camera.control_lost.is_set():
+                    self._grab_failed(exc)
+                    raise
+                lost += 1
+                log.debug("%s - taken again (%d of %d)", exc, lost, retries)
+                self._update_cam(failures=self._cam["failures"] + 1, stats=self._camera.stats(),
+                                 info=dict(self._camera.info))
+            except CameraError as exc:
+                self._grab_failed(exc)
+                raise
+        frame.retries = lost
+        if lost:
+            frame.grab_ms = (time.monotonic() - t0) * 1000.0      # with the lost ones
         self._errors_in_row = 0
         self._update_cam(frames=self._cam["frames"] + 1, error=None, stats=self._camera.stats())
         return frame
 
+    def _grab_failed(self, exc):
+        """No image for this read; several reads in a row: the camera is opened again."""
+        self._errors_in_row += 1
+        self._update_cam(failures=self._cam["failures"] + 1, error=str(exc), stats=self._camera.stats(),
+                         info=dict(self._camera.info))
+        if self._errors_in_row >= MAX_CAMERA_ERRORS:
+            self._reopen = True
+
     def _do_live(self):
         s = self._settings
         try:
-            frame = self._grab()
+            frame = self._grab(retries=0)              # the next live image comes soon anyway
         except CameraError as exc:
             log.debug("Live image failed: %s", exc)
             return
@@ -409,6 +434,7 @@ class Reader:
             "durationMs": round((time.monotonic() - req.created) * 1000.0, 1),
             "grabMs": round(frame.grab_ms, 1) if frame is not None else None,
             "decodeMs": round(decode_ms, 1),
+            "imageRetries": frame.retries if frame is not None else 0,
             "timestamp": _iso(epoch),
             "epoch": epoch,
             "error": error,
@@ -443,10 +469,11 @@ class Reader:
         req.result = result
         req.done.set()
         log.log(logging.INFO if req.source != "continuous" else logging.DEBUG,
-                "Read %d (%s%s): %s in %.0f ms", seq, req.source,
+                "Read %d (%s%s): %s in %.0f ms%s", seq, req.source,
                 " #{}".format(req.request_id) if req.request_id else "",
                 error or ", ".join("{} {!r}".format(c["format"], c["text"]) for c in codes) or "no code",
-                result["durationMs"])
+                result["durationMs"],
+                " - {} incomplete image(s) taken again".format(result["imageRetries"]) if result["imageRetries"] else "")
 
     def _publish(self, result, req, busy):
         if self.registry is None:
@@ -454,7 +481,7 @@ class Reader:
         codes = [{"format": c["format"], "text": c["text"], "corners": c["corners"]} for c in result["codes"]]
         first = codes[0] if codes else {"format": "", "text": ""}
         summary = {k: result[k] for k in ("sequence", "requestId", "source", "ok", "count", "durationMs", "grabMs",
-                                          "decodeMs", "timestamp", "error")}
+                                          "decodeMs", "imageRetries", "timestamp", "error")}
         summary["codes"] = codes
         for name, value in (("result/source", result["source"]), ("result/ok", result["ok"]),
                             ("result/count", result["count"]), ("result/text", first["text"]),
