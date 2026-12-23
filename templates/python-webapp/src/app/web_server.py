@@ -327,6 +327,9 @@ def _make_handler(store, datalayer):
                 self._problem(exc.status, "Upload rejected", str(exc))
             except ValueError as exc:
                 self._problem(400, "Bad request", str(exc))
+            except ConnectionError:                  # the browser cancelled the request (a newer search, page left)
+                log.debug("%s %s: the client is gone", method, path)
+                self.close_connection = True
             except Exception:
                 log.exception("Unhandled error for %s %s", method, path)
                 self._problem(500, "Internal error")

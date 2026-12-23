@@ -10,18 +10,21 @@
 // rexroth-automationcore 4.6, not an interface: when an update renames it, or it is too narrow, the same controls open
 // in a panel below an icon in the page header instead.
 //
-// Opening a node uses the page's own ?nodepath= (also internal). It only decodes %2F, so an address with other special
-// characters goes through the page's stored "last node" - which is what ?nodepath= sets, too.
+// Opening a node works like the toolbar's pen ("Navigate to address"): the script fills in the page's own dialog, kept
+// invisible, so the page moves to the node without loading again. If that doesn't work (an update changed the dialog, or
+// the toolbar is not there), the page is loaded with ?nodepath= instead (also internal). That only decodes %2F, so an
+// address with other special characters goes through the page's stored "last node" - which is what ?nodepath= sets, too.
 
 const APP = "ctrlx-datalayer-tools";
 const API = "/" + APP + "/api/v1";
 const PAGE = "/automationcore/datalayer";
-const TOOLBAR = "dl-command-bar .filler";
+const BAR = "dl-command-bar", TOOLBAR = BAR + " .filler";
+const PEN_DIALOG = "rexroth-path-input-dialog", TREE_TOP = "dl-tree-view mat-tree > mat-nested-tree-node";
 const PAGE_STORE = "ctrlx.rexroth-datalayer";
 const SCOPES = { "rexroth-device.all.rwx": 3, [APP + ".web.all.rw"]: 3, [APP + ".web.operate.x"]: 2, [APP + ".web.all.r"]: 1 };
 const CHECK_MS = 500;
 const GRACE_MS = 5000;                     // the page builds its toolbar after its first requests
-const PLACE_WIDTH = 300, KEEP_WIDTH = 240; // px of free toolbar space to move in / to stay
+const PLACE_WIDTH = 250, KEEP_WIDTH = 230; // px of free toolbar space to move in / to stay
 const TYPES = ["bool8", "int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "float32", "float64",
   "string", "arbool8", "arint8", "aruint8", "arint16", "aruint16", "arint32", "aruint32", "arint64", "aruint64",
   "arfloat32", "arfloat64", "arstring"];
@@ -42,8 +45,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .search input { width: 100%; height: 36px; padding: 0 10px 0 34px; border: 1px solid #8a9097; background: #fff; }
 .new { flex: none; height: 36px; padding: 0 14px; border: 1px solid #007bc0; background: #fff; color: #007bc0;
   cursor: pointer; white-space: nowrap; }
-.new:hover:not(:disabled) { background: #d1e4ff; }
-.new:disabled { border-color: #c1c7cc; color: #71767c; cursor: default; }
+.new:hover { background: #d1e4ff; }
 .list { position: absolute; right: 0; top: 40px; width: max(100%, min(560px, 80vw)); max-height: 60vh; overflow: auto;
   background: #fff; border: 1px solid #c1c7cc; box-shadow: 0 4px 16px rgba(0,0,0,.25); z-index: 1000; }
 .panel .list { position: static; width: 100%; box-shadow: none; margin-top: 8px; }
@@ -63,7 +65,6 @@ label.wide, .wide { grid-column: 1 / -1; }
 label input:not([type=checkbox]), select { width: 100%; height: 38px; padding: 0 10px; font-size: 1.1em;
   border: 1px solid #8a9097; background: #fff; }
 label.check { display: flex; align-items: center; gap: 8px; }
-.note { margin: 0; font-size: .85em; color: #525960; }
 .error { margin: 0; color: #c00; white-space: pre-line; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .actions button { height: 40px; padding: 0 20px; border: 1px solid #007bc0; background: #fff; color: #007bc0; cursor: pointer; }
@@ -122,7 +123,78 @@ function pageStore() {
   try { return JSON.parse(localStorage.getItem(PAGE_STORE)) || {}; } catch (e) { return {}; }
 }
 
-function openNode(address) {
+const crumbs = () => [...document.querySelectorAll(BAR + " bci-breadcrumb")].map((b) => b.textContent.trim()).join("/");
+
+// What the page shows now; the last node too, as it shortens long paths in the toolbar ("a/…/y/z").
+const shown = () => crumbs() + "\n" + (pageStore().lastTreeNode || "");
+
+function isOpen(address) {
+  const [head, tail] = crumbs().split("/…/"), store = pageStore();
+  return (tail === undefined ? head === address : address.startsWith(head + "/") && address.endsWith("/" + tail))
+    && (store.expandTree === false || store.lastTreeNode === address);
+}
+
+async function until(test, ms) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((done) => setTimeout(done, 25))) {
+    const found = test();
+    if (found) return found;
+  }
+  return null;
+}
+
+// The pen's dialog with this address, as a user would do it. False: the dialog is not as expected.
+async function penDialog(address) {
+  const pen = document.querySelector(BAR + " .btnNavigate mat-icon");
+  if (!pen) return false;
+  const hide = el("style", { text: ".cdk-overlay-container { opacity: 0 !important; }" });
+  document.head.append(hide);
+  try {
+    pen.click();
+    const input = await until(() => document.querySelector(PEN_DIALOG + " #urlInput"), 2000);
+    const ok = input && document.querySelector(PEN_DIALOG + " button[bciprimarybutton]");
+    if (!ok) return false;
+    input.value = address;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    ok.click();
+    return !!await until(() => !document.querySelector(PEN_DIALOG), 2000);
+  } finally { hide.remove(); }
+}
+
+let opening = false;
+
+const inTree = (name) => [...document.querySelectorAll(TREE_TOP)].some((node) => {
+  const text = node.querySelector(".datalayer-tree-node > span, .datalayer-tree-element > span");
+  return !!text && text.textContent.trim() === name;
+});
+
+function press(button) {
+  const icon = document.querySelector(BAR + " " + button + " mat-icon");
+  if (icon) icon.click();
+}
+
+async function openNode(address) {
+  if (opening || isOpen(address)) return;
+  opening = true;
+  try {
+    const top = address.split("/")[0];
+    if (!inTree(top)) {                              // a new branch: only Refresh at Home reads the top level again
+      press(".btnHome");
+      await until(() => !crumbs(), 1000);
+      press("#btnRefresh");
+      await until(() => inTree(top), 4000);
+    }
+    const before = shown();
+    for (let i = 0; i < 5; i++) {                    // the page ignores the address while it still reads nodes
+      if (!await penDialog(address)) break;
+      if (await until(() => shown() !== before, 1600)) return;      // there, or as far as the page finds it
+    }
+    loadNode(address);
+  } catch (e) {
+    loadNode(address);
+  } finally { opening = false; }
+}
+
+function loadNode(address) {
   if (/^[\w\-.~/]+$/.test(address)) {
     location.assign(PAGE + "?nodepath=" + address.replaceAll("/", "%2F"));
     return;
@@ -139,7 +211,8 @@ class Tools {
     this.input = el("input", { type: "search", placeholder: "Search nodes", role: "combobox", autocomplete: "off",
       "aria-label": "Search Data Layer nodes", "aria-expanded": "false", "aria-controls": "list", "aria-autocomplete": "list" });
     this.list = el("div", { id: "list", class: "list", role: "listbox", "aria-label": "Nodes found", hidden: true });
-    this.create = el("button", { type: "button", class: "new", text: "New node", hidden: true });
+    this.create = el("button", { type: "button", class: "new", text: "New node", hidden: true,
+      title: "Create a node in the Key Value Database" });
     this.root.append(el("style", { text: CSS }),
       el("div", { class: "bar" }, el("div", { class: "search" }, searchIcon(), this.input, this.list), this.create));
     this.selected = -1;
@@ -153,16 +226,20 @@ class Tools {
     for (const type of ["keydown", "keyup", "keypress"]) this.host.addEventListener(type, (ev) => ev.stopPropagation());
   }
 
-  // Called when the controls appear: "New node" for the configure role, if KVD is there.
+  // Called when the controls appear: "New node" only for the configure role and if the KVD app runs.
   async prepare() {
-    this.create.hidden = level() < 3;
-    if (this.create.hidden) return;
+    this.create.hidden = true;
+    if (level() < 3) return;
     try {
-      const kvd = await api("GET", "/kvd");
-      this.create.disabled = !kvd.available;
-      this.create.title = kvd.available ? "Create a node in the Key Value Database"
-        : "Needs the Key Value Database app (rexroth-kvd)";
-    } catch (e) { this.create.disabled = true; this.create.title = e.message; }
+      this.create.hidden = !(await api("GET", "/kvd")).available;
+    } catch (e) { /* stays hidden */ }
+  }
+
+  open(address) {
+    this.close();
+    this.input.blur();
+    if (this.onOpen) this.onOpen();
+    openNode(address);
   }
 
   close() {
@@ -198,7 +275,7 @@ class Tools {
       const row = el("div", { class: "hit", role: "option", id: "hit-" + i, "aria-selected": "false" },
         el("b", { text: address.slice(cut + 1) }), el("span", { text: cut < 0 ? "top level" : address.slice(0, cut) }));
       row.address = address;
-      row.addEventListener("click", () => openNode(address));
+      row.addEventListener("click", () => this.open(address));
       row.addEventListener("mousemove", () => { if (this.selected !== i) this.select(i, false); });
       return row;
     });
@@ -206,7 +283,7 @@ class Tools {
     if (!index.ready) info = index.error ? "Search is not ready: " + index.error : "Reading the Data Layer, try again in a moment.";
     else if (!total) info = "No node found among " + index.nodes.toLocaleString() + ".";
     else if (total > items.length) info = items.length + " of " + total.toLocaleString() + " found. Add a word to narrow it down.";
-    if (index.ready && index.truncated) info += " The index is not complete (setting “Most nodes”).";
+    if (index.ready && index.truncated) info += " The index is not complete (index.maxNodes in the app's settings.json).";
     if (info) rows.push(el("div", { class: "info", text: info.trim() }));
     return rows;
   }
@@ -229,7 +306,7 @@ class Tools {
     else if (this.list.hidden || !hits.length) return;
     else if (ev.key === "ArrowDown") { ev.preventDefault(); this.select((this.selected + 1) % hits.length); }
     else if (ev.key === "ArrowUp") { ev.preventDefault(); this.select((this.selected - 1 + hits.length) % hits.length); }
-    else if (ev.key === "Enter" && hits[this.selected]) { ev.preventDefault(); openNode(hits[this.selected].address); }
+    else if (ev.key === "Enter" && hits[this.selected]) { ev.preventDefault(); this.open(hits[this.selected].address); }
   }
 
   dialog() {
@@ -249,7 +326,6 @@ class Tools {
     const variableOnly = [field("Type", type), field("Initial value", value), field("Unit", unit), field("Read-only", readOnly, "check")];
     const form = el("form", { novalidate: "" }, field("Address", address, "wide"), field("Kind", nodeClass), ...variableOnly,
       field("Description", description, "wide"),
-      el("p", { class: "note wide", text: "The Key Value Database restarts to add the node: all its nodes are unavailable for about a second." }),
       error, el("div", { class: "actions wide" }, cancel, submit));
     const dialog = el("dialog", { "aria-labelledby": "new-title" }, el("h2", { id: "new-title", text: "New node" }), form);
     let busy = false;
@@ -266,6 +342,9 @@ class Tools {
       try {
         const node = await api("POST", "/nodes", { address: address.value, nodeClass: nodeClass.value, type: type.value,
           value: value.value, unit: unit.value, description: description.value, readOnly: readOnly.checked });
+        busy = false;
+        dialog.close();
+        if (this.onOpen) this.onOpen();
         openNode(node.address);
       } catch (e) {
         error.textContent = [e.message, ...(e.details || [])].join("\n");
@@ -304,6 +383,7 @@ class HeaderExtension extends HTMLElement {
     this.icon = el("button", { type: "button", class: "icon", title: "Search Data Layer nodes",
       "aria-label": "Search Data Layer nodes", "aria-expanded": "false" }, searchIcon());
     this.panel = el("div", { class: "panel", hidden: true });
+    this.tools.onOpen = () => { this.panel.hidden = true; this.icon.setAttribute("aria-expanded", "false"); };
     this.icon.addEventListener("click", () => this.toggle(this.panel.hidden));
     this.panel.addEventListener("keydown", (ev) => { if (ev.key === "Escape") this.toggle(false); });
     root.replaceChildren(el("style", { text: CSS }), this.icon, this.panel);

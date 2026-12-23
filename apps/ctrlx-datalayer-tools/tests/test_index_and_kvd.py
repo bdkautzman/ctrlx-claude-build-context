@@ -1,6 +1,7 @@
 """Search index, KVD nodes and their routes, against a Data Layer tree in memory (helpers.FakeTree)."""
 
 import json
+import logging
 import os
 import tempfile
 import threading
@@ -210,6 +211,16 @@ class KvdTest(unittest.TestCase):
         self.assertEqual([n["address"] for n in doc["nodes"]], ["in/file", "my/node"])
         self.assertEqual(os.listdir(os.path.dirname(self.path)), ["nodes.json"])
 
+    def test_a_look_that_hangs_during_the_restart_is_repeated(self):
+        looks = []
+
+        def look():
+            looks.append(1)
+            if len(looks) == 1:
+                time.sleep(0.4)                                  # longer than the time to wait (0.3 s)
+            return len(looks) > 1
+        self.assertTrue(self.kvd._wait_for(look))
+
     def test_missed_change_is_saved_again(self):
         self.tree.missed = 1
         self.kvd.add({"address": "my/node", "type": "int8"})
@@ -228,16 +239,44 @@ class KvdTest(unittest.TestCase):
                 self.kvd.add({"address": address, "type": "int8"})
             self.assertEqual(ctx.exception.status, 409)
 
+    def test_check_at_the_start(self):
+        def check():
+            with self.assertLogs("kvd", "INFO") as logs:
+                self.kvd.on_connected()
+                for thread in threading.enumerate():
+                    if thread.name == "kvd-check":
+                        thread.join(3)
+                logging.getLogger("kvd").info("end")
+            return [r.getMessage() for r in logs.records][:-1]
+        self.kvd._found = None                                   # setUp has asked already
+        self.assertEqual(check(), ["Key Value Database app: running"])
+        self.assertEqual(check(), [])                            # connected again, nothing new
+        self.tree.addresses = {kvd.APPS_NODE + "/rexroth-plc"}
+        self.assertEqual(check(), ["Key Value Database app: not installed - no New node button"])
+
+    def test_disabled(self):
+        self.tree.addresses = {kvd.APPS_NODE + "/rexroth-kvd"}
+        self.assertEqual(self.kvd.status(), {"available": False, "installed": True})
+        with self.assertRaises(KvdError) as ctx:
+            self.kvd.add({"address": "a", "type": "int8"})
+        self.assertEqual(ctx.exception.status, 503)
+
+    def test_restarting_is_not_disabled(self):
+        self.tree.addresses = {kvd.APPS_NODE + "/rexroth-kvd"}
+        self.kvd._apply_timeout_s = 3
+        threading.Timer(0.3, self.tree.addresses.add, ("kvd/db",)).start()
+        self.assertEqual(self.kvd.status(), {"available": True, "installed": True})
+
     def test_not_installed(self):
         self.tree.addresses = {"plc/x"}
-        self.assertEqual(self.kvd.status(), {"available": False, "running": False})
+        self.assertEqual(self.kvd.status(), {"available": False, "installed": False})
         with self.assertRaises(KvdError) as ctx:
             self.kvd.add({"address": "a", "type": "int8"})
         self.assertEqual(ctx.exception.status, 409)
-        self.tree.addresses = {kvd.KVD_APP_NODES[0]}
-        self.assertEqual(self.kvd.status(), {"available": True, "running": False})
+        self.tree.addresses = {kvd.APPS_NODE + "/rexroth-plc"}
+        self.assertEqual(self.kvd.status(), {"available": False, "installed": False})
         self.holder.attach(None)
-        self.assertEqual(self.kvd.status(), {"available": False, "running": False})
+        self.assertEqual(self.kvd.status(), {"available": False, "installed": False})
 
 
 if __name__ == "__main__":

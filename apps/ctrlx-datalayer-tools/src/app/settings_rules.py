@@ -17,14 +17,13 @@ Supported rule keys:
             is normalized against the template (types, missing keys) and checked with the rules
   maxItems/minItems: maximum/minimum array length
   itemPattern: arrays of strings - regular expression every element must match
-  format:   "color" -> the web UI shows a color picker + hex field (with pattern HEX_COLOR: the COLOR rule below)
   wide:     true -> the field takes the whole row of the settings form (long texts, long drop-down entries)
   unique:   field name that must be unique within an array of objects (also used to match
             elements when restoring secrets)
   Example with items, unique, secret, pattern, maxItems: apps/ctrlx-core-connector/src/app/settings_rules.py
   ("cores", the connections to other ctrlX COREs).
 
-The web UI fetches these rules from GET <api>/settings/meta and renders matching inputs.
+This app has no settings page: change settings.json in Manage app data, or PUT <api>/settings.
 When you add a setting: add it to defaults/settings.json AND (if it has limits) here.
 
 Checks the rules can't express (syntax of an address list, cross-field checks): write a function
@@ -32,9 +31,6 @@ validate_settings(settings) -> [error messages] and pass it to SettingsStore(...
 it runs on every validation, messages start with the dotted path. Example:
 apps/ctrlx-network-scanner/src/app/settings_rules.py.
 """
-
-HEX_COLOR = r"#[0-9a-fA-F]{6}"
-COLOR = {"pattern": HEX_COLOR, "format": "color"}
 
 RULES = {
     # Format version of settings.json. Increase it (and migrate in settings_store) when you make
@@ -54,7 +50,7 @@ RULES = {
     "index.refreshMinutes": {
         "label": "Refresh every [min]", "min": 0, "max": 1440,
         "help": "How often the app browses the whole Data Layer again to find new and removed nodes. 0: only after a "
-                "start and with Refresh.",
+                "start and on request.",
     },
     "index.maxNodes": {
         "label": "Most nodes", "min": 1000, "max": 200000,
@@ -63,24 +59,5 @@ RULES = {
     "index.exclude": {
         "label": "Left out", "maxItems": 50, "itemPattern": r"[^/\s](.*[^/\s])?",
         "help": "Branches that are not searched, e.g. devices/remotes (the Data Layers of connected ctrlX COREs).",
-    },
-    # Page colors for every user of the app (GET /status "style" -> kit.js Kit.applyStyle). Page background, lines
-    # and secondary text are derived from them (kit.css). Light or dark: each browser's choice (top bar button).
-    "style": {"label": "Styling"},
-    "style.accent": dict(COLOR, label="Accent", help="Buttons, the brand mark, focus rings - in light and dark mode."),
-    "style.panel": dict(COLOR, label="Panels", help="Top bar, cards, settings. Page background, lines and secondary "
-                                                     "text are derived from Panels and Text."),
-    "style.text": dict(COLOR, label="Text"),
-    "style.panelDark": dict(COLOR, label="Panels (dark mode)",
-                            help="Panels while the page is in dark mode (the moon/sun button in the top bar)."),
-    "style.textDark": dict(COLOR, label="Text (dark mode)"),
-    # The anonymous view (user's request 2026-11-13, kit-wide 2026-11-15): web_server.py _public, README "Remote access"
-    "access": {"label": "Access"},
-    "access.anonymousView": {
-        "label": "Allow anonymous view access",
-        "help": "On: anyone who can reach this ctrlX CORE's web server - the plant network, IXON or other remote "
-                "access users - can see this app without logging in: everything a user with the view permission "
-                "sees, no settings and no changes; the page offers a login for more. Off: a page opened without the "
-                "ctrlX menu asks for a ctrlX login. Takes effect at once.",
     },
 }

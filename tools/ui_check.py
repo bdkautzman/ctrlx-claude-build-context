@@ -23,6 +23,8 @@ What it does
   2. opens the page (1400 x 860) and waits until <body data-ui-ready="true">: index.html starts with
      data-ui-ready="false", www/app.js sets "true" (Kit.ready()) when its data is shown (and "false" while it loads
      more). Pages without the attribute: load event + 3 s.
+     An app without a page of its own (only a header extension): START_PAGE = False in its tests/ui_scenario.py - nothing
+     is opened, run(ui) opens what it needs with ui.new_page(). Example: apps/ctrlx-datalayer-tools.
   3. runs run(ui) from the app's tests/ui_scenario.py (prepare(ui) before the page opens), see the template.
   4. exit 1 on JavaScript errors, console errors, HTTP responses >= 400 (unless the scenario allowed them)
      or a failing scenario. Prints the screenshots - LOOK at them: layout problems don't fail the run.
@@ -124,6 +126,10 @@ class LocalApp:
             try:
                 opener.open(self.page_url, timeout=5).read()
                 break
+            except urllib.error.HTTPError as exc:     # it answers; 404: an app without a page (START_PAGE = False)
+                if exc.code == 404:
+                    break
+                time.sleep(0.5)
             except (urllib.error.URLError, ConnectionError, OSError):
                 if time.monotonic() > deadline:
                     raise SystemExit("the app did not answer within 90 s:\n" + self.log_tail())
@@ -266,6 +272,8 @@ def main():
             os.remove(os.path.join(out, old))
     scenario = None if args.no_scenario else load_scenario(app_dir)
 
+    start_page = getattr(scenario, "START_PAGE", True)
+
     started = time.monotonic()
     timings = []
 
@@ -307,15 +315,16 @@ def main():
             try:   # any failure: report it with the page as it is, keep the screenshots so far
                 if scenario and hasattr(scenario, "prepare"):
                     scenario.prepare(ui)
-                step = "start page"
-                page.goto(app.page_url, wait_until="load")
-                ui.shot("start")
-                mark("start page shown")
+                if start_page:
+                    step = "start page"
+                    page.goto(app.page_url, wait_until="load")
+                    ui.shot("start")
+                    mark("start page shown")
                 if scenario and hasattr(scenario, "run"):
                     step = "scenario"
                     scenario.run(ui)
                     mark("scenario done")
-                if args.narrow:
+                if args.narrow and start_page:
                     step = "narrow view"
                     page.set_viewport_size(NARROW)
                     page.reload(wait_until="load")

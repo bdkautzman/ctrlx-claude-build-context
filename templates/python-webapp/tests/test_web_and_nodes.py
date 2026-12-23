@@ -8,6 +8,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from app import auth, config
 from app.datalayer_nodes import (INT_RANGES, SUPPORTED_TYPES, CommandError, Commands, NodeRegistry, NodeSpec,
@@ -414,6 +415,17 @@ class WebApiTest(unittest.TestCase):
         status, _ = self.req("PUT", config.API_PREFIX + "/values/values/limits", {"value": [1.0] * 9},
                              scopes=(config.SCOPE_OPERATE,))
         self.assertEqual(status, 400)                                   # max_items=8
+
+    def test_cancelled_request_is_not_an_error(self):
+        """The browser aborts requests (a newer search, page left): no traceback, no second answer."""
+        handler_class = self.web._server.RequestHandlerClass
+        handler = handler_class.__new__(handler_class)
+        handler.path, handler.headers, handler.command = config.API_PREFIX + "/status", {}, "GET"
+        with mock.patch.object(handler_class, "_api", side_effect=BrokenPipeError), \
+                mock.patch.object(handler_class, "_problem") as problem, self.assertNoLogs("web", "INFO"):
+            handler._dispatch("GET")
+        problem.assert_not_called()
+        self.assertTrue(handler.close_connection)
 
     def test_appdata_endpoints(self):
         status, _ = self.req("POST", config.API_PREFIX + "/appdata/save", {"phase": "save", "id": "t"})

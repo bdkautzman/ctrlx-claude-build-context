@@ -38,39 +38,6 @@
       }
     ]
   },
-  "menus": {
-    "sidebar": [
-      {
-        "id": "ctrlx-datalayer-tools",
-        "title": "Data Layer Tools",
-        "icon": "bosch-ic-components",
-        "link": "/ctrlx-datalayer-tools/?token=${bearertoken}",
-        "target": "_blank",
-        "permissions": [
-          "ctrlx-datalayer-tools.web.all.r",
-          "ctrlx-datalayer-tools.web.operate.x",
-          "ctrlx-datalayer-tools.web.all.rw"
-        ],
-        "items": []
-      }
-    ],
-    "overview": [
-      {
-        "id": "ctrlx-datalayer-tools-overview",
-        "title": "Data Layer Tools",
-        "description": "Search and new nodes for the Data Layer page",
-        "icon": "bosch-ic-components",
-        "link": "/ctrlx-datalayer-tools/?token=${bearertoken}",
-        "target": "_blank",
-        "permissions": [
-          "ctrlx-datalayer-tools.web.all.r",
-          "ctrlx-datalayer-tools.web.operate.x",
-          "ctrlx-datalayer-tools.web.all.rw"
-        ],
-        "items": []
-      }
-    ]
-  },
   "commands": {
     "activeConfiguration": {
       "save": [

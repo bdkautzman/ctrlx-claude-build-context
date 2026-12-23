@@ -5,6 +5,8 @@ Every release needs a higher version than the previous one (ctrlX validation rul
 
 ## Unreleased
 
+- Web server: a request the browser cancels (a newer search, page left) no longer writes a traceback to the Logbook
+  (`web_server.py` `_dispatch`; found with ctrlx-datalayer-tools on the X3, 2026-12-23).
 - **Tutorial: "Show me" moves the ring to what it opened** (`www/kit.js`, user's report 2026-12-12 from the Shape
   Detector): after "Show me" of the Settings step the drawer slid in, but the ring kept blinking where the settings
   button is - now under the drawer. The ring now follows what the action opened: the step's new `shows()` if it has

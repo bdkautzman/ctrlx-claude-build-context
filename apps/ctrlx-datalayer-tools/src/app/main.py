@@ -108,7 +108,9 @@ def main():
     index = NodeIndex(holder, lambda: store.get()["index"],
                       on_updated=lambda n: datalayer.registry.set_internal("index/node-count", n))
     commands.bind(Actions(index))
+    kvd = KvdService(holder, config.KVD_NODES_FILE)
     holder.add_listener(index.on_connected)
+    holder.add_listener(kvd.on_connected)
     index_settings = [store.get()["index"]]
 
     def on_index_settings(new):
@@ -119,7 +121,7 @@ def main():
     index.start()
     datalayer.start()
 
-    web = WebServer(store, datalayer, index, KvdService(holder, config.KVD_NODES_FILE))
+    web = WebServer(store, datalayer, index, kvd)
     web.start()
 
     while not stop.wait(POLL_INTERVAL_S):

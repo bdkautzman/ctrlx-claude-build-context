@@ -24,8 +24,11 @@ from app.datalayer_client import DataLayerError
 log = logging.getLogger("kvd")
 
 KVD_ROOT_NODE = "kvd"            # KVD's own nodes (kvd/db, kvd/value-count): KVD runs on the core
-KVD_APP_NODES = ("system/apps/installed/rexroth-kvd", "system/apps/installed/snap_rexroth-kvd")  # 4.x / 3.6
+# children = the installed apps. Browse it: the metadata of an app that is missing answers DL_FAILED (X7, 4.6)
+APPS_NODE = "system/apps/installed"
+KVD_APPS = ("rexroth-kvd", "snap_rexroth-kvd")          # 4.x / 3.6
 APPLY_TIMEOUT_S = 6.0
+RESTART_WAIT_S = 3.0             # KVD's restart after a change takes ~1 s
 # KVD reads initial values as float64: larger 64-bit integers lose digits or crash KVD (2^64-1 did)
 MAX_EXACT_INT = 2 ** 53 - 1
 APPLY_POLL_S = 0.25
@@ -165,6 +168,7 @@ class KvdService:
         self._store = LocalNodesFile(nodes_file)
         self._apply_timeout_s = apply_timeout_s
         self._lock = threading.Lock()        # one change at a time
+        self._found = None                   # last result of status(), for the log
 
     def _exists(self, address):
         try:
@@ -183,15 +187,18 @@ class KvdService:
             return False
 
     def _installed(self):
-        return self._running() or any(self._exists(node) for node in KVD_APP_NODES)
+        return self._running() or any(app in KVD_APPS for app in self._client.browse(APPS_NODE))
 
-    def _wait_for(self, condition):
-        deadline = time.monotonic() + self._apply_timeout_s
-        while not condition():
-            if time.monotonic() > deadline:
+    def _wait_for(self, condition, timeout_s=None):
+        """The last look starts after the time is up: one that hangs while KVD restarts (X3) doesn't use up the time."""
+        deadline = time.monotonic() + (self._apply_timeout_s if timeout_s is None else timeout_s)
+        while True:
+            last = time.monotonic() > deadline
+            if condition():
+                return True
+            if last:
                 return False
             time.sleep(APPLY_POLL_S)
-        return True
 
     def _await_running(self):
         """KVD running, possibly after waiting for its restart. Raises KvdError if it isn't there."""
@@ -200,7 +207,7 @@ class KvdService:
         if not self._installed():
             raise KvdError(409, "The Key Value Database app is not installed on this device")
         if not self._wait_for(self._running):
-            raise KvdError(503, "The Key Value Database app is installed but not running")
+            raise KvdError(503, "The Key Value Database app is disabled or not running")
 
     def _apply(self, doc, address):
         """Save and wait until KVD shows the node; save once more if KVD runs but missed it."""
@@ -218,13 +225,27 @@ class KvdService:
         doc["nodes"] = [n for n in doc["nodes"] if not (isinstance(n, dict) and n.get("address") == address)]
         self._store.save(doc)
 
+    def on_connected(self):
+        """The Data Layer is there (again): check in the background if KVD is usable, for the log. The page asks
+        status() itself each time it opens, so an app installed, enabled or removed later counts, too."""
+        threading.Thread(target=self.status, name="kvd-check", daemon=True).start()
+
     def status(self):
-        """{"available", "running"} for the UI: can nodes be created here?"""
+        """{"available", "installed"} for the UI. available: nodes can be created here, so KVD runs - an app that is
+        installed but disabled doesn't. A restart of KVD (~1 s) is waited for."""
         try:
             running = self._running()
-            return {"available": running or self._installed(), "running": running}
-        except DataLayerError:
-            return {"available": False, "running": False}
+            installed = running or self._installed()
+            if installed and not running:
+                running = self._wait_for(self._running, min(RESTART_WAIT_S, self._apply_timeout_s))
+        except DataLayerError as exc:
+            log.debug("Key Value Database: %s", exc)
+            return {"available": False, "installed": False}
+        text = "running" if running else "installed, but disabled or not running" if installed else "not installed"
+        if text != self._found:
+            self._found = text
+            log.info("Key Value Database app: %s%s", text, "" if running else " - no New node button")
+        return {"available": running, "installed": installed}
 
     def add(self, req):
         """Create the node; returns its nodes.json entry. Raises KvdError or DataLayerError."""

@@ -1090,3 +1090,7 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     `permissions`: check the page path and the token's scopes in the script. The Data Layer page has no Shadow DOM
     (`dl-command-bar`, `dl-tree-view`) and opens a node with `/automationcore/datalayer?nodepath=a%2Fb` (decodes `%2F` only;
     not documented). Bosch's element names can change: have a fallback. Example: `apps/ctrlx-datalayer-tools/www/header.js`.
+    To move the Data Layer page to a node without loading it again, fill in the dialog of its pen ("Navigate to address");
+    `?nodepath=` always loads the page twice. An app can live without a page and menus of its own. Is an app installed:
+    browse `system/apps/installed` - the metadata of a missing one answers DL_FAILED, not INVALID_ADDRESS (X7, 2026-12-23).
+    A disabled app stays in that list: look for a node the app itself provides to know that it runs (X3).

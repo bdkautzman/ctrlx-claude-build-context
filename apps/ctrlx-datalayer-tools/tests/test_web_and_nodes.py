@@ -58,9 +58,6 @@ class AuthTest(unittest.TestCase):
             manifest = json.load(f)
         declared = {s["identifier"] for d in manifest["scopes-declaration"] for s in d["scopes"]}
         self.assertEqual(declared, set(auth.ROLE_SCOPES.values()))
-        for menu in manifest["menus"].values():       # every role must see the menu entries
-            for entry in menu:
-                self.assertEqual(set(entry["permissions"]), declared, entry["id"])
 
     def test_unknown_role_is_a_bug(self):
         with self.assertRaises(RuntimeError):
@@ -320,10 +317,25 @@ class WebApiTest(unittest.TestCase):
         conn.close()
         return res.status, (json.loads(raw) if raw and res.getheader("Content-Type", "").startswith("application/json") else raw)
 
-    def test_static_index_without_token(self):
-        status, body = self.req("GET", config.URL_PREFIX + "/", scopes=None)
+    def test_only_the_header_script_without_token(self):
+        status, body = self.req("GET", config.URL_PREFIX + "/header.js", scopes=None)
         self.assertEqual(status, 200)
-        self.assertIn(b"<html", body)
+        self.assertIn(b"customElements.define", body)
+        for path in ("/", "/index.html", "/app.js", "/public/v1/status", "/public/v1/search?q=a"):   # no page, no anonymous view
+            self.assertEqual(self.req("GET", config.URL_PREFIX + path, scopes=None)[0], 404, path)
+
+    def test_dot_segments_never_reach_the_api(self):
+        """The reverse proxy checks "restricted" without normalizing . and .. (gotchas #121): the app must not either."""
+        for path in ("/./api/v1/settings", "/x/../api/v1/settings", "/%2e/api/v1/settings", "/x/%2e%2e/api/v1/settings"):
+            self.assertEqual(self.req("GET", config.URL_PREFIX + path, scopes=(config.SCOPE_ADMIN,))[0], 404, path)
+
+    def test_manifest(self):
+        with open(os.path.join(HERE, "..", "configs", "package-assets",
+                               config.SNAP_NAME + ".package-manifest.json"), encoding="utf-8") as f:
+            manifest = json.load(f)
+        self.assertEqual(manifest["services"]["proxyMapping"][0]["restricted"], [config.URL_PREFIX + "/api"])
+        self.assertNotIn("menus", manifest)
+        self.assertEqual(manifest["uiExtensions"]["header"][0]["src"], config.URL_PREFIX + "/header.js")
 
     def test_static_traversal_blocked(self):
         status, _ = self.req("GET", config.URL_PREFIX + "/../app/config.py", scopes=None)
@@ -383,17 +395,6 @@ class WebApiTest(unittest.TestCase):
             self.assertEqual((status, body["role"], body["canOperate"], body["canConfigure"]),
                              (200, role, operate, configure))
 
-    def test_status_has_the_page_colors_for_every_role(self):
-        status, _ = self.req("PUT", config.API_PREFIX + "/settings", {"style": {"accent": "#aa3300"}})
-        self.assertEqual(status, 200)
-        try:
-            for scope in (config.SCOPE_VIEW, config.SCOPE_OPERATE, config.SCOPE_CONFIGURE):
-                status, body = self.req("GET", config.API_PREFIX + "/status", scopes=(scope,))
-                self.assertEqual((status, body["style"]["accent"], body["style"]["panelDark"]), (200, "#aa3300", "#1c2128"))
-                self.assertEqual((body["about"]["license"], body["about"]["author"]), (config.APP_LICENSE, config.APP_AUTHOR))
-        finally:
-            self.req("POST", config.API_PREFIX + "/settings/reset")
-
     def test_settings_roundtrip(self):
         status, body = self.req("PUT", config.API_PREFIX + "/settings", {"index": {"exclude": ["via/api"]}})
         self.assertEqual(status, 200)
@@ -431,6 +432,17 @@ class WebApiTest(unittest.TestCase):
         status, _ = self.req("PUT", config.API_PREFIX + "/values/values/limits", {"value": [1.0] * 9},
                              scopes=(config.SCOPE_OPERATE,))
         self.assertEqual(status, 400)                                   # max_items=8
+
+    def test_cancelled_request_is_not_an_error(self):
+        """The browser aborts requests (a newer search, page left): no traceback, no second answer."""
+        handler_class = self.web._server.RequestHandlerClass
+        handler = handler_class.__new__(handler_class)
+        handler.path, handler.headers, handler.command = config.API_PREFIX + "/status", {}, "GET"
+        with mock.patch.object(handler_class, "_api", side_effect=BrokenPipeError), \
+                mock.patch.object(handler_class, "_problem") as problem, self.assertNoLogs("web", "INFO"):
+            handler._dispatch("GET")
+        problem.assert_not_called()
+        self.assertTrue(handler.close_connection)
 
     def test_appdata_endpoints(self):
         status, _ = self.req("POST", config.API_PREFIX + "/appdata/save", {"phase": "save", "id": "t"})
