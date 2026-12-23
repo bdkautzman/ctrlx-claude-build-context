@@ -44,6 +44,7 @@ measurements, error texts), what was tried and what is still open, so a later an
 | 17 | **Memory grew 4.4 MB/h** (X7, 0.2.0, 2026-11-25) while WebIQ polled `connections/.../iCounter`: every Data Layer read of an app node leaked ~70 B of native memory (ctrlxdatalayer `VariantRef`) | fixed in 0.2.1 (`frees_request`, gotchas #127); see 17 | - |
 | 18 | PLC browser: right after "Add to Data Layer", a quick click / "Go to" on another variable showed the added variable's details again (a struct: its N addresses) - for a moment, or for good | fixed (Unreleased, 2026-12-11; made `ui_check` fail in about half the runs) | - |
 | 19 | Version 0.3.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 19 |
+| 20 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.3.2 (2026-12-23, not on a device yet) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
 
 ## Details
 
@@ -241,6 +242,7 @@ Not done this round: configuration save/load, reboot, writes by the test users k
 
 ## Not tested yet
 
+* **0.3.2** (2026-12-23, 20): built for amd64 + arm64, not on a device yet.
 * **0.3.0** (2026-12-09: kit 0.10.0 - connection-lost dialog, no Data Layer pill, `Kit.confirm`; login screen and
   anonymous view `/public/v1`): unit tests (`tests/test_login.py`) and `ui_check` admin + `--role reader` locally;
   clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both, also

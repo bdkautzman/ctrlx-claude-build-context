@@ -54,7 +54,7 @@ Update 2026-12-10: 0.5.0 on the X7 (camera 192.168.1.18 not reachable that night
 | 34 | Download enabled for about a second after picking an older read in the history (the PNG of the newest read) | fixed in 0.5.1 (2026-12-11) | - |
 | 35 | Version 0.5.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 35 |
 | 36 | Version 0.5.2 on the X3 (2026-12-23) | smoke test OK, retry tested with provoked losses; X7 open | see 36 and 26 |
-| 37 | A page closed while it loads the history's thumbnails: a `BrokenPipeError` traceback per image in the Logbook | harmless (log only); fixed in the template, **open** in this app | see 37 |
+| 37 | A page closed while it loads the history's thumbnails: a `BrokenPipeError` traceback per image in the Logbook | fixed in 0.5.3 (not on a device yet) | see 37 |
 
 ## 1. Software trigger of the STC-MCS500POE produces no frame (open)
 
@@ -240,6 +240,7 @@ user first; candidate: extend `tools/foss_from_prime.py` with wheel license file
 
 Updated 2026-12-23; results in 24, 28 and 29.
 
+* **0.5.3** (2026-12-23, 37): built for amd64 + arm64, not on a device yet.
 * **0.5.2** (X3: 36): the amd64 snap on the X7 (built, snap check 0 errors). The retry (26) with the STC-MCS500POE and 5 MP: whether it
   starts the next acquisition right after an incomplete one, and what a lost image costs. On a device also not seen: three reads
   in a row that lose all their images (reopens the camera; unit test only), the automatic packet delay raised between two tries,
@@ -650,12 +651,14 @@ The retry with real losses: 26. The camera was borrowed from the shape detector;
 added) and the Basler released (control register free).
 Not done: the X7 (amd64 snap), configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
 
-## 37. Traceback in the Logbook when a page closes while images load (fixed in the template 2026-12-23, not in this app yet)
+## 37. Traceback in the Logbook when a page closes while images load (fixed in 0.5.3, 2026-12-23)
 
 Seen on the X3 with 0.5.2 during `ui_check.py --device x3`, which opens the page and closes it about a second later, with 50 reads in the
 history: `web: Unhandled error for GET .../api/v1/images/142/thumb` with a `BrokenPipeError` traceback for each image still on its way.
 The browser was gone, so nothing is lost; the app keeps running. `web_server.py` did not change in 0.5.2, and the template and the other
-apps have the same `_dispatch`. Fixed in the template's `web_server.py` (`ClientGone`, gotchas #139); this app needs the same change.
+apps have the same `_dispatch`. Fixed in 0.5.3 like in the template (`ClientGone`,
+gotchas #139): `test_a_closed_page_is_no_error` and two more tests in `tests/test_web_and_nodes.py`, which fail with the
+0.5.2 web server. Open: the same check on a device.
 
 ## Diagnostics (how the findings were made)
 

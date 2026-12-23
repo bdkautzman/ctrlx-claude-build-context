@@ -54,6 +54,7 @@ rate-limited). **Ask before scanning other networks.**
 | 21 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.3.1 (`frees_request` of template 0.9.0), see 21 | - |
 | 22 | `tests/test_probes.py` failed now and then (`received[0]` was the empty read of the probe's listen-only connection) | fixed 2026-12-11, test only | - |
 | 23 | Version 0.4.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 23 |
+| 24 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.4.2 (2026-12-23, not on a device yet) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
 
 ## Details
 
@@ -211,6 +212,7 @@ Not done this round: configuration save/load, reboot, writes by the test users k
 
 ## Not tested yet
 
+* **0.4.2** (2026-12-23, 24): built for amd64 + arm64, not on a device yet.
 * **0.4.0** (2026-12-09, kit.js / kit.css of template 0.10.0: connection-lost dialog, no Data Layer pill,
   `Kit.confirm`): `check.sh` and `ui_check` admin + `--role reader` locally; clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both
   (RSS 41.5 / 39.7 MB). No scan run on a device with 0.4.0.

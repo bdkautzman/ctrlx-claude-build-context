@@ -2,6 +2,12 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.3.2 (2026-12-23)
+
+- No errors in the Logbook any more when a page is closed or reloaded while it loads (`Unhandled error for GET ...` with a
+  `BrokenPipeError` / `ConnectionResetError` traceback per request; harmless; template's `ClientGone`, gotchas #139,
+  KNOWN-ISSUES 19). A connection that the app itself loses is still logged.
+
 ## 0.3.1 (2026-12-23)
 
 - A picture that arrives incomplete (`image incomplete: ...`, packets lost on the network) is taken again at once, up to two

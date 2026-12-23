@@ -4,6 +4,14 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+## 0.3.2 (2026-12-23)
+
+- No errors in the Logbook any more when a page is closed or reloaded while it loads (`Unhandled error for GET ...` with a
+  `BrokenPipeError` / `ConnectionResetError` traceback per request; harmless; template's `ClientGone`, gotchas #139,
+  KNOWN-ISSUES 23). A connection that the app itself loses is still logged.
+- Tutorial: after "Show me" the ring moves to what it opened, e.g. the settings drawer (`www/kit.js` of the template, 2026-12-12,
+  user's report from the Shape Detector); first build with it.
+
 ## 0.3.1 (2026-12-11)
 
 - `tests/ui_scenario.py`: waits for the cam builder frame to be cleared after the dialog closes (a test-only race,

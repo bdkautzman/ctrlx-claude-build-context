@@ -40,6 +40,7 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 16 | Method "gray values" with a size range is very slow: 6.6 s per detection on the X7 for the three test patterns (edges: 0.55 s) | open | use the edge method, a narrower size range; see 15 |
 | 17 | A gray-value pattern got other points at every teaching / app start: found positions of weak matches (score ~0.67) moved by up to 0.7 px, a borderline object came or went | fixed in 0.3.0 | see 17 |
 | 18 | Pictures lost on the network: 2 of 184 on the X3, `image incomplete: timeout`; each ended its detection with an error | worked around in 0.3.1 (tested on the X3 with provoked losses) | taken again up to 2 times, see 18 |
+| 19 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.3.2 (2026-12-23, not on a device yet) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
 
 ## Details
 
@@ -268,6 +269,7 @@ picked. Now sorted by the exact squared gradient (sums of whole 1/64), ties in p
 
 ## Not tested yet
 
+* **0.3.2** (2026-12-23, 19): built for amd64 + arm64, not on a device yet.
 * On the X7 (2026-12-11, 8): teach, detect, continuous, Data Layer, PlcCommand, roles view and configure. Not yet on
   the device: the teach editor in a browser by a user (mouse tools - only locally in `ui_scenario.py`), the live picture,
   the operate role, a long run (hours), the camera unplugged, mirrored parts and gray-value patterns with the real camera.

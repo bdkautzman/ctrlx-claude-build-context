@@ -47,6 +47,7 @@ measurements, error texts), what was tried and what is still open, so a later an
 | 20 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.2.2 (`frees_request` of template 0.9.0), see 20 | - |
 | 21 | UI check failed now and then: "the cam builder stops when closed" | test-only race, fixed in the scenario (2026-12-11) | - |
 | 22 | Version 0.3.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 22 |
+| 23 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.3.2 (2026-12-23, not on a device yet) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
 
 ## Details
 
@@ -374,6 +375,7 @@ Not done this round: configuration save/load, reboot, writes by the test users k
 
 ## Not tested yet
 
+* **0.3.2** (2026-12-23, 23): built for amd64 + arm64, not on a device yet.
 * **0.3.0** (2026-12-09: kit.js / kit.css of template 0.10.0, Start / Pause in the axis' head row): `check.sh` and
   `ui_check` locally (fake PLC); clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both. X3 with the user's PLC project: values
   read (ModeAB, 5 rpm, gear ratio 2), both charts draw (position 0, axes at rest), zoom / Start / Pause / pencil in one

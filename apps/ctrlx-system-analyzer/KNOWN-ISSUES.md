@@ -64,6 +64,7 @@ Older state notes:
 | 27 | The UI check failed in about 1 of 5 runs at the chart dialog (bare `AssertionError`: read the canvas count before kit.js dropped the large chart) | fixed 2026-12-11, test only | - |
 | 28 | Version 0.5.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 28 |
 | 29 | CSV export of the **system** level always answered HTTP 500 (found 2026-12-12 on the X7, measuring ctrlx-shape-detector) | fixed in 0.5.2; on the X7 + X3 2026-12-12 | before 0.5.2: JSON; see 29 |
+| 30 | The web server ignored every `BrokenPipeError` / `ConnectionResetError` of a request (since the first version, for pages closed while they load): a connection the *app* lost gave no log entry and no answer; a page closed at the answer to a missing login still gave a traceback (found by reading the code, gotchas #139) | fixed in 0.5.3 (2026-12-23, not on a device yet) | the template's `ClientGone`: only the browser's connection is ignored; tests in `tests/test_web_and_nodes.py`, which fail with the 0.5.2 web server |
 
 ## Details
 
@@ -324,6 +325,7 @@ every row as wide as its header. RSS of the analyzer a minute after the start: X
 
 ## Not tested yet
 
+* **0.5.3** (2026-12-23, 30): built for amd64 + arm64, not on a device yet.
 * **0.5.0** (2026-12-09: the charts on `Kit.chart`, Start / Pause and Reset zoom per chart, kit.js / kit.css of
   template 0.10.0): `check.sh` and `ui_check` locally; clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both (overview, apps,
   leaks, events; 27 apps on the X7; RSS 58.6 / 55.8 MB). Not tested on a device: the large view with days of data

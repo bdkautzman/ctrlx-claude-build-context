@@ -64,6 +64,7 @@ go-ahead at ~14:45 CDT (SERVICE, uninstall task, back to OPERATING; Core Connect
 | 26 | Anonymous view (setting `access.anonymousView`, 0.4.0): everyone who reaches the device's web server sees the cores and the Data Layer of this device and of every connected core (read with the logins stored for them) without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 | 27 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.4.1 (`frees_request` of template 0.9.0), see 27 | - |
 | 28 | Version 0.5.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 28 |
+| 29 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.5.2 (2026-12-23, not on a device yet) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
 
 ## Details
 
@@ -267,6 +268,7 @@ Not done this round: configuration save/load, reboot, writes by the test users k
 
 ## Not tested yet
 
+* **0.5.2** (2026-12-23, 29): built for amd64 + arm64, not on a device yet.
 * **0.5.0** (2026-12-09, kit.js / kit.css of template 0.10.0: connection-lost dialog, no Data Layer pill, kit
   dialogs and meters, `Kit.confirm`): `check.sh` and `ui_check` admin + `--role reader` locally; clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both
   (RSS 37.5 / 35.3 MB). Two test assumptions failed on the X7 first and were fixed in `tests/ui_scenario.py`: the

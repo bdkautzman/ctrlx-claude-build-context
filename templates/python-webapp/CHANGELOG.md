@@ -9,8 +9,9 @@ Every release needs a higher version than the previous one (ctrlX validation rul
   the Barcode Reader): the answer to a browser that is gone failed with a `BrokenPipeError` or `ConnectionResetError`, logged
   as `Unhandled error for GET ...` with a traceback per request. The client's connection now raises `ClientGone`, which
   ends the request with a debug message. A `ConnectionError` of the app's own work (a PLC, a camera) stays an error with
-  a 500 answer - so do not catch `BrokenPipeError` / `ConnectionResetError` in `_dispatch` instead (gotchas #139). Not in
-  the apps yet: each has its own `web_server.py`.
+  a 500 answer - so do not catch `BrokenPipeError` / `ConnectionResetError` in `_dispatch` instead (gotchas #139). In all
+  eight apps since the same day (ADS Connector, Shape Detector, Simple HMI 0.3.2, AMR Fleet 1.3.2, Barcode Reader,
+  System Analyzer 0.5.3, Core Connector 0.5.2, Network Scanner 0.4.2).
 - **Tutorial: "Show me" moves the ring to what it opened** (`www/kit.js`, user's report 2026-12-12 from the Shape
   Detector): after "Show me" of the Settings step the drawer slid in, but the ring kept blinking where the settings
   button is - now under the drawer. The ring now follows what the action opened: the step's new `shows()` if it has

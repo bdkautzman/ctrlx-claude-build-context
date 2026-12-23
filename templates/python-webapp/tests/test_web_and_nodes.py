@@ -355,7 +355,7 @@ class WebApiTest(unittest.TestCase):
                         self.request("GET", config.URL_PREFIX),                                 # redirect
                         self.request("PUT", config.API_PREFIX + "/settings", length=100),       # body never arrived
                         "BREW / HTTP/1.0\r\n\r\n"):                                            # answered by http.server
-            with self.subTest(request.splitlines()[0]), self.assertNoLogs(level="INFO"):
+            with self.subTest(request.splitlines()[0]), self.assertNoLogs("web", level="INFO"):
                 try:
                     self.handle(request)
                 except ClientGone:                       # outside of a route: the server's handle_error gets it
@@ -373,7 +373,7 @@ class WebApiTest(unittest.TestCase):
     def test_errors_outside_of_a_route(self):
         server = self.web._server
         for error, printed in ((ClientGone("reset"), False), (RuntimeError("bug"), True)):
-            with mock.patch("sys.stderr", new_callable=io.StringIO) as err, self.assertNoLogs(level="INFO"):
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as err, self.assertNoLogs("web", level="INFO"):
                 try:
                     raise error
                 except Exception:

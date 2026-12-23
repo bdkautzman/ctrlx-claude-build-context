@@ -74,6 +74,7 @@ still run 0.3.0"): their changes reached the devices with the next installed ver
 | 33 | 1.2.0 (top bar: user button with Log out, "View only" pill, divider; the user's UI note 2026-11-15) on the X7 and X3 2026-11-15: API, browser and ui_check tests OK; open: IXON, 390 px title | partly open | see below |
 | 34 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 1.2.1 (`frees_request` of template 0.9.0), see 34 | - |
 | 35 | Version 1.3.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 35 |
+| 36 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 1.3.2 (2026-12-23, not on a device yet) | the template's `ClientGone`; also for a map upload that breaks off; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
 
 ## Details
 
@@ -377,6 +378,7 @@ Not done this round: configuration save/load, reboot, writes by the test users k
 
 ## Not tested yet
 
+* **1.3.2** (2026-12-23, 36): built for amd64 + arm64, not on a device yet.
 * **1.3.0** (2026-12-09, kit.js / kit.css of template 0.10.0: connection-lost dialog, no Data Layer pill,
   `Kit.confirm`): `check.sh` and `ui_check` admin + `--role reader` locally; clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both
   (RSS 38.9 / 52.1 MB). The dialog at a real network loss (cable, VPN) is not seen yet. The FOSS list in these snaps still names ctrlx-fbs 2.5.1 (shipped: 2.7.0, gotchas #118); fixed with the next version (user, 2026-12-10).

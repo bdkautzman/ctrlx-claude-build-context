@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.4.2 (2026-12-23)
+
+- No errors in the Logbook any more when a page is closed or reloaded while it loads (`Unhandled error for GET ...` with a
+  `BrokenPipeError` / `ConnectionResetError` traceback per request; harmless; template's `ClientGone`, gotchas #139,
+  KNOWN-ISSUES 24). A connection that the app itself loses is still logged.
+- Tutorial: after "Show me" the ring moves to what it opened, e.g. the settings drawer (`www/kit.js` of the template, 2026-12-12,
+  user's report from the Shape Detector); first build with it.
+
 ## 0.4.1 (2026-12-11)
 
 - `www/kit.js` from template Unreleased (gotchas #133): the connection dialog and the required login no longer close

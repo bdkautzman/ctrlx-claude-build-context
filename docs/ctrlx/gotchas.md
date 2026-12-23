@@ -1119,6 +1119,6 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     `web_server.py` and every app made from it). Harmless, but one traceback per request still on its way. 60 clients that
     left in the middle wrote 240 log entries, also from outside of the routes (`socketserver` prints a traceback on stderr
     when reading the request line or answering a 401/404 fails). Catching the two exceptions around the routes (as
-    ctrlx-system-analyzer does) also hides a connection the *app* lost (PLC, camera): no log entry and no answer. Fix in
-    the template: rfile / wfile are wrapped, only their errors become `ClientGone`, and the server's `handle_error` stays
+    ctrlx-system-analyzer did until 0.5.2) also hides a connection the *app* lost (PLC, camera): no log entry and no answer. Fix in
+    the template and all apps: rfile / wfile are wrapped, only their errors become `ClientGone`, and the server's `handle_error` stays
     quiet for it. Test without a browser or a race: `socket.socketpair()`, send the request, close, run the handler.

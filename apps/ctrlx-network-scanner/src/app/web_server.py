@@ -56,6 +56,7 @@ import mimetypes
 import os
 import re
 import socketserver
+import sys
 import threading
 import time
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -90,7 +91,51 @@ STATIC_TYPES = {".html", ".js", ".css", ".svg", ".png", ".ico", ".json", ".woff2
 _START_TIME = time.monotonic()
 
 
-class _UnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+class ClientGone(ConnectionError):
+    """The browser closed the connection of this request (page closed, reloaded, a request aborted): no error.
+    Only the client's own connection raises it - a ConnectionError of the app's work (a PLC, a camera, another
+    server) stays an error: logged, and answered with 500."""
+
+
+class _ClientStream:
+    """The client's side of a request (rfile / wfile): its ConnectionErrors become ClientGone."""
+
+    def __init__(self, raw):
+        self._raw = raw
+
+    def _call(self, fn, *args):
+        try:
+            return fn(*args)
+        except ConnectionError as exc:
+            raise ClientGone(*exc.args) from exc
+
+    def read(self, *args):
+        return self._call(self._raw.read, *args)
+
+    def readline(self, *args):
+        return self._call(self._raw.readline, *args)
+
+    def write(self, data):
+        return self._call(self._raw.write, data)
+
+    def flush(self):
+        return self._call(self._raw.flush)
+
+    def __getattr__(self, name):                 # close, closed, ...
+        return getattr(self._raw, name)
+
+
+class _QuietClientGone:
+    """ClientGone outside of a route (while the request line is read): no traceback on stderr = in the Logbook."""
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], ClientGone):
+            log.debug("Client gone before its request was complete")
+        else:
+            super().handle_error(request, client_address)
+
+
+class _UnixHTTPServer(_QuietClientGone, socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
     def get_request(self):
@@ -98,7 +143,7 @@ class _UnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer
         return request, ("local", 0)  # BaseHTTPRequestHandler expects a (host, port) tuple
 
 
-class _TCPHTTPServer(http.server.ThreadingHTTPServer):
+class _TCPHTTPServer(_QuietClientGone, http.server.ThreadingHTTPServer):
     daemon_threads = True
 
 
@@ -194,6 +239,10 @@ def _make_handler(store, datalayer, manager):
         sys_version = ""
 
         # -- plumbing -----------------------------------------------------
+        def setup(self):
+            super().setup()
+            self.rfile, self.wfile = _ClientStream(self.rfile), _ClientStream(self.wfile)
+
         def log_message(self, fmt, *args):  # route http.server logs to DEBUG
             log.debug("%s - " + fmt, self.command, *args)
 
@@ -258,6 +307,13 @@ def _make_handler(store, datalayer, manager):
 
         def _dispatch(self, method):
             path = self._path()
+            try:
+                self._route(method, path)
+            except ClientGone:                       # nobody left to answer
+                log.debug("Client gone: %s %s", method, path)
+                self.close_connection = True
+
+        def _route(self, method, path):
             self._anonymous = False                  # True only inside _public (one request at a time per handler)
             try:
                 if path.startswith(config.API_PREFIX + "/") or path == config.API_PREFIX:
@@ -280,6 +336,8 @@ def _make_handler(store, datalayer, manager):
                 self._problem(exc.status, exc.title)
             except ValueError as exc:
                 self._problem(400, "Bad request", str(exc))
+            except ClientGone:
+                raise
             except Exception:
                 log.exception("Unhandled error for %s %s", method, path)
                 self._problem(500, "Internal error")
