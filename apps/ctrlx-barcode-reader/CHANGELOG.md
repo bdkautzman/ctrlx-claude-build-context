@@ -12,6 +12,10 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
   were, and `grab-ms` includes them. `result/timestamp` is the time of the image that was used: for moving parts see
   README "Incomplete images". Other camera errors end the read as before; live images are not taken again.
 
+Tested: `tools/check.sh`; clean builds amd64 + arm64. On the **X3** (arm64) with a Basler acA640-120gc and provoked losses: 189 reads,
+39 saved by the retry, 12 ended with an error after three lost images, about 0.16 s per lost image (KNOWN-ISSUES 26);
+`ui_check --device` admin + kit-view OK. The amd64 snap is not on a device yet.
+
 ## 0.5.1 (2026-12-11)
 
 - FOSS list (`fossinfo.json`): ctrlx-fbs 2.7.0 (was 2.5.1) and libicu74 74.2-1ubuntu3.3 (was 3.1) - the versions the snap ships.

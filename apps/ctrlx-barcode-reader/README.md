@@ -94,7 +94,7 @@ PLC sequences:
 The camera sends an image as many network packets; when some are lost for good, the image is incomplete (seen on the X3,
 KNOWN-ISSUES 26). The app then takes a new image at once, up to two times, and only then ends the read with
 `image incomplete: ...`. Each lost image costs its exposure and transfer plus about 0.1 s of waiting for the missing packets
-(expected from Aravis' setting, not measured with this camera). **For moving parts:** the image used is then that much later
+(0.16 s with a 0.3 MP Basler at 45 ms exposure on the X3). **For moving parts:** the image used is then that much later
 than the trigger. `result/timestamp` is its real time, and `imageRetries` in `result/json` (0 = the first image was good)
 tells a PLC to correct or drop such a result. Other camera errors, such as `no image within 3000 ms`, end the read at once.
 
