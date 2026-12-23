@@ -39,7 +39,7 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 15 | Matching 3-5× faster with the same results | in 0.3.0 (2026-12-23) | see 15 |
 | 16 | Method "gray values" with a size range is very slow: 6.6 s per detection on the X7 for the three test patterns (edges: 0.55 s) | open | use the edge method, a narrower size range; see 15 |
 | 17 | A gray-value pattern got other points at every teaching / app start: found positions of weak matches (score ~0.67) moved by up to 0.7 px, a borderline object came or went | fixed in 0.3.0 | see 17 |
-| 18 | Pictures lost on the network: 2 of 184 on the X3, `image incomplete: timeout`; each ended its detection with an error | worked around in 0.3.1 (not tested on a device yet) | taken again up to 2 times, see 18 |
+| 18 | Pictures lost on the network: 2 of 184 on the X3, `image incomplete: timeout`; each ended its detection with an error | worked around in 0.3.1 (tested on the X3 with provoked losses) | taken again up to 2 times, see 18 |
 
 ## Details
 
@@ -250,9 +250,21 @@ picked. Now sorted by the exact squared gradient (sums of whole 1/64), ties in p
 * Caveat for moving parts: the used picture is later than the trigger; `result/timestamp`, `grab-ms` and `imageRetries` show it.
 * Tested: unit tests with scripted losses (`test_detector.py`, `test_camera.py`); the whole app with Aravis' fake camera and
   buffers reported as `timeout`: one result per request, warning on the page, `failures` counted.
-* **Open**: a real loss on a device - whether the
-  Basler starts the next acquisition right after an incomplete one (15: the next one 1 s later worked). To provoke
-  losses: the X3 with `camera.packetDelayUs` 10-20 (ctrlx-barcode-reader KNOWN-ISSUES: the worst range).
+* **0.3.1 on the X7 and the X3** (2026-12-23, `--service`): running, settings and patterns unchanged, `ui_check --device` OK on
+  both, no error in the log. X7 with the Basler: 6 objects, matching median 161 ms in the last check (149-208 ms over all 8 detections; 0.3.0: 147 ms).
+* **Real losses, provoked on the X3 with the Basler** (`camera.packetDelayUs` too short on purpose, fixed, so nothing raises it;
+  only the Triangle searched; settings restored afterwards):
+
+  | Packet delay | Detections | First picture good | Saved by 1 retry | by 2 retries | Error (all 3 lost) | Lost pictures |
+  |---|---|---|---|---|---|---|
+  | 15 µs | 37 | 22 | 6 | 3 | 6 | 30 |
+  | 25 µs | 20 | 11 | 5 | 3 | 1 | 14 |
+
+  So 17 of the 24 detections that 0.3.0 would have ended with an error got their result, at a loss rate of 47 % of the
+  pictures. The Basler starts the next acquisition right after an incomplete one; image time 54-100 ms, with one retry
+  211-254, with two 370-416, an error after 471-484. Same position with 0, 1 and 2 retries (≤ 0.02 px, 0.01°).
+* X3 back on the automatic delay (40 µs), all patterns: 10 detections, no loss, 6 objects, matching median 2555 ms.
+* Open: the loss rate at normal settings over hours, and whether 60 µs loses fewer pictures than 40 µs on this camera (15).
 
 ## Not tested yet
 
@@ -266,8 +278,7 @@ picked. Now sorted by the exact squared gradient (sums of whole 1/64), ties in p
   first view (`ui_check --device`) and the export / import routes (12). Circle and polygon patterns were not taught
   from the real camera yet.
 * The paper was not moved or turned by hand: rotation was tested by turning the camera picture in software (7).
-* 0.3.1 on a device: neither CORE was reachable on 2026-12-23 after the change; a real incomplete picture taken again (18).
-* 0.3.0: hours of continuous detection, a gray-value pattern on a device through the app.
+* 0.3.1: hours of continuous detection, a gray-value pattern on a device through the app.
 * The COREvirtual; on the X3 (12, 14): the PlcCommand, the roles other than admin, a long run (hours).
 * Save / load of the patterns with ctrlX configurations; editing them in "Manage app data".
 * A real PLC using `commands/detect`; image storage on a removable medium.
