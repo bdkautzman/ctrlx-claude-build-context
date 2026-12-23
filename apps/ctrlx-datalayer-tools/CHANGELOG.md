@@ -2,6 +2,10 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 1.0.0 - 2026-12-23
+
+- First release, as one `.app` for amd64 and arm64. No functional change since 0.2.1.
+
 ## 0.2.1
 
 - New node is also hidden when the Key Value Database app is installed but disabled or not running.
