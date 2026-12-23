@@ -55,7 +55,8 @@ Verified on ctrlX OS 4.6 - a ctrlX COREvirtual (amd64) and a real ctrlX CORE (ar
   (ADS Connector 0.3.1, AMR Fleet 1.3.1, Barcode Reader 0.5.1, Core Connector 0.5.1, Network Scanner 0.4.1, Simple HMI
   0.3.1, System Analyzer 0.5.1; kit.js Esc fix, gotchas #133) built clean for amd64 + arm64 and installed on the X7 and
   the X3: state, heartbeat, app data, Logbook and `ui_check --device` (admin + kit-view) OK on both (each app's
-  KNOWN-ISSUES). UI tests behind the Bosch proxy (#131), new apps without a url (`new_app.py`)
+  KNOWN-ISSUES). UI tests behind the Bosch proxy (#131), new apps without a url (`new_app.py`).
+  Since 2026-12-12 System Analyzer **0.5.2** on both (system-level CSV export fixed, its KNOWN-ISSUES 29)
 * template: build, install (`tools/ctrlx.py install --service`), Data Layer, reverse proxy + scopes,
   app data save/load with configurations, restart and reboot (`docs/ctrlx/gotchas.md` #21–#38)
 * one `.app` with both architectures installs on both devices (#49)
