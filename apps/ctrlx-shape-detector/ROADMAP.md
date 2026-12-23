@@ -10,8 +10,8 @@ pre-build UI check through the build VM's web server is skipped for now and come
 * **Calibration** (the user, 2026-12: "for now pixels, but full calibration may be added later"): pixels → mm with
   a calibration plate (scale, lens distortion), camera → machine/robot coordinates (hand-eye or a few taught points),
   results in mm and machine degrees on extra Data Layer nodes (keep the pixel nodes).
-* **Speed**: put the measured prototype into `matcher.py` (same results, X7 4.4×, X3 2.7× faster; KNOWN-ISSUES 15), then
-  the gray method on its own (KNOWN-ISSUES 16) and the camera region (`Camera(region=...)` exists from the barcode reader).
+* **Speed**: matching is 3-5× faster since 0.3.0 (KNOWN-ISSUES 15). Left: the gray method (KNOWN-ISSUES 16), the kernel
+  spectra in RAM (~30 MB for ~10 %), the camera region (`Camera(region=...)` exists from the barcode reader).
 * The user's UI check of 0.1.0 (kit rule, skipped for now) and the cleanup it brings.
 * arm64 build and a test on the X3.
 

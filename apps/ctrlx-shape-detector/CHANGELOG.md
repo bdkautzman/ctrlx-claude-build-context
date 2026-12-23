@@ -2,7 +2,16 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
-## Unreleased
+## 0.3.0 (2026-12-23)
+
+Faster matching, same results (KNOWN-ISSUES 15):
+- `matcher.py` computes the same search differently: all candidates of a level are scored together instead of one call
+  per pose, the rotated patterns of the coarse search are remembered, its FFTs are real ones of the smallest exact size
+  (only around the search region, if one is set) on two threads. No setting, pattern or result format changes.
+- Compared with 0.2.0's matcher: 498 searches (all pattern options, real, turned, darkened and rendered pictures), 907
+  objects, the same ones with the same position, angle and score (differences < 1e-8 px).
+- Fixed: a *Gray values* pattern was not taught exactly the same way at every start of the app (gotchas #138). Its
+  positions can differ slightly from 0.2.0's once; edge patterns are not affected.
 
 The user's UI notes of 2026-12-23:
 - The column chooser of the pattern table is a gear at the right end of the title row, above the trash buttons (was a

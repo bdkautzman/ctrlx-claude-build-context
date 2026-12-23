@@ -36,8 +36,9 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 12 | 0.2.0 on the X7 and the X3 (first arm64 test): install, smoke test, patterns copied X7 → X3 with Download / Upload | done 2026-12-12 | see 12 |
 | 13 | Two devices, one camera: the second app logs `Camera not available: no control of camera (first found)` every few seconds while the other holds the GigE control channel | by design (GigE Vision: one controller) | set the idle device's `camera.source` to `simulated` (or another camera); see 12 |
 | 14 | X7 vs X3: time per detection, CPU, RAM over 15 min of back-to-back continuous detection each | measured 2026-12-12 | see 14 |
-| 15 | Matching can be 4.4× (X7) / 2.7× (X3) faster with the same results: prototype measured, not in the app yet | open (2026-12-23, the user decides) | see 15 |
+| 15 | Matching 3-5× faster with the same results | in 0.3.0 (2026-12-23) | see 15 |
 | 16 | Method "gray values" with a size range is very slow: 6.6 s per detection on the X7 for the three test patterns (edges: 0.55 s) | open | use the edge method, a narrower size range; see 15 |
+| 17 | A gray-value pattern got other points at every teaching / app start: found positions of weak matches (score ~0.67) moved by up to 0.7 px, a borderline object came or went | fixed in 0.3.0 | see 17 |
 
 ## Details
 
@@ -163,33 +164,44 @@ the System Analyzer (5 s samples; app CPU in % of one core). Both CPUs: the app 
   a search region or fewer patterns per detection cut that most (the size range is 74 % of the time). The X7 does
   ~1.6 per second.
 
-### 15. Where the matching time goes, and a prototype that is 3-5 times faster (2026-12-23)
+### 15. Where the matching time goes, and how 0.3.0 made it 3-5 times faster (2026-12-23)
 
 Setup: the X7's three patterns (14), one still picture of its Basler (4 + 1 + 1 objects), `matcher.find()` alone (no image
 grab), run over SSH with the installed 0.2.0 snap's Python / OpenCV on cores 0-1, median of 3-9 runs.
 
-Now: ~50 % of the time is scoring candidates on the finer levels in ~2100 small calls (54 µs each, 9 µs of it OpenCV's
+0.2.0: ~50 % of the time was scoring candidates on the finer levels in ~2100 small calls (54 µs each, 9 µs of it OpenCV's
 sampling), ~25 % the coarse search (156 angle/size steps, three FFTs each), a large part of that numpy's float32 → float16
-conversion (`kept_maps`). The prototype keeps the algorithm and computes it differently:
+conversion (`kept_maps`). 0.3.0 keeps the algorithm and computes it
+differently (measured as a prototype first):
 
 | Step | X7 | X3 |
 |---|---|---|
 | 0.2.0 | 550 ms | 5665 ms |
 | all steps without extra RAM ("F": float16 with `cv2.convertFp16`; rotated kernels kept as sparse lists; real FFTs of the smallest exact size, only around the search region, buffers reused, on two threads; all candidates of a level scored in one go; the fits of all candidates in one go) | **124 ms** | **2132 ms** |
-| + the kernels' spectra kept in RAM ("F+H", 29 MB for these patterns) | 115 ms | 1850 ms |
+| + the kernels' spectra kept in RAM ("F+H", 29 MB for these patterns) - **not built in** (user, 2026-12-23) | 115 ms | 1850 ms |
 
-* Same results: 540 searches (18 pictures: real, turned, darkened + noise, rendered; × 3 patterns × 10 option sets: gray
-  method, mirrored, angle range, size range, polarity any, no symmetry, search region, min. score 0.5, ...), 996 objects,
-  no other count, differences only rounding (score 5e-8). Control: a barely blurred picture is reported (0.04 px). The
-  app's matcher / detector / pattern / web tests (64) pass with the prototype in place of `matcher.find`.
+* Same results, the finished code against 0.2.0's `matcher.py` (both taught and searched; with the fix of 17 in both):
+  498 searches (18 pictures: real, turned, darkened + noise, rendered; × 3 patterns × 10 option sets: gray method,
+  mirrored, angle range, size range, polarity any, no symmetry, search region, min. score 0.5, ...; gray with sizes on
+  9 of them), 907 objects, no other count, differences < 1e-8 px / 1e-7 deg / 1e-6 score. Control: a barely blurred
+  picture is reported (0.04 px). `tests/test_matcher.py` FastPathTest checks the batched code against the plain formulas.
 * Every option set gets faster on the X7 (3.9-5.2×), except the gray method: 6.6 → 4.9 s. It compares up to 2400 pixels
   per pose (edges: 80-165 points here); needs its own work (fewer points = other results), no pattern uses it now.
-* RAM (PC, matcher only): peak 87 → 96 MB, with the spectra 127 MB.
+* RAM (PC, matcher only): peak 86 → 89 MB; a 5 megapixel picture 385 → 410 MB (time 1301 → 691 ms).
 * No gain: climbing to the best neighbour instead of the full local scan, merging candidates with the same pose (there
   are none), the scoring split over two threads, `OPENBLAS_NUM_THREADS` 1 or 2.
 * Trap: `cv2.idft(..., nonzeroRows=n)` does not skip output rows, it ignores input rows (wrong maps); on the forward
   `cv2.dft` it is exact.
 * Prototype and comparison scripts: `.dev/speedup-prototype/` (not in git).
+
+### 17. Gray-value patterns were not taught repeatably (fixed in 0.3.0, 2026-12-23)
+
+Found by the comparison of 15: two libraries with the same pattern gave different results, with old and new code alike.
+A gray-value pattern larger than 3000 px keeps its 1500 strongest-gradient pixels and 1500 of the others. The order came
+from `cv2.magnitude`, whose last bit depends on where the arrays lie in memory (2 different results in 60 runs with the
+same picture); of 28500 pixels only 2140 have different gradients, so ties fell differently and other pixels were
+picked. Now sorted by the exact squared gradient (sums of whole 1/64), ties in pixel order; test
+`test_gray_teaching_is_repeatable`. Edge patterns only differ in the last bit of their points (1e-9 px).
 
 ## Not tested yet
 
