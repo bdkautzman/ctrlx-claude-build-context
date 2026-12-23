@@ -36,6 +36,8 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 12 | 0.2.0 on the X7 and the X3 (first arm64 test): install, smoke test, patterns copied X7 → X3 with Download / Upload | done 2026-12-12 | see 12 |
 | 13 | Two devices, one camera: the second app logs `Camera not available: no control of camera (first found)` every few seconds while the other holds the GigE control channel | by design (GigE Vision: one controller) | set the idle device's `camera.source` to `simulated` (or another camera); see 12 |
 | 14 | X7 vs X3: time per detection, CPU, RAM over 15 min of back-to-back continuous detection each | measured 2026-12-12 | see 14 |
+| 15 | Matching can be 4.4× (X7) / 2.7× (X3) faster with the same results: prototype measured, not in the app yet | open (2026-12-23, the user decides) | see 15 |
+| 16 | Method "gray values" with a size range is very slow: 6.6 s per detection on the X7 for the three test patterns (edges: 0.55 s) | open | use the edge method, a narrower size range; see 15 |
 
 ## Details
 
@@ -160,6 +162,34 @@ the System Analyzer (5 s samples; app CPU in % of one core). Both CPUs: the app 
 * What this means: on the X3 the same patterns allow a detection every ~5 s; a narrower size range, an angle range,
   a search region or fewer patterns per detection cut that most (the size range is 74 % of the time). The X7 does
   ~1.6 per second.
+
+### 15. Where the matching time goes, and a prototype that is 3-5 times faster (2026-12-23)
+
+Setup: the X7's three patterns (14), one still picture of its Basler (4 + 1 + 1 objects), `matcher.find()` alone (no image
+grab), run over SSH with the installed 0.2.0 snap's Python / OpenCV on cores 0-1, median of 3-9 runs.
+
+Now: ~50 % of the time is scoring candidates on the finer levels in ~2100 small calls (54 µs each, 9 µs of it OpenCV's
+sampling), ~25 % the coarse search (156 angle/size steps, three FFTs each), a large part of that numpy's float32 → float16
+conversion (`kept_maps`). The prototype keeps the algorithm and computes it differently:
+
+| Step | X7 | X3 |
+|---|---|---|
+| 0.2.0 | 550 ms | 5665 ms |
+| all steps without extra RAM ("F": float16 with `cv2.convertFp16`; rotated kernels kept as sparse lists; real FFTs of the smallest exact size, only around the search region, buffers reused, on two threads; all candidates of a level scored in one go; the fits of all candidates in one go) | **124 ms** | **2132 ms** |
+| + the kernels' spectra kept in RAM ("F+H", 29 MB for these patterns) | 115 ms | 1850 ms |
+
+* Same results: 540 searches (18 pictures: real, turned, darkened + noise, rendered; × 3 patterns × 10 option sets: gray
+  method, mirrored, angle range, size range, polarity any, no symmetry, search region, min. score 0.5, ...), 996 objects,
+  no other count, differences only rounding (score 5e-8). Control: a barely blurred picture is reported (0.04 px). The
+  app's matcher / detector / pattern / web tests (64) pass with the prototype in place of `matcher.find`.
+* Every option set gets faster on the X7 (3.9-5.2×), except the gray method: 6.6 → 4.9 s. It compares up to 2400 pixels
+  per pose (edges: 80-165 points here); needs its own work (fewer points = other results), no pattern uses it now.
+* RAM (PC, matcher only): peak 87 → 96 MB, with the spectra 127 MB.
+* No gain: climbing to the best neighbour instead of the full local scan, merging candidates with the same pose (there
+  are none), the scoring split over two threads, `OPENBLAS_NUM_THREADS` 1 or 2.
+* Trap: `cv2.idft(..., nonzeroRows=n)` does not skip output rows, it ignores input rows (wrong maps); on the forward
+  `cv2.dft` it is exact.
+* Prototype and comparison scripts: `.dev/speedup-prototype/` (not in git).
 
 ## Not tested yet
 
