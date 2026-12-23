@@ -201,11 +201,11 @@ back-to-back detection: X7 111 MB RSS (max 121), X3 104 MB (max 115), no growth 
 
 Matching with 3 patterns, one of them with a size range 0.33-2.5 (KNOWN-ISSUES 14, 15):
 
-| | X7 (amd64), 6 objects per picture | X3 (arm64), simulated pictures, 6-8 objects |
+| | X7 (amd64) | X3 (arm64) |
 |---|---|---|
-| matching, 0.3.0 (0.2.0) | **147 ms** (666 ms) | **2.5 s** (6.6 s) |
-| whole detection with the image (45 ms exposure) | 202 ms (721 ms) | - |
-| RSS | 105 MB | 91 MB |
+| matching, 0.3.0 (0.2.0), Basler, 6 objects per picture | **147 ms** (666 ms) | **2.7 s** (5.8 s) |
+| whole detection with the image (45 ms exposure) | 202 ms (721 ms) | 2.5-2.7 s, up to 9.6 s while another app is installed |
+| RSS | 105 MB | 102-113 MB |
 
 A size range costs most (Square 101 of 147 ms); a narrower size or angle range, a search region and fewer chosen patterns
 help. *Gray values* is much slower than *Edges*, above all with a size range (KNOWN-ISSUES 16). The coarse search runs on

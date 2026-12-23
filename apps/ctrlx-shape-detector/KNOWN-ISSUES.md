@@ -210,6 +210,24 @@ OK), detections one after the other through the app's API, 0.2.0 an hour before:
   same ones, largest difference 0.0005 px / 0.0005 deg (the rounding of the reported values). Between the two X7 runs all six
   objects had moved together by 0.05-0.2 px: the paper or the camera, not the matcher.
 
+**0.3.0 on the X3 with the Basler** (2026-12-23, device clock 11:29-11:41; the X7's `camera.source` set to `simulated`
+meanwhile, afterwards both settings restored and compared as identical):
+
+* 15 single detections: 6 objects (4 + 1 + 1) in each, matching median 2492 ms. 4 pictures against 0.2.0's matcher on the
+  same pictures: 24 objects, largest difference 0.0005 px. Positions = the X7's within 0.04 px for four of the six
+  objects, 0.2 px for the other two.
+* Speed, the fair comparison (0.2.0 and 0.3.0 alternately, 3 × each, on one picture of this camera, the snap's environment):
+  5838 → 2678 ms, **2.2×**. The 2.7× above came from random simulated pictures.
+* 10 min continuous, 184 results: 6 objects in all 182 good pictures; matching 2.4-2.7 s in the undisturbed minutes, up
+  to 9.6 s at 11:32-11:36, while someone else installed `ctrlx-datalayer-tools` (`snap changes`). App CPU mean 76 %, RSS
+  102-113 MB, no growth.
+* **2 failed pictures**, both `image incomplete: timeout`, one after the other at 11:31:20-21 (195 packets missing, 369
+  resent), then 178 good ones in a row. ~40 s before the install above began: probably its upload over the same network (not
+  proven). The image is taken while no matching runs, so 0.3.0's second thread does not compete with it. The rate
+  (2 of 184) is in the range of 0.2.0's (1 of 182, 14); telling them apart needs hours.
+* The whole picture moved by 0.7-1.1 px four times during the tests (all objects together): the setup was touched. The
+  scatter without that common shift: 0.1 px (x), 0.03 px (y).
+
 ### 17. Gray-value patterns were not taught repeatably (fixed in 0.3.0, 2026-12-23)
 
 Found by the comparison of 15: two libraries with the same pattern gave different results, with old and new code alike.
@@ -231,7 +249,7 @@ picked. Now sorted by the exact squared gradient (sums of whole 1/64), ties in p
   first view (`ui_check --device`) and the export / import routes (12). Circle and polygon patterns were not taught
   from the real camera yet.
 * The paper was not moved or turned by hand: rotation was tested by turning the camera picture in software (7).
-* 0.3.0: hours of continuous detection, the Basler on the X3, a gray-value pattern on a device through the app.
+* 0.3.0: hours of continuous detection, a gray-value pattern on a device through the app.
 * The COREvirtual; on the X3 (12, 14): the PlcCommand, the roles other than admin, a long run (hours).
 * Save / load of the patterns with ctrlX configurations; editing them in "Manage app data".
 * A real PLC using `commands/detect`; image storage on a removable medium.
