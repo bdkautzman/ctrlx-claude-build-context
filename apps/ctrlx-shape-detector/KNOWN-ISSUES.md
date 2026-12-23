@@ -192,7 +192,23 @@ differently (measured as a prototype first):
   are none), the scoring split over two threads, `OPENBLAS_NUM_THREADS` 1 or 2.
 * Trap: `cv2.idft(..., nonzeroRows=n)` does not skip output rows, it ignores input rows (wrong maps); on the forward
   `cv2.dft` it is exact.
-* Prototype and comparison scripts: `.dev/speedup-prototype/` (not in git).
+* The figures above were measured without the snap's `MALLOC_MMAP_THRESHOLD_`; with it, as the app runs (same still
+  picture): X7 545 → 140 ms (3.9×), X3 6.6 → 2.8 s (2.4×, the X3 was busier that hour).
+
+**Installed 0.3.0** (2026-12-23, both devices, clean builds; settings unchanged, no error in the log, `ui_check --device`
+OK), detections one after the other through the app's API, 0.2.0 an hour before:
+
+| | X7, Basler, paper at rest, 15 detections each | X3, simulated camera, 8 / 10 detections |
+|---|---|---|
+| matching, median (min-max) | 666 (625-687) → **147 (140-200) ms** | 6636 (4815-9865) → **2496 (2232-3546) ms** |
+| Square / Triangle / Blob | 541 / 54 / 71 → 101 / 24 / 21 ms | 5943 / 207 / 466 → 1932 / 112 / 372 ms |
+| whole detection | 721 → 202 ms | 6746 → 2615 ms |
+| found | 4 + 1 + 1 in every picture, both | 6-8 squares → 8 (other random pictures) |
+| RSS / anon | 105 / 50 MB | 91 / 42 MB |
+
+* 4 fresh pictures per device, the device's result against 0.2.0's matcher on the very same picture: 24 + 32 objects, the
+  same ones, largest difference 0.0005 px / 0.0005 deg (the rounding of the reported values). Between the two X7 runs all six
+  objects had moved together by 0.05-0.2 px: the paper or the camera, not the matcher.
 
 ### 17. Gray-value patterns were not taught repeatably (fixed in 0.3.0, 2026-12-23)
 
@@ -215,6 +231,7 @@ picked. Now sorted by the exact squared gradient (sums of whole 1/64), ties in p
   first view (`ui_check --device`) and the export / import routes (12). Circle and polygon patterns were not taught
   from the real camera yet.
 * The paper was not moved or turned by hand: rotation was tested by turning the camera picture in software (7).
+* 0.3.0: hours of continuous detection, the Basler on the X3, a gray-value pattern on a device through the app.
 * The COREvirtual; on the X3 (12, 14): the PlcCommand, the roles other than admin, a long run (hours).
 * Save / load of the patterns with ctrlX configurations; editing them in "Manage app data".
 * A real PLC using `commands/detect`; image storage on a removable medium.

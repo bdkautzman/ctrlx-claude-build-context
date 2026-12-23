@@ -4,7 +4,7 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## 0.3.0 (2026-12-23)
 
-Faster matching, same results (KNOWN-ISSUES 15):
+Faster matching, same results (KNOWN-ISSUES 15; live on the X7 666 → 147 ms, on the X3 6.6 → 2.5 s):
 - `matcher.py` computes the same search differently: all candidates of a level are scored together instead of one call
   per pose, the rotated patterns of the coarse search are remembered, its FFTs are real ones of the smallest exact size
   (only around the search region, if one is set) on two threads. No setting, pattern or result format changes.
