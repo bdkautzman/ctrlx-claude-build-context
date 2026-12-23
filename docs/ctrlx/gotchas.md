@@ -34,7 +34,8 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   right after an install · #26 Logbook text search answers 204 · #27 package version field · #37 real CORE vs
   COREvirtual · #38 every URL shows the ctrlX UI (no proxy route) · #45 the COREvirtual from the LAN · #46 install
   polling disconnects · #65 snap runtime facts (time zone, `_gateway`) · #75 clock days off · #84 package ids
-  `snap_<name>` · #85 uninstall keeps app data · #110 "Too many sessions"
+  `snap_<name>` · #85 uninstall keeps app data · #110 "Too many sessions" · #137 COREvirtual without hardware acceleration (TCG):
+  20-40x slower; `ui_check --device` to it fails through the proxy
 - **Web UI, reverse proxy, roles, widget**: #9 permission check · #35 "Set" wrote the old value back · #38 no proxy
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
   uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments ·
@@ -62,7 +63,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
 - **CPU, memory, performance**: #58 CORE vs COREvirtual speed · #59 RSS stays up after a load · #60 measuring page
   speed · #66 network scan cost · #68 reading /proc · #69 `array` rings allocate at once · #71 memory growth from
   short-lived processes · #72 what a slow leak looks like · #123 allocator keeps freed memory for minutes · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
-  #92 Python ints in big sets · #105 large images (malloc, resize) · #112 the template's 35 MB, part by part ·
+  #92 Python ints in big sets · #105 large images (malloc, resize) · #138 OpenCV / numpy speed traps, results that differ in the last bit · #112 the template's 35 MB, part by part ·
   #127 native leak per Data Layer read, how to find a native leak
 - **GigE Vision cameras (Aravis)**: #93 through COREvirtual port forwarding · #100 no frame on a software trigger ·
   #101 packet loss, pacing · #103 X3 vs X7 · #104 sandbox network limits · #106 stream port cleared · #109 closing a
@@ -1083,3 +1084,33 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     measures the geometry without the stroke, so a horizontal or vertical straight line has height 0 (width 0) and
     is never "visible", however thick its stroke. Fix in the scenario: `wait_for(state="attached")` for such
     elements (or check them with `count()`); a test drawing a diagonal or curved line doesn't hit it.
+137. **COREvirtual with hardware acceleration turned off: a QEMU TCG guest, 20-40x slower - and `ui_check.py --device`
+    to it fails with `net::ERR_TUNNEL_CONNECTION_FAILED`** (2026-12-15, ctrlX WORKS COREvirtual, ctrlX OS 4.6, on the
+    same i7-11850H host as the VirtualBox build VM of #134; the X7 and X3 were not reachable). `/proc/cpuinfo` shows
+    "QEMU Virtual CPU version 2.5+" (with acceleration it showed the host i7-11850H, #98), no SSSE3/SSE4/POPCNT/AVX2.
+    Same micro-benchmarks, build VM (accelerated) → COREvirtual: `sha256sum` of 200 MB 0.27 → 9.9 s (37x), 100k
+    shell loop 0.49 → 17.1 s (35x), Python 1 M loop 0.038 → 0.78 s (20x). Idle, the 4 cores are ~90 % busy (load ~2:
+    automationcore ~53 %, deviceadmin ~13 %, Simple HMI ~20 %, System Analyzer 11.4 % of one core - 0.6 % on the
+    accelerated COREvirtual 2026-10-27). Template 0.10.0 still installs and runs (`--service` install 189 s incl. both
+    state switches, ~2 min of it the snap install itself; Data Layer provider up 3 s after the start; 0.8 % CPU idle,
+    34.4 MB RSS; one REST login ~0.8 s; with a token: app API 69 ms, Data Layer read of the app's node 89 ms median,
+    ~27 reads/s with 6 threads; `ui_check --device` OK in 19 s). Performance figures from such a COREvirtual mean
+    nothing (build-deploy-test.md §3 - they already don't count from an accelerated one); functional checks work.
+    **Proxy**: the headless Chromium of `ui_check.py` still tunnelled through the build VM's `https_proxy`
+    (`10.0.2.2:3128`) although it is launched with `--no-proxy-server`; the proxy answers 503 for `10.0.2.2:8443`
+    (the real COREs on 192.168.1.x happened to be reachable through it, so it went unnoticed). Workaround: run it with
+    `env -u https_proxy -u HTTPS_PROXY -u http_proxy -u HTTP_PROXY CTRLX_HOST=10.0.2.2:8443 python3 tools/ui_check.py
+    <app> --device` (no `[virtual]` in devices.toml needed: `--device` without a name takes `CTRLX_HOST`). Not fixed
+    in `ui_check.py` yet. curl needs `--noproxy '*'` (#21); `tools/ctrlx.py` ignores the proxy by itself.
+138. **OpenCV / numpy: the same input, another result (last bit) - and other traps found while speeding up numeric code**
+    (2026-12-23, ctrlx-shape-detector, OpenCV 4.14.0.94, numpy 2.3.5). `cv2.magnitude` rounds the last bit differently
+    depending on the arrays' memory addresses; harmless, until values are sorted or compared for equality: thousands of
+    equal gradients fell in another order at every start. Sort by something exact (`gx² + gy²` of whole multiples of
+    1/8) with `kind="stable"`. `cv2.idft(..., nonzeroRows=n)` ignores the input rows after n (wrong result), it does not
+    skip output rows; on the forward `cv2.dft` it is exact. `cv2.mulSpectrums` calls its output `c`, not `dst`.
+    `ndarray.astype(np.float16)` is ~20x slower than `cv2.convertFp16` (same bits; view the int16 result as float16).
+    Fresh big arrays in a loop cost page faults (as much as a small FFT on the X7): reuse them with `dst=`. Many small
+    numpy calls (~50 us each, 9 us of it work) → one call for all poses gave 3-5x on the X7 and the X3.
+    Benchmark with the snap's own environment: with `MALLOC_MMAP_THRESHOLD_` (#105) the same code took 138 instead of
+    121 ms on the X7, because every array from 1 MiB on is fetched from the system again (`ru_minflt` counts it).
+    How to compare two versions: the same input for both, many pictures × options, and a control that must differ.
