@@ -58,8 +58,9 @@ Verified on ctrlX OS 4.6 - a ctrlX COREvirtual (amd64) and a real ctrlX CORE (ar
   KNOWN-ISSUES). UI tests behind the Bosch proxy (#131), new apps without a url (`new_app.py`).
   Since 2026-12-12 System Analyzer **0.5.2** on both (system-level CSV export fixed, its KNOWN-ISSUES 29)
 * 2026-12-23: no Logbook errors for pages closed while they load (template and all eight apps, gotchas #139): ADS Connector 0.3.2,
-  AMR Fleet 1.3.2, Barcode Reader 0.5.3, Core Connector 0.5.2, Network Scanner 0.4.2, Shape Detector 0.3.2, Simple HMI 0.3.2,
-  System Analyzer 0.5.3 - built clean for amd64 + arm64, **not on a device yet** (a long test of the Shape Detector 0.3.1 runs there)
+  AMR Fleet 1.3.3, Barcode Reader 0.5.3, Core Connector 0.5.3, Network Scanner 0.4.3, Shape Detector 0.3.2, Simple HMI 0.3.2,
+  System Analyzer 0.5.4 (AMR Fleet, Core Connector, Network Scanner and System Analyzer also with the longer connection
+  queue, #102) - built clean for amd64 + arm64, **not on a device yet** (a long test of the Shape Detector 0.3.1 runs there)
 * template: build, install (`tools/ctrlx.py install --service`), Data Layer, reverse proxy + scopes,
   app data save/load with configurations, restart and reboot (`docs/ctrlx/gotchas.md` #21–#38)
 * one `.app` with both architectures installs on both devices (#49)

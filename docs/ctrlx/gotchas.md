@@ -748,6 +748,8 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
     the history table loaded 50 thumbnails in parallel; one answered 502, nothing in the app log). Python's
     `socketserver` listens with a backlog of 5 (`request_queue_size`): extra connections of the proxy to the Unix
     socket were refused. Template 0.1.8: backlog 64; and pages should limit parallel requests (the app: 3 at a time).
+    Four apps kept the 5 until 2026-12-23: 35-43 % of the connections refused in bursts of 50 on the build VM, 0 with 64. A client on a
+    Unix socket gets EAGAIN at once instead of waiting; template test `test_many_connections_at_once_are_not_refused`.
 103. **A fast UDP stream that a CORE X3 can't take is no problem on an X7** (ctrlx-barcode-reader, 2026-11-04, GigE Vision, 5 MP, UDP
     with Aravis). X7: no lost frames up to wire speed, 6 ms CPU per frame. X3: frames lost at most packet delays below 30 µs, 19-92 ms CPU per frame;
     98-99.6 % of the loss is `RcvbufErrors` (the receiving thread doesn't empty the socket), the NIC's counters stay clean; the loss is not

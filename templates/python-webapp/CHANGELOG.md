@@ -12,6 +12,8 @@ Every release needs a higher version than the previous one (ctrlX validation rul
   a 500 answer - so do not catch `BrokenPipeError` / `ConnectionResetError` in `_dispatch` instead (gotchas #139). In all
   eight apps since the same day (ADS Connector, Shape Detector, Simple HMI 0.3.2, AMR Fleet 1.3.2, Barcode Reader,
   System Analyzer 0.5.3, Core Connector 0.5.2, Network Scanner 0.4.2).
+- Test `test_many_connections_at_once_are_not_refused` for the listen backlog of 64 (0.1.8, gotchas #102): four apps still had
+  Python's 5 (AMR Fleet until 1.3.2, Core Connector 0.5.2, Network Scanner 0.4.2, System Analyzer 0.5.3).
 - **Tutorial: "Show me" moves the ring to what it opened** (`www/kit.js`, user's report 2026-12-12 from the Shape
   Detector): after "Show me" of the Settings step the drawer slid in, but the ring kept blinking where the settings
   button is - now under the drawer. The ring now follows what the action opened: the step's new `shows()` if it has

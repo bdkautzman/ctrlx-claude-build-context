@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 from urllib.parse import quote
 
-from app import auth, config
+from app import auth, config, web_server
 from app.datalayer_nodes import NodeRegistry, NodeSpec, NodeWriteError, build_node_specs
 from app.amr_list import AmrList
 from app.datalayer_service import DataLayerService
@@ -258,6 +258,18 @@ class WebApiTest(unittest.TestCase):
                 except Exception:
                     server.handle_error(None, ("local", 0))
             self.assertEqual("Traceback" in err.getvalue(), printed)
+
+    def test_many_connections_at_once_are_not_refused(self):
+        """A page loads 50 parts at once while the server is busy: refused connections = HTTP 502 (gotchas #102)."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "web.sock")
+            server = web_server._UnixHTTPServer(path, mock.Mock())      # accepts nothing here = busy
+            self.addCleanup(server.server_close)
+            for _ in range(50):
+                client = socket.socket(socket.AF_UNIX)
+                self.addCleanup(client.close)
+                client.setblocking(False)
+                client.connect(path)                                    # BlockingIOError: the queue is full
 
     def test_client_gone_during_a_map_upload(self):
         """No error in the Logbook and nothing left in the app data; a disk error stays an error."""

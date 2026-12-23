@@ -380,6 +380,18 @@ class WebApiTest(unittest.TestCase):
                     server.handle_error(None, ("local", 0))
             self.assertEqual("Traceback" in err.getvalue(), printed)
 
+    def test_many_connections_at_once_are_not_refused(self):
+        """A page loads 50 parts at once while the server is busy: refused connections = HTTP 502 (gotchas #102)."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "web.sock")
+            server = web_server._UnixHTTPServer(path, mock.Mock())      # accepts nothing here = busy
+            self.addCleanup(server.server_close)
+            for _ in range(50):
+                client = socket.socket(socket.AF_UNIX)
+                self.addCleanup(client.close)
+                client.setblocking(False)
+                client.connect(path)                                    # BlockingIOError: the queue is full
+
     def test_static_index_without_token(self):
         status, body = self.req("GET", config.URL_PREFIX + "/", scopes=None)
         self.assertEqual(status, 200)
