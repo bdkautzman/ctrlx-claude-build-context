@@ -87,6 +87,14 @@ Roles: *View* (`ctrlx-shape-detector.web.all.r`) sees everything (results, pictu
 *Operate* (`.web.operate.x`) also detects, runs continuous detection and the live picture, reconnects the camera;
 *Configure* (`.web.all.rw`) also teaches, edits, deletes and chooses patterns and changes the settings.
 
+## Incomplete pictures
+
+The camera sends a picture as many network packets; when some are lost for good, the picture is incomplete (seen on the X3,
+KNOWN-ISSUES 18). The app then takes a new picture at once, up to two times, and only then ends the detection with
+`image incomplete: ...`. Each lost picture costs about 0.17 s. **For moving parts:** the picture used is then that much later than
+the start of the detection. `result/timestamp` is its real time, and `imageRetries` in `result/json` (0 = the first picture
+was good) tells a PLC to correct or drop such a result.
+
 ## Coordinates, angles, reference point
 
 * **Pixels** of the camera picture: X to the right, Y downwards, (0, 0) = the **center** of the top left pixel.
@@ -127,12 +135,12 @@ Roles: *View* (`ctrlx-shape-detector.web.all.r`) sees everything (results, pictu
 | `result/pattern-id` | array-of-int32 (ARRAY OF DINT) | read | pattern number of each object |
 | `result/pattern` | array-of-string | read | pattern name of each object |
 | `result/mirrored` | array-of-bool8 | read | found mirrored |
-| `result/duration-ms`, `grab-ms`, `detect-ms` | float32 | read | request → result, image acquisition, matching |
+| `result/duration-ms`, `grab-ms`, `detect-ms` | float32 | read | request → result, image acquisition (with the pictures taken again), matching |
 | `result/timestamp` | string | read | time of the picture (ISO 8601) |
 | `result/error` | string | read | error text of the detection, else empty |
-| `result/json` | string (JSON) | read | the whole result in one consistent read: `{sequence, ok, count, objects: [{pattern, name, x, y, angle, score, scale, mirrored}], times, error}` |
+| `result/json` | string (JSON) | read | the whole result in one consistent read: `{sequence, ok, count, objects: [{pattern, name, x, y, angle, score, scale, mirrored}], times, imageRetries, error}` |
 | `camera/state`, `model`, `address`, `error` | string | read | camera state (`connected`, `connecting`, `disconnected`, `error`) |
-| `camera/frames`, `failures`, `resent-packets`, `missing-packets` | uint32 | read | camera counters |
+| `camera/frames`, `failures`, `resent-packets`, `missing-packets` | uint32 | read | camera counters; `failures` counts every lost picture, also one that was taken again |
 | `patterns/list` | string (JSON) | read | the library: `[{id, name, method, symmetry}]` |
 | `status/state`, `status/version`, `status/heartbeat` | | read | as in every app of this kit |
 | `settings/active` | string (JSON) | read (configure) | the active settings |

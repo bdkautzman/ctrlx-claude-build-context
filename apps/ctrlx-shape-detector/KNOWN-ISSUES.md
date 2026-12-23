@@ -39,6 +39,7 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 15 | Matching 3-5× faster with the same results | in 0.3.0 (2026-12-23) | see 15 |
 | 16 | Method "gray values" with a size range is very slow: 6.6 s per detection on the X7 for the three test patterns (edges: 0.55 s) | open | use the edge method, a narrower size range; see 15 |
 | 17 | A gray-value pattern got other points at every teaching / app start: found positions of weak matches (score ~0.67) moved by up to 0.7 px, a borderline object came or went | fixed in 0.3.0 | see 17 |
+| 18 | Pictures lost on the network: 2 of 184 on the X3, `image incomplete: timeout`; each ended its detection with an error | worked around in 0.3.1 (not tested on a device yet) | taken again up to 2 times, see 18 |
 
 ## Details
 
@@ -222,8 +223,8 @@ meanwhile, afterwards both settings restored and compared as identical):
   to 9.6 s at 11:32-11:36, while someone else installed `ctrlx-datalayer-tools` (`snap changes`). App CPU mean 76 %, RSS
   102-113 MB, no growth.
 * **2 failed pictures**, both `image incomplete: timeout`, one after the other at 11:31:20-21 (195 packets missing, 369
-  resent), then 178 good ones in a row. ~40 s before the install above began: probably its upload over the same network (not
-  proven). The image is taken while no matching runs, so 0.3.0's second thread does not compete with it. The rate
+  resent). The second loss made the app raise its automatic packet delay from 40 to 60 µs, and the 178 pictures after it were
+  all good - at 60 µs. ~40 s later the install above began, so its upload may have played a part too (neither is proven). The image is taken while no matching runs, so 0.3.0's second thread does not compete with it. The rate
   (2 of 184) is in the range of 0.2.0's (1 of 182, 14); telling them apart needs hours.
 * The whole picture moved by 0.7-1.1 px four times during the tests (all objects together): the setup was touched. The
   scatter without that common shift: 0.1 px (x), 0.03 px (y).
@@ -237,6 +238,22 @@ same picture); of 28500 pixels only 2140 have different gradients, so ties fell 
 picked. Now sorted by the exact squared gradient (sums of whole 1/64), ties in pixel order; test
 `test_gray_teaching_is_repeatable`. Edge patterns only differ in the last bit of their points (1e-9 px).
 
+### 18. Incomplete pictures are taken again (0.3.1, 2026-12-23, user's request)
+
+* Before: an incomplete picture ended the detection with an error (X3: 1 of 182 in 14, 2 of 184 in 15; X7: none). The two of
+  15 came one after the other, so one retry would not have been enough: `IMAGE_RETRIES` = 2 in `detector.py`.
+* Cost: a lost picture took 168-170 ms in 15. The second loss within 20 pictures also raises the automatic packet delay by
+  one step (as before), so the third try already runs with it.
+* Taken again: detections (PLC, page, continuous) and teach pictures. Not taken again: live pictures (the next one comes
+  anyway), `no image within ... ms` (it already waited the whole timeout) and camera errors that last. A detection that
+  loses all three pictures counts as one error in a row; three such detections reopen the camera, as before.
+* Caveat for moving parts: the used picture is later than the trigger; `result/timestamp`, `grab-ms` and `imageRetries` show it.
+* Tested: unit tests with scripted losses (`test_detector.py`, `test_camera.py`); the whole app with Aravis' fake camera and
+  buffers reported as `timeout`: one result per request, warning on the page, `failures` counted.
+* **Open**: a real loss on a device - whether the
+  Basler starts the next acquisition right after an incomplete one (15: the next one 1 s later worked). To provoke
+  losses: the X3 with `camera.packetDelayUs` 10-20 (ctrlx-barcode-reader KNOWN-ISSUES: the worst range).
+
 ## Not tested yet
 
 * On the X7 (2026-12-11, 8): teach, detect, continuous, Data Layer, PlcCommand, roles view and configure. Not yet on
@@ -249,6 +266,7 @@ picked. Now sorted by the exact squared gradient (sums of whole 1/64), ties in p
   first view (`ui_check --device`) and the export / import routes (12). Circle and polygon patterns were not taught
   from the real camera yet.
 * The paper was not moved or turned by hand: rotation was tested by turning the camera picture in software (7).
+* 0.3.1 on a device: neither CORE was reachable on 2026-12-23 after the change; a real incomplete picture taken again (18).
 * 0.3.0: hours of continuous detection, a gray-value pattern on a device through the app.
 * The COREvirtual; on the X3 (12, 14): the PlcCommand, the roles other than admin, a long run (hours).
 * Save / load of the patterns with ctrlX configurations; editing them in "Manage app data".

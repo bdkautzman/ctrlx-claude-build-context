@@ -29,7 +29,7 @@ import time
 
 from app import camera as camera_mod
 from app import imaging, matcher
-from app.camera import Camera, CameraError
+from app.camera import Camera, CameraError, IncompleteImageError
 from app.patterns import PatternError, effective_symmetry, search_params
 
 log = logging.getLogger("detector")
@@ -38,6 +38,7 @@ MAX_QUEUE = 4
 LIVE_HOLD_S = 5.0
 RECONNECT_S = (1, 2, 5, 10, 20, 30)
 MAX_CAMERA_ERRORS = 3
+IMAGE_RETRIES = 2              # an incomplete image is taken again up to this many times
 THUMB_WIDTH = 192
 REOPEN_KEYS = ("source", "address", "pixelFormat", "acquisition", "packetSize", "packetDelayUs", "buffers")
 EXPOSURE_KEYS = ("exposureUs", "exposureAuto", "gain", "gainAuto")
@@ -426,27 +427,49 @@ class Detector:
             self._camera = None
             self._update_cam(state="disconnected", info={}, stats={})
 
-    def _grab(self):
+    def _grab(self, retries=IMAGE_RETRIES):
+        """A complete image -> imaging.Frame, CameraError. An incomplete one (packets lost on the network) is taken again
+        up to `retries` times; each lost image counts in `failures`. Other camera errors are not tried again: they
+        last (no camera) or already took the whole image timeout."""
         s = self._settings
         if self._camera is None and not self._open_camera():
             raise CameraError("camera not connected: {}".format(self._cam.get("error") or "unknown error"))
-        try:
-            frame = self._camera.grab(s["camera"]["timeoutMs"])
-        except CameraError as exc:
-            self._errors_in_row += 1
-            self._update_cam(failures=self._cam["failures"] + 1, error=str(exc), stats=self._camera.stats(),
-                             info=dict(self._camera.info))
-            if self._errors_in_row >= MAX_CAMERA_ERRORS:
-                self._reopen = True
-            raise
+        t0 = time.monotonic()
+        lost = 0
+        while True:
+            try:
+                frame = self._camera.grab(s["camera"]["timeoutMs"])
+                break
+            except IncompleteImageError as exc:
+                if lost >= retries or self._stop.is_set() or self._camera.control_lost.is_set():
+                    self._grab_failed(exc)
+                    raise
+                lost += 1
+                log.debug("%s - taken again (%d of %d)", exc, lost, retries)
+                self._update_cam(failures=self._cam["failures"] + 1, stats=self._camera.stats(),
+                                 info=dict(self._camera.info))
+            except CameraError as exc:
+                self._grab_failed(exc)
+                raise
+        frame.retries = lost
+        if lost:
+            frame.grab_ms = (time.monotonic() - t0) * 1000.0      # with the lost ones
         self._errors_in_row = 0
         self._update_cam(frames=self._cam["frames"] + 1, error=None, stats=self._camera.stats())
         return frame
 
+    def _grab_failed(self, exc):
+        """No image for this request; several requests in a row: the camera is opened again."""
+        self._errors_in_row += 1
+        self._update_cam(failures=self._cam["failures"] + 1, error=str(exc), stats=self._camera.stats(),
+                         info=dict(self._camera.info))
+        if self._errors_in_row >= MAX_CAMERA_ERRORS:
+            self._reopen = True
+
     def _do_live(self):
         s = self._settings
         try:
-            frame = self._grab()
+            frame = self._grab(retries=0)              # the next live picture comes soon anyway
         except CameraError as exc:
             log.debug("Live image failed: %s", exc)
             return
@@ -477,6 +500,9 @@ class Detector:
             detect_ms = (time.monotonic() - t0) * 1000.0
             if len(warnings) == len(ids) and not objects:
                 error = "; ".join(warnings)
+            if frame.retries:
+                warnings = warnings + ["{} incomplete image{} (packets lost on the network): taken again".format(
+                    frame.retries, "" if frame.retries == 1 else "s")]
         except (CameraError, PatternError) as exc:
             error = str(exc)
         except Exception as exc:  # noqa: BLE001 - imaging/matcher problems end the detection with an error
@@ -497,6 +523,7 @@ class Detector:
             "durationMs": round((time.monotonic() - req.created) * 1000.0, 1),
             "grabMs": round(frame.grab_ms, 1) if frame is not None and frame.grab_ms is not None else None,
             "detectMs": round(detect_ms, 1),
+            "imageRetries": frame.retries if frame is not None else 0,
             "timestamp": _iso(epoch),
             "epoch": epoch,
             "error": error,
@@ -528,18 +555,19 @@ class Detector:
         req.result = result
         req.done.set()
         log.log(logging.INFO if req.source != "continuous" else logging.DEBUG,
-                "Detection %d (%s): %s in %.0f ms (detect %.0f ms)", seq, req.source,
+                "Detection %d (%s): %s in %.0f ms (detect %.0f ms)%s", seq, req.source,
                 error or ("{} object(s): ".format(len(objects)) + ", ".join(
                     "{} ({:.1f}, {:.1f}, {:.1f} deg, {:.2f})".format(o["name"], o["x"], o["y"], o["angle"], o["score"])
                     for o in objects[:5])) if objects or error else "nothing found",
-                result["durationMs"], detect_ms)
+                result["durationMs"], detect_ms,
+                " - {} incomplete image(s) taken again".format(result["imageRetries"]) if result["imageRetries"] else "")
 
     def _publish(self, result, busy):
         if self.registry is None:
             return
         objs = result["objects"]
         summary = {k: result[k] for k in ("sequence", "source", "ok", "count", "durationMs", "grabMs", "detectMs",
-                                          "timestamp", "error", "width", "height")}
+                                          "imageRetries", "timestamp", "error", "width", "height")}
         summary["objects"] = [{k: o[k] for k in ("pattern", "name", "x", "y", "angle", "score", "scale", "mirrored")}
                               for o in objs]
         values = [("result/source", result["source"]), ("result/ok", result["ok"]),

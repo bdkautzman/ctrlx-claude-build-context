@@ -8,12 +8,14 @@ import time
 import unittest
 
 from app import config
+from app.camera import CameraError, IncompleteImageError
 from app.datalayer_nodes import Commands, NodeRegistry, build_node_specs
 from tests.helpers import (HAVE_IMAGING, SCENE_B_SQUARES, SCENE_B_TRIANGLE, FakeCamera, make_library, make_store,
                            patch)
 
 if HAVE_IMAGING:
-    from app.detector import MAX_CAMERA_ERRORS, MAX_QUEUE, Detector, DetectorBusyError, order_objects
+    from app.detector import (IMAGE_RETRIES, MAX_CAMERA_ERRORS, MAX_QUEUE, Detector, DetectorBusyError,
+                              order_objects)
     from tests.helpers import scene_b_frame
 
 
@@ -148,6 +150,63 @@ class DetectorTest(unittest.TestCase):
         self.assertIsNone(self.detect()["error"])
         self.assertEqual(self.reg.get("camera/failures"), MAX_CAMERA_ERRORS)
 
+    def test_incomplete_image_is_taken_again(self):
+        FakeCamera.grab_errors = [IncompleteImageError("image incomplete: timeout")] * IMAGE_RETRIES
+        FakeCamera.grab_s = 0.02
+        self.assertEqual(self.plc(), (True, ""))
+        self.assertEqual((self.reg.get("result/ok"), self.reg.get("result/count"), self.reg.get("result/sequence")),
+                         (True, 3, 1), "one request, one result")
+        self.assertEqual(json.loads(self.reg.get("result/json"))["imageRetries"], IMAGE_RETRIES)
+        self.assertEqual((self.reg.get("camera/failures"), self.reg.get("camera/frames"), self.reg.get("camera/error")),
+                         (IMAGE_RETRIES, 1, ""), "the lost images stay visible")
+        result = self.det.history()[0]
+        self.assertEqual(len(result["warnings"]), 1)
+        self.assertIn("2 incomplete images", result["warnings"][0])
+        self.assertGreaterEqual(result["grabMs"], 20.0 * (IMAGE_RETRIES + 1), "the time of the lost images included")
+        result = self.detect()
+        self.assertEqual((result["imageRetries"], result["warnings"]), (0, []), "the next one has nothing to report")
+
+    def test_incomplete_images_end_with_an_error(self):
+        lost = IncompleteImageError("image incomplete: timeout")
+        FakeCamera.grab_errors = [lost] * (IMAGE_RETRIES + 1)
+        done, error = self.plc()
+        self.assertEqual((done, error), (False, "image incomplete: timeout"))
+        self.assertEqual((FakeCamera.grabs, self.reg.get("camera/failures")), (IMAGE_RETRIES + 1, IMAGE_RETRIES + 1))
+        self.assertIsNone(self.detect()["error"])
+        self.assertEqual(FakeCamera.opened, 1, "one failed detection does not reopen the camera")
+        FakeCamera.grab_errors = [lost] * (IMAGE_RETRIES + 1) * MAX_CAMERA_ERRORS
+        for _ in range(MAX_CAMERA_ERRORS):
+            self.assertIsNotNone(self.detect()["error"])
+        self.assertTrue(wait_for(lambda: FakeCamera.opened == 2), "several in a row do")
+
+    def test_only_incomplete_images_are_taken_again(self):
+        FakeCamera.grab_errors = ["no image within 3000 ms"]
+        self.assertEqual(self.detect()["error"], "no image within 3000 ms")
+        self.assertEqual(FakeCamera.grabs, 1)
+        FakeCamera.grab_errors = [IncompleteImageError("image incomplete: timeout"), "acquisition start failed: busy"]
+        self.assertEqual(self.detect()["error"], "acquisition start failed: busy")
+        self.assertEqual((FakeCamera.grabs, self.reg.get("camera/failures")), (3, 3))
+
+    def test_lost_camera_ends_the_retries(self):
+        FakeCamera.grab_errors = [IncompleteImageError("image incomplete: aborted")] * IMAGE_RETRIES
+        FakeCamera.gate = threading.Event()
+        req = self.det.request_detect("ui")
+        self.assertTrue(wait_for(lambda: self.det.status()["queued"] == 0))       # running: grab() waits for the gate
+        FakeCamera.instances[-1].control_lost.set()
+        FakeCamera.gate.set()
+        self.assertTrue(req.done.wait(30))
+        self.assertEqual((req.result["error"], FakeCamera.grabs), ("image incomplete: aborted", 1))
+        self.assertTrue(wait_for(lambda: FakeCamera.opened == 2))
+
+    def test_teach_image_is_taken_again_live_is_not(self):
+        FakeCamera.grab_errors = [IncompleteImageError("image incomplete: timeout")]
+        self.assertEqual(self.det.grab_teach()[0].shape, (492, 658))
+        self.assertEqual(FakeCamera.grabs, 2)
+        FakeCamera.grab_errors = [IncompleteImageError("image incomplete: timeout")]
+        with self.assertRaises(CameraError):
+            self.det.call(lambda _cam: self.det._grab(retries=0), timeout=10)
+        self.assertEqual(FakeCamera.grabs, 3)
+
     def test_queue_limit(self):
         FakeCamera.gate = threading.Event()
         reqs = [self.det.request_detect("ui")]
@@ -227,6 +286,8 @@ class EmptyLibraryTest(DetectorTest):
     test_settings_choose_the_patterns = test_order_and_max_results = test_nothing_found_is_no_error = None
     test_camera_down_ends_with_an_error = test_grab_errors_reopen_the_camera = test_queue_limit = None
     test_continuous = test_history_and_images = None
+    test_incomplete_image_is_taken_again = test_incomplete_images_end_with_an_error = None
+    test_only_incomplete_images_are_taken_again = test_lost_camera_ends_the_retries = None
 
 
 if __name__ == "__main__":

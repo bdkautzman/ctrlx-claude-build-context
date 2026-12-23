@@ -2,6 +2,13 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.3.1 (2026-12-23)
+
+- A picture that arrives incomplete (`image incomplete: ...`, packets lost on the network) is taken again at once, up to two
+  times, before a detection or a teach picture ends with an error (KNOWN-ISSUES 18). The lost pictures stay visible: they
+  count in `camera/failures`, the result gets a warning and `imageRetries` (API, `result/json`), and `grab-ms` includes
+  them. `result/timestamp` is the time of the picture that was used. Other camera errors end the detection as before.
+
 ## 0.3.0 (2026-12-23)
 
 Faster matching, same results (KNOWN-ISSUES 15; with the Basler on the X7 666 → 147 ms, on the X3 5.8 → 2.7 s):
