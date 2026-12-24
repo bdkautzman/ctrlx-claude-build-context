@@ -64,8 +64,9 @@ go-ahead at ~14:45 CDT (SERVICE, uninstall task, back to OPERATING; Core Connect
 | 26 | Anonymous view (setting `access.anonymousView`, 0.4.0): everyone who reaches the device's web server sees the cores and the Data Layer of this device and of every connected core (read with the logins stored for them) without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 | 27 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.4.1 (`frees_request` of template 0.9.0), see 27 | - |
 | 28 | Version 0.5.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 28 |
-| 29 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.5.2 (2026-12-23, not on a device yet) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
-| 30 | The web server let only 5 connections wait (Python's default): with many requests at once, the reverse proxy could answer HTTP 502 (seen in ctrlx-barcode-reader, gotchas #102; not seen in this app, found by reading the code) | fixed in 0.5.3 (2026-12-23, not on a device yet) | 64 may wait. Build VM, 20 bursts of 50 connections to the Unix socket: 425 of 1000 refused before, 0 now; test `test_many_connections_at_once_are_not_refused`, which fails with the old web server |
+| 29 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.5.2 (2026-12-23; on the X7 + X3 since then) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
+| 30 | The web server let only 5 connections wait (Python's default): with many requests at once, the reverse proxy answered HTTP 502 (gotchas #102; found by reading the code, then reproduced on both devices) | fixed in 0.5.3 (2026-12-23; on the X7 + X3 since then) | 64 may wait. On the devices, 10 x 50 requests at once through the reverse proxy: HTTP 502 for 197 of 500 (X7) and 150 of 500 (X3) before, 0 on both now. Build VM, 20 bursts of 50 connections to the Unix socket: 425 of 1000 refused before, 0 now; test `test_many_connections_at_once_are_not_refused`, which fails with the old web server |
+| 31 | Version 0.5.3 on the X7 + X3 (2026-12-23) | smoke test OK on both | clean snaps on the **X7** and the **X3** (both OPERATING before and after): `running`, heartbeat, settings kept, `ui_check --device` as admin and kit-view OK, 60 requests aborted through the reverse proxy: no error in the Logbook, the next answer complete. RSS a few minutes after the start: X7 38.5 MB, X3 30.7 MB |
 
 ## Details
 
@@ -269,7 +270,7 @@ Not done this round: configuration save/load, reboot, writes by the test users k
 
 ## Not tested yet
 
-* **0.5.3** (2026-12-23, 29 and 30; 0.5.2 was never installed): built for amd64 + arm64, not on a device yet.
+* **0.5.3** (31): configuration save / load, reboot, the test users kit-operate / kit-configure.
 * **0.5.0** (2026-12-09, kit.js / kit.css of template 0.10.0: connection-lost dialog, no Data Layer pill, kit
   dialogs and meters, `Kit.confirm`): `check.sh` and `ui_check` admin + `--role reader` locally; clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both
   (RSS 37.5 / 35.3 MB). Two test assumptions failed on the X7 first and were fixed in `tests/ui_scenario.py`: the

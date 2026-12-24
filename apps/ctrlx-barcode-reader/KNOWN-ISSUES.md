@@ -54,7 +54,8 @@ Update 2026-12-10: 0.5.0 on the X7 (camera 192.168.1.18 not reachable that night
 | 34 | Download enabled for about a second after picking an older read in the history (the PNG of the newest read) | fixed in 0.5.1 (2026-12-11) | - |
 | 35 | Version 0.5.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 35 |
 | 36 | Version 0.5.2 on the X3 (2026-12-23) | smoke test OK, retry tested with provoked losses; X7 open | see 36 and 26 |
-| 37 | A page closed while it loads the history's thumbnails: a `BrokenPipeError` traceback per image in the Logbook | fixed in 0.5.3 (not on a device yet) | see 37 |
+| 37 | A page closed while it loads the history's thumbnails: a `BrokenPipeError` traceback per image in the Logbook | fixed in 0.5.3 (2026-12-23; on the X3 since then, the X7 still has 0.5.1) | see 37 |
+| 38 | Version 0.5.3 on the X3 (2026-12-23) | smoke test OK | clean snaps on the **X3** (OPERATING before and after); not on the X7 (user, 2026-12-23): `running`, heartbeat, settings kept, `ui_check --device` as admin and kit-view OK, 60 requests aborted through the reverse proxy: no error in the Logbook, the next answer complete. RSS a few minutes after the start: X3 74.6 MB |
 
 ## 1. Software trigger of the STC-MCS500POE produces no frame (open)
 
@@ -240,7 +241,7 @@ user first; candidate: extend `tools/foss_from_prime.py` with wheel license file
 
 Updated 2026-12-23; results in 24, 28 and 29.
 
-* **0.5.3** (2026-12-23, 37): built for amd64 + arm64, not on a device yet.
+* **0.5.3** (38): configuration save / load, reboot, the test users kit-operate / kit-configure.
 * **0.5.2** (X3: 36): the amd64 snap on the X7 (built, snap check 0 errors). The retry (26) with the STC-MCS500POE and 5 MP: whether it
   starts the next acquisition right after an incomplete one, and what a lost image costs. On a device also not seen: three reads
   in a row that lose all their images (reopens the camera; unit test only), the automatic packet delay raised between two tries,

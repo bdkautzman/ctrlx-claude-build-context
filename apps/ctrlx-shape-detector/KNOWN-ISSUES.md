@@ -40,7 +40,10 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 16 | Method "gray values" with a size range is very slow: 6.6 s per detection on the X7 for the three test patterns (edges: 0.55 s) | open | use the edge method, a narrower size range; see 15 |
 | 17 | A gray-value pattern got other points at every teaching / app start: found positions of weak matches (score ~0.67) moved by up to 0.7 px, a borderline object came or went | fixed in 0.3.0 | see 17 |
 | 18 | Pictures lost on the network: 2 of 184 on the X3, `image incomplete: timeout`; each ended its detection with an error | worked around in 0.3.1 (tested on the X3 with provoked losses) | taken again up to 2 times, see 18 |
-| 19 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.3.2 (2026-12-23, not on a device yet) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
+| 19 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.3.2 (2026-12-23; on the X7 + X3 since then) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
+| 20 | Long-term test of 0.3.1: 6 h continuous on the X3 (Basler) and the X7 (simulated pictures) | OK, 2026-12-23: no error, no restart, no growing memory | see 20 |
+| 21 | One extra "Square Pattern" in 18 % of the pictures: a punched hole of the notebook page at the top edge of the picture, score 0.70-0.73 | not an error; a setting: *Search region* without the holes | see 21 |
+| 22 | Version 0.3.2 on the X7 + X3 (2026-12-23) | smoke test OK on both | clean snaps on the **X7** and the **X3** (both OPERATING before and after): `running`, heartbeat, settings kept, `ui_check --device` as admin and kit-view OK, 60 requests aborted through the reverse proxy: no error in the Logbook, the next answer complete. RSS a few minutes after the start: X7 105.5 MB, X3 90.2 MB |
 
 ## Details
 
@@ -265,14 +268,51 @@ picked. Now sorted by the exact squared gradient (sums of whole 1/64), ties in p
   pictures. The Basler starts the next acquisition right after an incomplete one; image time 54-100 ms, with one retry
   211-254, with two 370-416, an error after 471-484. Same position with 0, 1 and 2 retries (≤ 0.02 px, 0.01°).
 * X3 back on the automatic delay (40 µs), all patterns: 10 detections, no loss, 6 objects, matching median 2555 ms.
-* Open: the loss rate at normal settings over hours, and whether 60 µs loses fewer pictures than 40 µs on this camera (15).
+* The loss rate at normal settings over hours: 20.
+
+### 20. Long-term test of 0.3.1: 6 hours continuous (2026-12-23, 12:38-18:38)
+
+X3: Basler acA640-120gc, automatic packet delay, all patterns, interval 1 s (a detection takes longer, so one follows the
+other). X7: simulated pictures (new random scene each time), interval 10 ms. One sample per minute over REST (358 / 357,
+none missing) and the X3's complete history. Settings on both identical to before afterwards.
+
+| | X3 (Basler) | X7 (simulated) |
+|---|---|---|
+| Detections | 7,090, one every 2.8 s (longest gap 5.8 s) | 164,400, 7.6 per second |
+| Ended with an error | 0 | 0 |
+| Lost pictures | 27 (0.38 %), each replaced by the first retry | 0 |
+| Matching, median / p99 / max | 2753 / 4423 / 5695 ms | 100 / 118 / 191 ms |
+| Memory (RSS), median / max; at the end | 109 / 117 MB; 102 MB | 111 / 119 MB; 106 MB |
+| Growth of the app's own memory (anon) after the first 30 min | +0.24 MB/h, back at the start value at the end | -0.01 MB/h |
+| Threads | 15 | 14-15 |
+| CPU, median (100 % = one core) | 91 % | 108 % |
+
+* All 6 objects of the X3's scene were found in every picture. Lowest score of a real object: 0.734 ("Square Pattern" at 474 / 366).
+* **Loss rate and packet delay** (X3): the delay went from 40 to 60 µs in the first minute (2 losses) and after 5.2 h to 100 µs (2 losses
+  within 20 pictures). 60 µs: 24 lost of 6,185 (0.39 %), evenly spread; 100 µs: 0 of 879 - a hint that it is better, not a proof
+  (3 to 4 losses would be expected at 0.39 %). Without the retry of 0.3.1, 27 detections would have ended with an error. With one retry an image
+  took 228-322 ms instead of 62.
+* **The picture moves slowly**: every object drifted down by 1.1-1.2 px in 6 h (x: ≤ 0.2 px), evenly, so the paper, the camera or its holder, not the
+  matching. Worth knowing when the positions are used for measuring.
+* Logbook: no error on either device; two warnings on the X3 (the two steps of the packet delay).
+
+### 21. Extra find: a punched hole of the notebook page (found in 20)
+
+"Square Pattern" (minimum score 0.70, sizes down to about half) also matched something at x 14 / y 9, later at x 42 / y 9, in 1,272
+of 7,090 pictures (18 %); score 0.700-0.726. Cause (picture of the X7, same camera and scene): the row of punched holes along the top edge of
+the notebook page - dark, about 16 px wide, cut by the edge of the picture, so at that size nearly a small dark square. They came and went
+with the slow movement of the picture (from 2.5 h on; at most 404 of 583 pictures in half an hour). Not an error of the matching:
+
+* Best: a *Search region* for the pattern that starts below the holes (y ≥ 40 px).
+* Or a smallest size above the holes - then the small real square (scale 0.51, score 0.734 at worst) is not found either.
+* A higher minimum score is a weak separation here: 0.726 (hole) against 0.734 (real square). The patterns on the devices are unchanged.
 
 ## Not tested yet
 
-* **0.3.2** (2026-12-23, 19): built for amd64 + arm64, not on a device yet.
+* **0.3.2** (22): configuration save / load, reboot, the test users kit-operate / kit-configure.
 * On the X7 (2026-12-11, 8): teach, detect, continuous, Data Layer, PlcCommand, roles view and configure. Not yet on
   the device: the teach editor in a browser by a user (mouse tools - only locally in `ui_scenario.py`), the live picture,
-  the operate role, a long run (hours), the camera unplugged, mirrored parts and gray-value patterns with the real camera.
+  the operate role, a long run (hours) with the real camera (simulated pictures: 20), the camera unplugged, mirrored parts and gray-value patterns with the real camera.
 * 0.2.0 UI features (12): zoom, circle / polygon areas, Delete key, the list of drawn items, colors, column chooser,
   the edit pen, one object per result row, sortable tables and the Upload dialog were tested only locally
   (`ui_scenario.py`, simulated camera, 1400 px wide, as admin / operator / reader; `--narrow` only adds one
@@ -280,8 +320,8 @@ picked. Now sorted by the exact squared gradient (sums of whole 1/64), ties in p
   first view (`ui_check --device`) and the export / import routes (12). Circle and polygon patterns were not taught
   from the real camera yet.
 * The paper was not moved or turned by hand: rotation was tested by turning the camera picture in software (7).
-* 0.3.1: hours of continuous detection, a gray-value pattern on a device through the app.
-* The COREvirtual; on the X3 (12, 14): the PlcCommand, the roles other than admin, a long run (hours).
+* 0.3.1: a gray-value pattern on a device through the app.
+* The COREvirtual; on the X3 (12, 14): the PlcCommand, the roles other than admin.
 * Save / load of the patterns with ctrlX configurations; editing them in "Manage app data".
 * A real PLC using `commands/detect`; image storage on a removable medium.
 

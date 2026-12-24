@@ -35,7 +35,8 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   COREvirtual · #38 every URL shows the ctrlX UI (no proxy route) · #45 the COREvirtual from the LAN · #46 install
   polling disconnects · #65 snap runtime facts (time zone, `_gateway`) · #75 clock days off · #84 package ids
   `snap_<name>` · #85 uninstall keeps app data · #110 "Too many sessions" · #137 COREvirtual without hardware acceleration (TCG):
-  20-40x slower; `ui_check --device` to it fails through the proxy
+  20-40x slower; `ui_check --device` to it fails through the proxy · #140 installs on an X3 take minutes; a killed
+  install script leaves the device in SERVICE
 - **Web UI, reverse proxy, roles, widget**: #9 permission check · #35 "Set" wrote the old value back · #38 no proxy
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
   uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #139 traceback in the Logbook when a page is closed · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments ·
@@ -748,7 +749,7 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
     the history table loaded 50 thumbnails in parallel; one answered 502, nothing in the app log). Python's
     `socketserver` listens with a backlog of 5 (`request_queue_size`): extra connections of the proxy to the Unix
     socket were refused. Template 0.1.8: backlog 64; and pages should limit parallel requests (the app: 3 at a time).
-    Four apps kept the 5 until 2026-12-23: 35-43 % of the connections refused in bursts of 50 on the build VM, 0 with 64. A client on a
+    Four apps kept the 5 until 2026-12-23: in bursts of 50 requests 39-51 % got a 502 on the X7, 27-44 % on the X3, 0 with 64. A client on a
     Unix socket gets EAGAIN at once instead of waiting; template test `test_many_connections_at_once_are_not_refused`.
 103. **A fast UDP stream that a CORE X3 can't take is no problem on an X7** (ctrlx-barcode-reader, 2026-11-04, GigE Vision, 5 MP, UDP
     with Aravis). X7: no lost frames up to wire speed, 6 ms CPU per frame. X3: frames lost at most packet delays below 30 µs, 19-92 ms CPU per frame;
@@ -1124,3 +1125,8 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     ctrlx-system-analyzer did until 0.5.2) also hides a connection the *app* lost (PLC, camera): no log entry and no answer. Fix in
     the template and all apps: rfile / wfile are wrapped, only their errors become `ClientGone`, and the server's `handle_error` stays
     quiet for it. Test without a browser or a race: `socket.socketpair()`, send the request, close, run the handler.
+140. **An install script that is killed leaves the device in SERVICE** (X3, 2026-12-23, seven apps in one run). Updating an app takes ~20 s on
+    the X7 and ~2 min 15 s on the X3 with 32 apps, also for a 10 MB snap; `timeout 900` ended the script after seven of eight. SIGTERM ends Python
+    without its `finally`, so the switch back to OPERATING (`ctrlx.py install --service` does it the same way) didn't run; the update
+    that was running went on and finished on the device. Plan 3 min per app on an X3, in the background and without `timeout`; after an aborted run:
+    `tools/ctrlx.py --device x3 api GET /package-manager/api/v1/tasks` (all `done`?), then `tools/ctrlx.py --device x3 state OPERATING`.

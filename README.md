@@ -60,7 +60,9 @@ Verified on ctrlX OS 4.6 - a ctrlX COREvirtual (amd64) and a real ctrlX CORE (ar
 * 2026-12-23: no Logbook errors for pages closed while they load (template and all eight apps, gotchas #139): ADS Connector 0.3.2,
   AMR Fleet 1.3.3, Barcode Reader 0.5.3, Core Connector 0.5.3, Network Scanner 0.4.3, Shape Detector 0.3.2, Simple HMI 0.3.2,
   System Analyzer 0.5.4 (AMR Fleet, Core Connector, Network Scanner and System Analyzer also with the longer connection
-  queue, #102) - built clean for amd64 + arm64, **not on a device yet** (a long test of the Shape Detector 0.3.1 runs there)
+  queue, #102) - built clean for amd64 + arm64 and installed on the
+  X7 and the X3 the same evening (Barcode Reader only on the X3; the X7 keeps 0.5.1, user's choice): state, heartbeat, settings, Logbook and
+  `ui_check --device` (admin + kit-view) OK. Before it a 6-hour continuous test of the Shape Detector 0.3.1 on both: no error (its KNOWN-ISSUES 20)
 * template: build, install (`tools/ctrlx.py install --service`), Data Layer, reverse proxy + scopes,
   app data save/load with configurations, restart and reboot (`docs/ctrlx/gotchas.md` #21–#38)
 * one `.app` with both architectures installs on both devices (#49)
