@@ -205,7 +205,7 @@ Update from 0.2.0 (clean amd64 build), back in OPERATING. The first start comple
 `logbook.hiddenColumns`. Compact view switched on in the gear dialog: saved in the app data, still on after loading the page again (23 rows
 instead of 8), an entry expanded, filters Main text and Detailed text (1095 -> 253 -> 249), cleared, switched off again: page as before.
 `/logbook/settings`: read 200 for all three test users, change 403 / 403 / 200 (view / operate / configure). Write rate and node search still
-work, no page errors, settings restored. RSS 53 MB less than 2 minutes after the start. Not installed on the X3, no arm64 build of 0.3.0.
+work, no page errors, settings restored. RSS 53 MB less than 2 minutes after the start. X3: see 1.0.0.
 
 ### Toolkit page (0.4.0), 2026-12-28
 
@@ -220,11 +220,21 @@ again; the node index is read anew after switching on (14 s, state "Starting"). 
 * For the page's fonts and icons it loads the shell's own stylesheet, and the breadcrumb uses `rexroth-header-title .crumbs`: both
   belong to ctrlX OS 4.6. Without them: the system's font and a plain gear character, no breadcrumb.
 
+### 1.0.0 on the X7 and X3, 2026-12-28
+
+First 0.4.1 (clean arm64 build) as an update of 0.2.0 on the X3, then `ctrlx-os-toolkit_1.0.0.app` (unsigned, 19.7 MB, sha256 f22b339d...) on
+both, each time the same two scripts on both devices, same results: tile and page per role, the three switches, both dialogs opened, compact
+view saved / after a reload / off again, expanding, filters and clearing, write rate, node search; no page errors, settings kept, no
+warnings in the app's log. RSS 49 MB (X7), 45 MB (X3). New node: button and dialog on the X3 (KVD running), no button on the X7 (no KVD).
+* After clearing a search the entries are back in 0.3 s, but the page's counter shows the old number until the ctrlX Logbook API has counted:
+  9 s on the X7 with 306,000 entries, 0.7 s on the X3 with 10,500. The page's own request, not the toolkit's. Most of the X7's latest
+  20,000 entries are errors of `rexroth-automationcore` "Could not get access node of symbol 'Application.PLC_PRG...'": something
+  asks for PLC variables that do not exist there. The toolkit wrote 165 entries that day.
+
 ## Not tested yet
 
 * Saving in the two settings dialogs of the Toolkit page on a device: only opened there, saved in `ui_check.py` (same API as the pages' own dialogs).
 
-* 0.3.0 to 0.4.1 installed on an arm64 CORE (X3): only its scripts were tried in the X3's pages.
 
 * Plugging in or changing a medium while the app runs: unit tests only.
 

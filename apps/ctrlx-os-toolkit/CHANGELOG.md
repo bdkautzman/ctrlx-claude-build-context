@@ -2,6 +2,10 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 1.0.0
+
+- First release, one `.app` for amd64 and arm64. No functional change since 0.4.1.
+
 ## 0.4.1
 
 - Toolkit page: without the State column and the help icon at Enabled.
