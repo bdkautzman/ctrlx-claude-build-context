@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.4.4 (2026-12-28)
+
+- **An unplugged device is no longer listed as up** because of an old entry in the kernel's neighbor table (KNOWN-ISSUES 27,
+  gotchas #141): only a fresh ARP answer counts. The scan waits until the kernel has confirmed or dropped old entries,
+  at most 13 s per check (on the X3 0-5 s more per scan), and asks hosts that only ARP reported once more at the end.
+- **Changes: a network that the device lost or got** (cable unplugged, target `auto` / `if:`) is listed ("network no longer
+  connected", "new network") and its hosts count as gone / new (KNOWN-ISSUES 28), in the web UI, the PDF, `last/changes`
+  and `last/summary` (`changes.networksGone`, `changes.networksNew`). Edited targets are still no change.
+
+Tested: unit tests, the comparison with the stored scans of the X3 test of 2026-12-28, and on the X3 with devices unplugged by
+hand (KNOWN-ISSUES 32). Not on the X7 yet.
+
 ## 0.4.3 (2026-12-23)
 
 - Web server: up to 64 connections wait for their answer instead of 5 (`request_queue_size`, as in the template since 0.1.8,

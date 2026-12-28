@@ -60,7 +60,8 @@ class ReportTest(unittest.TestCase):
                       names=["plc-{}".format(i)]) for i in range(1, 41)]
         r = result("20261025-100000-quick-aaaa", hosts)
         r["changes"] = {"previousId": "x", "previousFinishedAt": "2026-10-24T10:00:00Z", "newHosts": ["192.168.1.40"],
-                        "goneHosts": [], "openedPorts": [], "closedPorts": [], "macChanged": [], "total": 1}
+                        "goneHosts": [], "openedPorts": [], "closedPorts": [], "macChanged": [], "total": 2,
+                        "networksGone": [{"network": "192.168.2.0/24", "interface": "XF51"}]}
         rated = rating.apply(r, rating.Lists([], [{"hosts": "", "ports": "tcp/23", "note": "no telnet"}]))
         data = report_pdf.build(rated, "1.2.3")
         check_structure(self, data)
@@ -70,6 +71,8 @@ class ReportTest(unittest.TestCase):
         self.assertIn("Forbidden findings", everything)
         self.assertIn("no telnet", everything)
         self.assertIn("new host", everything)
+        self.assertIn("network gone", everything)
+        self.assertIn("192.168.2.0/24", everything)
         self.assertIn("plc-40", everything)
         self.assertIn("Page 1 of {}".format(len(texts)), texts[0])
         self.assertIn("Page {} of {}".format(len(texts), len(texts)), texts[-1])

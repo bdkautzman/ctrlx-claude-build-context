@@ -40,8 +40,11 @@ NUD_PROBE, NUD_FAILED, NUD_NOARP, NUD_PERMANENT = 0x10, 0x20, 0x40, 0x80
 NUD_NAMES = {NUD_INCOMPLETE: "incomplete", NUD_REACHABLE: "reachable", NUD_STALE: "stale",
              NUD_DELAY: "delay", NUD_PROBE: "probe", NUD_FAILED: "failed", NUD_NOARP: "noarp",
              NUD_PERMANENT: "permanent"}
-# a MAC address in one of these states means the host answered ARP (now or a short while ago)
+# a MAC address in one of these states: the host answered ARP at some time (STALE: possibly long ago - the kernel keeps
+# such entries of hosts that are gone). Only `confirmed` says that it is there now
 NUD_VALID = NUD_REACHABLE | NUD_STALE | NUD_DELAY | NUD_PROBE | NUD_PERMANENT
+NUD_CONFIRMED = NUD_REACHABLE | NUD_PERMANENT
+NUD_UNDECIDED = NUD_INCOMPLETE | NUD_STALE | NUD_DELAY | NUD_PROBE   # the kernel is still asking, or did not ask yet
 
 _NLMSGHDR = struct.Struct("=IHHII")      # len, type, flags, seq, pid
 _RTATTR = struct.Struct("=HH")           # len, type
@@ -79,6 +82,15 @@ class Neighbor:
     @property
     def valid(self):
         return bool(self.mac) and bool(self.state & NUD_VALID)
+
+    @property
+    def confirmed(self):
+        """The host answered a short while ago (REACHABLE lasts 15-45 s)."""
+        return bool(self.mac) and bool(self.state & NUD_CONFIRMED)
+
+    @property
+    def undecided(self):
+        return bool(self.state & NUD_UNDECIDED)
 
     @property
     def state_name(self):

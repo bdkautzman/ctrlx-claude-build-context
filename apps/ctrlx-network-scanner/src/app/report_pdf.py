@@ -248,6 +248,10 @@ def build(result, app_version="dev", generated_at=None):
     if changes and changes.get("total"):
         lay.heading("Changes since the previous scan")
         rows = []
+        for n in changes.get("networksNew", []):      # not in scans stored before 0.4.4
+            rows.append([("network new", (199, 107, 0), "bold"), n["network"], n["interface"]])
+        for n in changes.get("networksGone", []):
+            rows.append(["network gone", n["network"], "{} - not connected any more".format(n["interface"])])
         for ip in changes.get("newHosts", []):
             rows.append([("new host", (199, 107, 0), "bold"), ip, ""])
         for ip in changes.get("goneHosts", []):

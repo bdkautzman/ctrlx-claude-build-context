@@ -186,6 +186,42 @@ def _in_ranges(ip, ranges):
     return any(a <= v <= b for a, b in ranges)
 
 
+def _networks(result):
+    """{IPv4Network: interface name} this device was connected to at the scan (None: not known)."""
+    if any(note.startswith("cannot read the network interfaces") for note in result.get("notes", [])):
+        return None
+    out = {}
+    for iface in result.get("device", {}).get("interfaces", []):
+        for address in iface.get("addresses", []):
+            try:
+                out[ipaddress.IPv4Interface(address).network] = iface.get("name", "")
+            except ValueError:
+                pass
+    return out
+
+
+def _network_changes(previous, current, prev_ranges, cur_ranges):
+    """(gone, new) as {IPv4Network: interface name}: networks that only one of the scans covered because the device was
+    connected to them only then ("auto", "if:XF10"). Edited targets are no network change."""
+    a, b = previous.get("profile", {}), current.get("profile", {})
+    prev_nets, cur_nets = _networks(previous), _networks(current)
+    if prev_nets is None or cur_nets is None or any(a.get(k, "") != b.get(k, "") for k in ("targets", "exclude")):
+        return {}, {}
+
+    def scanned(net, ranges):
+        return any(lo <= int(net.broadcast_address) and hi >= int(net.network_address) for lo, hi in ranges)
+
+    gone = {n: name for n, name in prev_nets.items()
+            if n not in cur_nets and scanned(n, prev_ranges) and not scanned(n, cur_ranges)}
+    new = {n: name for n, name in cur_nets.items()
+           if n not in prev_nets and scanned(n, cur_ranges) and not scanned(n, prev_ranges)}
+    return gone, new
+
+
+def _in_networks(ip, networks):
+    return any(ipaddress.IPv4Address(ip) in n for n in networks)
+
+
 def _covered_ports(result):
     profile = result.get("profile", {})
     covered = {}
@@ -199,13 +235,17 @@ def _covered_ports(result):
 
 def compare(previous, current):
     """What changed from `previous` to `current` (both scan results of the same profile).
-    Only compares what both scans covered (targets and port lists may differ)."""
+    Only compares what both scans covered (targets and port lists may differ) - except networks that the device
+    lost or got since then: those and their hosts are changes."""
     prev_hosts = {h["ip"]: h for h in previous.get("hosts", [])}
     cur_hosts = {h["ip"]: h for h in current.get("hosts", [])}
     prev_ranges, cur_ranges = _target_ranges(previous), _target_ranges(current)
     prev_ports, cur_ports = _covered_ports(previous), _covered_ports(current)
-    new_hosts = [ip for ip in cur_hosts if ip not in prev_hosts and _in_ranges(ip, prev_ranges)]
-    gone_hosts = [ip for ip in prev_hosts if ip not in cur_hosts and _in_ranges(ip, cur_ranges)]
+    nets_gone, nets_new = _network_changes(previous, current, prev_ranges, cur_ranges)
+    new_hosts = [ip for ip in cur_hosts if ip not in prev_hosts
+                 and (_in_ranges(ip, prev_ranges) or _in_networks(ip, nets_new))]
+    gone_hosts = [ip for ip in prev_hosts if ip not in cur_hosts
+                  and (_in_ranges(ip, cur_ranges) or _in_networks(ip, nets_gone))]
     opened, closed, mac_changed = [], [], []
     for ip in cur_hosts:
         if ip not in prev_hosts:
@@ -225,10 +265,13 @@ def compare(previous, current):
     return {
         "previousId": previous.get("id"),
         "previousFinishedAt": previous.get("finishedAt"),
+        "networksNew": [{"network": str(n), "interface": nets_new[n]} for n in sorted(nets_new)],
+        "networksGone": [{"network": str(n), "interface": nets_gone[n]} for n in sorted(nets_gone)],
         "newHosts": sorted(new_hosts, key=key),
         "goneHosts": sorted(gone_hosts, key=key),
         "openedPorts": opened,
         "closedPorts": closed,
         "macChanged": mac_changed,
-        "total": len(new_hosts) + len(gone_hosts) + len(opened) + len(closed) + len(mac_changed),
+        "total": (len(nets_new) + len(nets_gone) + len(new_hosts) + len(gone_hosts) + len(opened) + len(closed)
+                  + len(mac_changed)),
     }

@@ -404,6 +404,9 @@
     box.hidden = !(ch && ch.total);
     if (ch && ch.total) {
       const items = [];
+      const net = (n) => n.network + (n.interface ? " (" + n.interface + ")" : "");
+      for (const n of ch.networksNew || []) items.push("new network: " + net(n));     // not in scans before 0.4.4
+      for (const n of ch.networksGone || []) items.push("network no longer connected: " + net(n));
       for (const ip of ch.newHosts) items.push("new host " + ip);
       for (const ip of ch.goneHosts) items.push("host gone: " + ip);
       for (const x of ch.openedPorts) items.push("port opened: " + x.ip + " " + x.proto + "/" + x.port);

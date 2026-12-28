@@ -57,6 +57,12 @@ rate-limited). **Ask before scanning other networks.**
 | 24 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.4.2 (2026-12-23; on the X7 + X3 since then) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
 | 25 | The web server let only 5 connections wait (Python's default): with many requests at once, the reverse proxy answered HTTP 502 (gotchas #102; found by reading the code, then reproduced on both devices) | fixed in 0.4.3 (2026-12-23; on the X7 + X3 since then) | 64 may wait. On the devices, 10 x 50 requests at once through the reverse proxy: HTTP 502 for 254 of 500 (X7) and 218 of 500 (X3) before, 0 on both now. Build VM, 20 bursts of 50 connections to the Unix socket: 371 of 1000 refused before, 0 now; test `test_many_connections_at_once_are_not_refused`, which fails with the old web server |
 | 26 | Version 0.4.3 on the X7 + X3 (2026-12-23) | smoke test OK on both | clean snaps on the **X7** and the **X3** (both OPERATING before and after): `running`, heartbeat, settings kept, `ui_check --device` as admin and kit-view OK, 60 requests aborted through the reverse proxy: no error in the Logbook, the next answer complete. RSS a few minutes after the start: X7 42.4 MB, X3 36.5 MB |
+| 27 | **An unplugged device stays listed as up in the next scan(s)**: an old (STALE) entry of the kernel's neighbor table counts as an ARP answer | fixed in 0.4.4 (2026-12-28; found on the X3 with 0.4.3, fix tested there the same day) | up to 0.4.3: the scan after that is right; see 27 |
+| 28 | **A whole network that disappears or comes back is not in the changes** (target `auto` / `if:`): its hosts are neither "gone" nor "new", and there is no note | fixed in 0.4.4 (2026-12-28; found on the X3 with 0.4.3, fix tested there the same day) | up to 0.4.3: compare the host lists; see 28 |
+| 29 | Memory goes above the 75 MB target under continuous scanning (peak 78 MB), slow growth not explained | **open** (2026-12-28, X3, 0.4.3) | see 29 |
+| 30 | A device that gets another IP address is reported as "new host" + "gone host", not as moved (same MAC) | possible improvement (2026-12-28) | compare the MAC addresses |
+| 31 | 4-hour test of 0.4.3 on the X3 (2026-12-28) | done | see 31 |
+| 32 | Version 0.4.4 on the X3 (2026-12-28) | unplug test OK; not on the X7 yet | see 32 |
 
 ## Details
 
@@ -212,8 +218,89 @@ before and after): state `running`, heartbeat increasing, `settings.json` in app
 RSS from the System Analyzer a few minutes after the start: X7 41.7 MB, X3 39.9 MB. No scan run.
 Not done this round: configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
 
-## Not tested yet
+### 27. Unplugged devices stay listed (fixed in 0.4.4, 2026-12-28)
 
+X3, 0.4.3, devices unplugged by hand; checked with TCP connects from the build VM. `Neighbor.valid` (`netinfo.py`)
+accepts `NUD_STALE`, `NUD_DELAY` and `NUD_PROBE`. The discovery datagram moves a STALE entry to DELAY (5 s), then PROBE (3 x 1 s), so
+a dead host's entry fails after ~8 s, but the scan reads the table after 2 s (`NEIGHBOR_WAIT_S`). The kernel does not
+clean up below `gc_thresh1` (128 entries), so an entry can stay STALE for long: waiting between scans does not help.
+
+Four completed scans listed a host that no longer answered before the scan started (via `arp` only, no open port, no
+refused port):
+
+| Scan | Host | Seen |
+|---|---|---|
+| 20261228-181241-quick | 192.168.1.48 (Rockwell) unplugged | entry STALE right before the scan; "gone" one scan later |
+| 20261228-190807-deep | 192.168.1.187 (Beckhoff) unplugged | also in the quick scan before, during which it dropped out |
+| 20261228-191240-quick | 192.168.1.6, drive now on .15 | off for > 60 s, entry STALE; the same MAC listed on .6 and .15 |
+| 20261228-195612-quick | 192.168.1.15, drive now on .48 | the same MAC listed on .15 and .48 |
+
+Three others (.6 and .10 at 12:40, .18 at 14:20) were "gone" in the first scan: their entry had already failed. A device
+off for ~2 minutes was never "gone", only its port "closed" and "opened". With a rare schedule (daily) the wrong
+result stands until the next scan.
+
+Fix: only REACHABLE / PERMANENT is an answer (`Neighbor.confirmed`). `_confirm_neighbors` waits for old entries (at most
+13 s: 5 s DELAY, 3 s PROBE, then 3 s ARP for a new MAC address, as another device may have the address) and leaves
+undecided ones to the TCP attempts. `_drop_vanished` asks hosts known from ARP only, without any other answer, again at the
+end of the scan. Tests: `OldNeighborEntryTest` (simulated table). **Left**: the kernel calls a host reachable for 15-45 s
+after its last answer; one unplugged within that time before a short scan ends can still be listed once.
+Checked on the X3, see 32. Not repeated there with 0.4.4: another device on an address whose old entry is still in the table.
+
+### 28. Changes of a whole network (fixed in 0.4.4, 2026-12-28)
+
+X3, XF51 (192.168.2.0/24) unplugged at 12:12, plugged in again at 12:40. `auto` covers the networks that are up when the
+scan starts (762 -> 508 -> 762 addresses). `rating.compare` only compares addresses that both scans covered (right for
+an edited profile), so 192.168.2.26 and the device's own 192.168.2.7 vanished and came back without a change entry, in all
+three `auto` profiles.
+
+Fix: with unchanged targets and exclusions, networks that only one of the scans covered are changes (`networksGone`,
+`networksNew`), their hosts too. Tests: `test_compare_lost_and_returned_network`, `..._edited_targets_...`. The
+stored scans of the X3 test compared again: the network shows up in the 6 scans that missed it, all others are unchanged.
+
+### 29. Memory under continuous scanning (open, 2026-12-28)
+
+X3, 0.4.3, a scan about every minute plus API load, `VmRSS` once a minute (MB = kB / 1024): 51 at the start, 67 after 30 min, 71-76
+from 12:30 to 13:45, 78 at 14:18 (peak `VmHWM` 78). After the reboot: 39, 63 after 20 min, 72 after 55 min. Cutting the
+history from ~200 to 30 scans did not lower it, so the history size is not the cause. Steps came near the list and
+export tests. Whether it keeps growing or levels off is not known; far more scans than in normal use.
+
+### 31. 4-hour test on the X3 (2026-12-28, 11:49-15:49)
+
+0.4.3, state SERVICE, after the reboot OPERATING. Over 200 scans (manual, Data Layer, schedule), 979 checks, 967 OK; 6
+failures are #28, 6 were a mistake of the test script (scheduled scans checked in the wrong order). A throwaway script, not in the kit.
+
+OK: all three default profiles, all 65535 TCP ports of one host (229-233 s at 300/s), `if:`, ranges, exclusions, unknown host name (note), no
+route, too many addresses (refused), TCP-only discovery, *Skip discovery*; start / abort through API and Data
+Layer, refused while a scan runs; interval schedule (7 starts in 35 min) and a fixed time; new / gone hosts, ports
+opened / closed, MAC changed (another device on the same address); whitelist / blacklist, `last/*` nodes; PDF, CSV, JSON;
+history limit and delete; kit-view / kit-operate / kit-configure through the API; anonymous view through the reverse proxy
+on / off; invalid settings refused; 7 x 400 requests during a scan without an error. **Reboot during a scan**: scan
+stored as aborted, settings and history kept, web server up ~2 min 10 s after the command, Data Layer ~10 s later, interval schedule
+went on by itself. No error in the Logbook. CPU 4.4 % of one core on average; no "neighbour table overflow", at most
+636 entries seen.
+
+Found on real devices: Rockwell, Beckhoff, Basler camera, a drive (MSC MAC), X7, a second X3, a drive on XF51.
+Identified: EtherNet/IP over TCP and UDP (Rockwell 5069-L320ER/A, revision 35.11), OPC UA *Hello* (4 devices on 8 addresses). Not on this
+network: Modbus, ISO-on-TCP, BACnet.
+
+### 32. Version 0.4.4 on the X3 (2026-12-28)
+
+Clean arm64 snap, installed with `--service` (OPERATING before and after), settings and the 31 stored scans kept, no error
+in the Logbook. *Quick inventory* scans, the neighbor table read over SSH right before each one, devices (un)plugged by hand:
+
+| Time | Change | First scan after it |
+|---|---|---|
+| 16:16 | drive .48 unplugged during a scan | gone |
+| 16:18 | Basler .18 (no open port) unplugged between two scans, **its entry still STALE at the scan start** | gone (0.4.3: listed as up) |
+| 16:19 | XF51 unplugged, Rockwell on .48 | "network gone" 192.168.2.0/24, its 2 hosts gone; .48 new |
+| 16:23 | XF51 and Basler plugged in | "network new", 3 hosts new |
+
+The X7 (.5), also STALE at the scan start, stayed listed; at 16:26 four such hosts (also the Basler), no change reported. Scan times: 762 addresses 34-40 s (0.4.3: 33-36 s), 508 addresses
+24-29 s (0.4.3: 27-28 s). Not done: X7 / amd64 build, the other profiles, configuration save / load, `ui_check --device`.
+
+* After the X3 test of 2026-12-28 (31) these points below are done: anonymous view through the reverse proxy, *Automation devices* and
+  *Deep* on a real CORE, Data Layer start / abort, fixed-time schedules, target forms, reboot. Still open: a real PLC
+  writing the nodes, routed targets with hosts, > 762 addresses, configuration save / load, IXON.
 * **0.4.3** (26): configuration save / load, reboot, the test users kit-operate / kit-configure.
 * **0.4.0** (2026-12-09, kit.js / kit.css of template 0.10.0: connection-lost dialog, no Data Layer pill,
   `Kit.confirm`): `check.sh` and `ui_check` admin + `--role reader` locally; clean amd64 + arm64 snaps installed on the **X7** and the **X3** 2026-12-10: state, heartbeat, settings kept, log clean, `ui_check --device` (admin) OK on both

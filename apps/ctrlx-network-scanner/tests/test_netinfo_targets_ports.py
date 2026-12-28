@@ -37,6 +37,7 @@ class NetlinkParseTest(unittest.TestCase):
         body += rtattr(netinfo.NDA_DST, socket.inet_aton("192.168.1.2")) + rtattr(netinfo.NDA_LLADDR, bytes.fromhex("00603485 75a4".replace(" ", "")))
         n = netinfo.parse_neigh(body)
         self.assertEqual((n.ip, n.mac, n.valid, n.state_name), ("192.168.1.2", "00:60:34:85:75:a4", True, "stale"))
+        self.assertEqual((n.confirmed, n.undecided), (False, True))   # an old entry is no proof that the host is there
         failed = struct.pack("=BBHiHBB", socket.AF_INET, 0, 0, 3, netinfo.NUD_FAILED, 0, 1)
         failed += rtattr(netinfo.NDA_DST, socket.inet_aton("192.168.1.3"))
         self.assertFalse(netinfo.parse_neigh(failed).valid)

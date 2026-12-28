@@ -78,6 +78,36 @@ class RatingTest(unittest.TestCase):
         ch = rating.compare(prev, cur)
         self.assertEqual((ch["newHosts"], ch["goneHosts"]), ([], []))   # neither was in the other's range
 
+    @staticmethod
+    def networks(r, targets="auto", **addresses):
+        """Give a result the device's networks (interface=address) and the ranges they are scanned with."""
+        r["profile"].update(targets=targets, exclude="")
+        r["device"] = {"interfaces": [{"name": n, "addresses": [a]} for n, a in addresses.items()]}
+        r["targets"]["ranges"] = [[a.rsplit(".", 1)[0] + ".1", a.rsplit(".", 1)[0] + ".254"] for a in addresses.values()]
+        return r
+
+    def test_compare_lost_and_returned_network(self):
+        both = self.networks(result("p", [host("192.168.1.2"), host("192.168.2.7"), host("192.168.2.26")]),
+                             XF10="192.168.1.7/24", XF51="192.168.2.7/24")
+        one = self.networks(result("c", [host("192.168.1.2")]), XF10="192.168.1.7/24")
+        net = [{"network": "192.168.2.0/24", "interface": "XF51"}]
+        ch = rating.compare(both, one)
+        self.assertEqual((ch["networksGone"], ch["networksNew"]), (net, []))
+        self.assertEqual((ch["goneHosts"], ch["newHosts"], ch["total"]), (["192.168.2.7", "192.168.2.26"], [], 3))
+        ch = rating.compare(one, both)
+        self.assertEqual((ch["networksGone"], ch["networksNew"]), ([], net))
+        self.assertEqual((ch["goneHosts"], ch["newHosts"], ch["total"]), ([], ["192.168.2.7", "192.168.2.26"], 3))
+        self.assertEqual(rating.compare(both, both)["total"], 0)
+
+    def test_compare_edited_targets_or_unknown_networks_are_no_network_change(self):
+        both = self.networks(result("p", [host("192.168.1.2"), host("192.168.2.26")]),
+                             XF10="192.168.1.7/24", XF51="192.168.2.7/24")
+        edited = self.networks(result("c", [host("192.168.1.2")]), targets="if:XF10", XF10="192.168.1.7/24")
+        self.assertEqual(rating.compare(both, edited)["total"], 0)
+        unknown = self.networks(result("c", []))
+        unknown["notes"] = ["cannot read the network interfaces: denied"]
+        self.assertEqual(rating.compare(both, unknown)["total"], 0)
+
 
 class HistoryTest(unittest.TestCase):
     def setUp(self):

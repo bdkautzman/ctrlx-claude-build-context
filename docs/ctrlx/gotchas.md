@@ -62,7 +62,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   COREvirtual · #67 installer connects `system-observe`, `removable-media` · #74 cgroup v2 vs v1, no PSI · #76 USB
   stick, SD card · #104 network limits in the sandbox
 - **CPU, memory, performance**: #58 CORE vs COREvirtual speed · #59 RSS stays up after a load · #60 measuring page
-  speed · #66 network scan cost · #68 reading /proc · #69 `array` rings allocate at once · #71 memory growth from
+  speed · #66 network scan cost · #141 old neighbor table entries of unplugged devices · #68 reading /proc · #69 `array` rings allocate at once · #71 memory growth from
   short-lived processes · #72 what a slow leak looks like · #123 allocator keeps freed memory for minutes · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
   #92 Python ints in big sets · #105 large images (malloc, resize) · #138 OpenCV / numpy speed traps, results that differ in the last bit · #112 the template's 35 MB, part by part ·
   #127 native leak per Data Layer read, how to find a native leak
@@ -1130,3 +1130,8 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     without its `finally`, so the switch back to OPERATING (`ctrlx.py install --service` does it the same way) didn't run; the update
     that was running went on and finished on the device. Plan 3 min per app on an X3, in the background and without `timeout`; after an aborted run:
     `tools/ctrlx.py --device x3 api GET /package-manager/api/v1/tasks` (all `done`?), then `tools/ctrlx.py --device x3 state OPERATING`.
+141. **An unplugged device still has a valid-looking entry in the kernel's neighbor table** (X3, 2026-12-28, ctrlx-network-scanner 0.4.3: listed
+    as up in the next scan). STALE means "answered once", possibly long ago: below `gc_thresh1` (128 entries) the kernel doesn't clean up.
+    Only REACHABLE (15-45 s after an answer) says that a host is there. Sending to a STALE entry starts 5 s DELAY, then 3 x 1 s PROBE to the
+    *old* MAC address, then FAILED; the next packet asks for a new MAC address (3 s). So send, poll the table until the entry is REACHABLE or
+    FAILED, and after FAILED send once more. A test tool that pings from the device refreshes the table and hides the problem: check from another machine.
