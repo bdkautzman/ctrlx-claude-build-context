@@ -2,6 +2,19 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.4.0 (2026-12-28)
+
+Hatched and narrow parts need no special teaching any more (KNOWN-ISSUES 23-25; edge method, old and new drawing compared):
+- **Hatched or textured parts keep their score.** A pattern now has only edges that reach its edge contrast, and the search
+  goes a little below it (0.7 of it). Before, a pattern also took edges the search then ignored: a hatched bar scored 0.80 in its
+  own picture and 0.46 in a darker one, now 0.99 and 0.81 with the automatic edge contrast.
+- **Narrow parts are found fast however the rectangle is drawn.** The coarse search steps follow the size of the part itself, not
+  the rectangle's narrow side: a line in a tight rectangle 946 → 50 ms, 13 patterns 1.86 → 0.50 s (build VM).
+- Parts close together or crossing are told apart by their own outline, not by the rectangle: a second bar beside the first was left
+  out when the rectangle was drawn wide; a long part is not reported twice along itself.
+- Saved patterns, settings and results keep their format. Patterns are built anew from their saved picture when the app starts;
+  their scores change a little (mostly up).
+
 ## 0.3.2 (2026-12-23)
 
 - No errors in the Logbook any more when a page is closed or reloaded while it loads (`Unhandled error for GET ...` with a

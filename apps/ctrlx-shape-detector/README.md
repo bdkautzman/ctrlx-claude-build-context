@@ -71,10 +71,9 @@ for now (see "RAM").
   4. Parameters: method (edges / gray values), polarity (*same as taught*, or *any* to find inverted contrast too),
      edge contrast (0 = automatic), symmetry (automatic = detected), angle from / to, min. score (0.1-1), max.
      objects, *find mirrored parts too*, *find other sizes* (scale from / to).
-     Tips from a difficult drawing (KNOWN-ISSUES 23-25): **narrow parts** (bars, lines) - draw the rectangle at least 40 px wide
-     and limit the area with the polygon: found up to 20 times faster; **hatched or textured parts** - edge contrast about 8
-     instead of automatic; **parts that vary** (hand-drawn, tolerances) - a small size range (0.85-1.15), for circles that
-     are not quite round also symmetry *none*; look-alikes outside the work area - a search region.
+     Tips from a difficult drawing (KNOWN-ISSUES 23): **parts that vary** (hand-drawn, tolerances) - a small size range
+     (0.85-1.15), for circles that are not quite round also symmetry *none*; look-alikes outside the work area - a search
+     region; a plain straight line looks like every other straight edge - a search region and no size range.
   5. The model appears over the picture (green dots: the edges it matches) with its info (edge points, pyramid
      levels, contrast, symmetry, reference point). **Test** finds it in the teach picture, **Test on new image**
      takes a camera picture and finds it there (**Back to teach image** returns). **Save**.

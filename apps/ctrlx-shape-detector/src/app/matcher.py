@@ -54,8 +54,12 @@ EDGE, GRAY = "edge", "gray"
 METHODS = (EDGE, GRAY)
 SAME, ANY = "same", "any"
 
-MIN_TOP_SIZE = 10          # px: the pattern's smaller side at the top pyramid level
+MIN_TOP_SIZE = 10          # px: the pattern's size at the top pyramid level (build_model)
 MIN_TOP_POINTS = 12        # model points at the top level
+SEARCH_RATIO = 0.7         # edge threshold in searched images = this * the pattern's contrast. The pattern itself has
+                           # only edges >= its contrast, so none of them drops out when a picture is a little weaker
+                           # (pencil hatching: score 0.80 -> 0.98); lower finds more in the dark, but also finds
+                           # fainter look-alikes (KNOWN-ISSUES 25)
 MAX_LEVELS = 5
 MAX_POINTS_L0 = 1500       # model points used at level 0 (edge)
 MAX_POINTS = 800           # at the other levels
@@ -235,6 +239,7 @@ class Model:
     symmetry_auto: int = 1            # detected: 1 none, n-fold, 0 round
     symmetry_scores: dict = field(default_factory=dict)
     top_self: float = 1.0             # score of the pattern on itself at the top level (normalizes the threshold)
+    extent: tuple = (0.0, 0.0, 1.0, 1.0, 0.0)   # smallest box around the edges, pattern frame: x, y, w, h, angle
     outline: object = None            # (k, 2) level-0 points for drawing
     warnings: list = field(default_factory=list)
     kernels: dict = field(default_factory=dict, repr=False)   # top level: rotated kernels (_top_kernels)
@@ -296,7 +301,7 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
 
     crop: uint8 gray image holding the part; rect: (cx, cy, w, h, angle) of the teach rectangle in crop pixels;
     care: uint8 mask of the crop (0 = ignore) or None; contrast: edge threshold, None = automatic;
-    search_contrast: None = 0.8 * contrast. Raises ValueError when the rectangle holds too little structure."""
+    search_contrast: None = SEARCH_RATIO * contrast. Raises ValueError when the rectangle holds too little structure."""
     cv2, np = _cv()
     if crop.ndim != 2:
         raise ValueError("teach image must be gray")
@@ -317,7 +322,7 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
         contrast = auto_contrast(mag0[in_rect0])
     contrast = float(contrast)
     if search_contrast is None or search_contrast <= 0:
-        search_contrast = 0.8 * contrast
+        search_contrast = SEARCH_RATIO * contrast
 
     pyr = pyramid(crop, MAX_LEVELS)
     care_pyr = pyramid(care, MAX_LEVELS)
@@ -326,7 +331,7 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
         img = pyr[level]
         src = smooth_for_gradient(img, level)
         gx, gy = gradients(img, level)
-        edges = cv2.Canny(src, 4.0 * contrast, 8.0 * contrast, apertureSize=3, L2gradient=True)
+        edges = cv2.Canny(src, 8.0 * contrast, 8.0 * contrast, apertureSize=3, L2gradient=True)
         ys, xs = np.nonzero(edges)
         f = 2.0 ** level
         rect_l = (cx / f, cy / f, w / f, h / f, angle)
@@ -373,11 +378,18 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
         rel = np.stack([xs - ref[0] / f, ys - ref[1] / f], axis=1)
         return rel @ to_frame.T
 
+    # the smallest box around the pattern's own edges, however the rectangle was drawn around them
+    extent = (0.0, 0.0, w, h, 0.0)
+    if len(xs0) >= 8:
+        (bx, by), (bw, bh), ba = cv2.minAreaRect(frame(xs0, ys0, 0).astype(np.float32))
+        extent = (bx, by, bw + 1.0, bh + 1.0, ba)
+    # how far the pattern can shrink: a long narrow one as far as a square of the same circumference
+    size = (extent[2] + extent[3]) / 2.0 if method == EDGE else min(w, h)
     levels = []
     limit_levels = max_levels or MAX_LEVELS
     for level in range(min(limit_levels, len(pyr))):
         f = 2.0 ** level
-        if level > 0 and (min(w, h) / f < MIN_TOP_SIZE):
+        if level > 0 and size / f < MIN_TOP_SIZE:
             break
         if method == EDGE:
             xs, ys, ux, uy = (xs0, ys0, ux0, uy0) if level == 0 else edge_points(level)
@@ -425,7 +437,7 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
     outline = outline_src[_subsample(len(outline_src), 400)]
     model = Model(method=method, levels=levels, contrast=contrast, search_contrast=float(search_contrast),
                   polarity=polarity, rect_size=(w, h), rect_offset=rect_offset, ref_in_crop=ref, rect_angle=angle,
-                  outline=outline, warnings=warnings)
+                  extent=extent, outline=outline, warnings=warnings)
     # normalization of the top-level score and the symmetry, both measured on the teach crop itself
     pyr_fields = _Fields(crop)
     model.top_self = max(1e-3, _self_top_score(model, pyr_fields, ref))
@@ -902,7 +914,7 @@ def find(model, gray, params, fields=None, timings=None):
                 keep_all, kept_maps = False, []
     ox, oy = origin
     thr = params.min_score * model.top_self * GREEDINESS
-    nms = max(3, int(min(model.rect_size) * min(scales) / f * 0.5) | 1)
+    nms = max(3, int(min(model.extent[2:4]) * min(scales) / f * 0.5) | 1)
     dil = cv2.dilate(best, cv2.getStructuringElement(cv2.MORPH_RECT, (nms, nms)))
     peaks = np.argwhere((best >= dil) & (best >= thr))
     peaks = sorted(((float(best[y, x]), int(x), int(y)) for y, x in peaks), reverse=True)
@@ -1001,11 +1013,9 @@ def find(model, gray, params, fields=None, timings=None):
     # that fits worse (a hand-drawn triangle turned 120 deg further: 4 px off, score 0.72, or not found at all).
     # Each orientation goes down the pyramid from the top level, the best refined fit wins.
     alive.sort(key=lambda a: a[0], reverse=True)
-    min_place = 0.5 * min(model.rect_size)
     places = []
     for item in alive:
-        (px, py, _a, sc) = item[1]
-        if all(math.hypot(px - q[1][0], py - q[1][1]) >= min_place * min(sc, q[1][3]) for q in places):
+        if not any(_same_place(model, item[1] + (item[2],), q[1] + (q[2],)) for q in places):
             places.append(item)
     copies = max(0, order - 1)
     turned = descend([(px / f, py / f, a0 + k * 360.0 / order, sc, mirrored)
@@ -1035,9 +1045,9 @@ def find(model, gray, params, fields=None, timings=None):
         results = [r for r in results if rx <= r.x <= rx + rw and ry <= r.y <= ry + rh]
     results.sort(key=lambda r: r.score, reverse=True)
     kept = []
-    min_dist = 0.5 * min(model.rect_size)
     for r in results:
-        if all(math.hypot(r.x - k.x, r.y - k.y) >= min_dist * min(r.scale, k.scale) for k in kept):
+        if not any(_same_place(model, (r.x, r.y, r.angle, r.scale, r.mirrored),
+                               (k.x, k.y, k.angle, k.scale, k.mirrored)) for k in kept):
             kept.append(r)
         if len(kept) >= params.max_count:
             break
@@ -1048,6 +1058,26 @@ def find(model, gray, params, fields=None, timings=None):
                        hypotheses=len(hyps), peaks=len(peaks), candidates=len(cand), dropped=dropped,
                        places=len(places), refined=len(tries), topLevel=L)
     return kept
+
+
+def _same_place(model, a, b):
+    """Two poses (x, y, angle, scale, mirrored) are the same object: the reference points closer than half the
+    pattern's narrow side, or the boxes around the pattern overlap by more than half of the smaller one (a long part
+    found a second time further along itself)."""
+    cv2, _ = _cv()
+    bx, by, bw, bh, ba = model.extent
+    d = math.hypot(a[0] - b[0], a[1] - b[1])
+    small = min(a[3], b[3])
+    if d < 0.5 * min(bw, bh) * small:
+        return True
+    if d > (math.hypot(bw, bh) + 2.0 * math.hypot(bx, by)) * max(a[3], b[3]):
+        return False
+    boxes = []
+    for x, y, angle, scale, mirrored in (a, b):
+        (cx, cy), = transform_points([(bx, by)], x, y, angle, scale, mirrored)
+        boxes.append(((float(cx), float(cy)), (bw * scale, bh * scale), angle + (-ba if mirrored else ba)))
+    _, points = cv2.rotatedRectangleIntersection(*boxes)
+    return points is not None and cv2.contourArea(cv2.convexHull(points)) > 0.5 * bw * bh * small * small
 
 
 def make_fields(gray):

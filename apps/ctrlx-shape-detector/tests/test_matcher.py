@@ -319,6 +319,89 @@ class FastPathTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_IMAGING, "OpenCV/numpy not available (README: Local development)")
+class HardDrawingTest(unittest.TestCase):
+    """tests/data/camera-x7-hard*.png: a drawing with hatched, narrow and crossing shapes, taught with a tight
+    rectangle and automatic settings (KNOWN-ISSUES 23-25)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import os
+        import cv2
+        folder = os.path.join(os.path.dirname(__file__), "data")
+        cls.gray, cls.dark = (cv2.imread(os.path.join(folder, n), cv2.IMREAD_GRAYSCALE)
+                              for n in ("camera-x7-hard.png", "camera-x7-hard-dark.png"))
+
+    def teach(self, x, y, width, height, angle, **params):
+        p, errors = patterns.normalize(dict({"name": "t", "rect": {"x": x, "y": y, "width": width, "height": height,
+                                                                   "angle": angle}}, **params))
+        self.assertEqual(errors, [])
+        return p, patterns.build(self.gray, p)[0]
+
+    def test_hatched_bar_keeps_its_score(self):
+        # with edges below the search threshold in the pattern: 0.80 in its own picture, 0.46 in the darker one
+        p, model = self.teach(256, 160, 34, 124, -1)
+        self.assertGreater(search(p, model, self.gray)[0].score, 0.97)
+        found = search(p, model, self.dark)
+        self.assertEqual(len(found), 1)
+        self.assertGreater(found[0].score, 0.75)
+        self.assertLess(math.hypot(found[0].x - 255, found[0].y - 162), 3)
+
+    def test_thin_line_is_found_once_and_with_coarse_levels(self):
+        # a tight rectangle (16 px) left one level: every position and angle was searched in the full picture
+        for width in (16, 60):
+            area = {"shape": "polygon", "polygon": [[-8, -52], [8, -52], [8, 52], [-8, 52]]}
+            p, model = self.teach(316, 300, width, 104, -25, **area)
+            self.assertEqual(model.num_levels, 3, width)
+            for image in (self.gray, self.dark):
+                found = search(p, model, image)
+                self.assertEqual(len(found), 1, [(f.x, f.y, f.score) for f in found])
+                self.assertLess(math.hypot(found[0].x - 314.5, found[0].y - 300), 3)
+                self.assertLess(angle_error(found[0].angle, -25, 2), 0.5)
+
+    def test_crossing_bars(self):
+        for rect in ((454, 263, 80, 28, -26), (451, 256, 30, 140, -24)):
+            p, model = self.teach(*rect)
+            self.assertEqual(model.num_levels, 3)
+            for image in (self.gray, self.dark):
+                found = search(p, model, image)
+                self.assertEqual(len(found), 1)
+                self.assertGreater(found[0].score, 0.9)
+                self.assertLess(math.hypot(found[0].x - rect[0], found[0].y - rect[1]), 5)
+
+
+class SamePlaceTest(unittest.TestCase):
+    """One result per part: long parts close together or crossing are several, one found twice along itself is one."""
+
+    @staticmethod
+    def picture(*bars):
+        import cv2
+        import numpy as np
+        img = np.full((300, 400), 200, np.uint8)
+        for x, y, angle in bars:
+            cv2.fillConvexPoly(img, np.int32(np.round(cv2.boxPoints(((x, y), (100, 9), angle)) * 16)), 40,
+                               cv2.LINE_AA, 4)
+        return img
+
+    def find(self, img, width=100, height=9, margin=8, **params):
+        p, errors = patterns.normalize(dict({"name": "bar", "rect": {
+            "x": 100, "y": 60, "width": width + margin, "height": height + margin, "angle": 0}}, **params))
+        self.assertEqual(errors, [])
+        model = patterns.build(self.picture((100, 60, 0)), p)[0]
+        return sorted((round(f.x), round(f.y)) for f in search(p, model, img))
+
+    def test_bars_side_by_side(self):
+        img = self.picture((150, 100, 0), (150, 118, 0), (300, 200, 90), (320, 200, 90))
+        want = [(150, 100), (150, 118), (300, 200), (320, 200)]
+        self.assertEqual(self.find(img), want)
+        self.assertEqual(self.find(img, height=52), want)      # a rectangle much wider than the bar
+
+    def test_crossing_bars(self):
+        self.assertEqual(self.find(self.picture((150, 100, 0), (165, 100, 90))), [(150, 100), (165, 100)])
+
+    def test_one_bar_is_one_result(self):
+        self.assertEqual(self.find(self.picture((150, 100, 30)), minScore=0.4), [(150, 100)])
+
+
 class RealCameraTest(unittest.TestCase):
     """tests/data/camera-x7.png: the Basler on the X7, hand-drawn shapes on gridded paper (2026-12-11). Turned by
     software (cubic interpolation), every part must be found where it went - also beyond 180/n degrees of a

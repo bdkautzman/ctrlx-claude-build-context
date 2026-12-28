@@ -45,8 +45,10 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 21 | One extra "Square Pattern" in 18 % of the pictures: a punched hole of the notebook page at the top edge of the picture, score 0.70-0.73 | not an error; a setting: *Search region* without the holes | see 21 |
 | 22 | Version 0.3.2 on the X7 + X3 (2026-12-23) | smoke test OK on both | clean snaps on the **X7** and the **X3** (both OPERATING before and after): `running`, heartbeat, settings kept, `ui_check --device` as admin and kit-view OK, 60 requests aborted through the reverse proxy: no error in the Logbook, the next answer complete. RSS a few minutes after the start: X7 105.5 MB, X3 90.2 MB |
 | 23 | A more difficult drawing on the X7 with the Basler: 8 hand-drawn circles, 12 other shapes (hatched, crossing, thin) between dashes and glare | done 2026-12-28 | 20 of 20 objects, no false one, in all 774 detections with three sets of patterns; limits (light, hidden parts, size, focus) in 23 |
-| 24 | Narrow patterns are searched slowly: the coarse search starts at the level the teach *rectangle's* smaller side allows, not the shape's ("Thin line", 16 px wide: 768 ms on the X7, 41 px wide with the same area: 37 ms) | open (workaround) | draw a wider rectangle (≥ 40 px), limit the area with the polygon; not far wider: at 81 px the thin outlined bar was lost when the light changed; see 24 |
-| 25 | Hatched (pencil) shapes: score 0.78 in a new picture of the unmoved sheet with the automatic edge contrast | open (workaround) | *Edge contrast* 8 instead of 0 (automatic, here 16): 0.97; see 25 |
+| 24 | Narrow patterns are searched slowly: the coarse search started at the level the teach *rectangle's* smaller side allows, not the shape's ("Thin line", 16 px wide: 768 ms on the X7, 41 px wide with the same area: 37 ms) | fixed in 0.4.0 (2026-12-28) | the shape's own size decides, see 24 |
+| 25 | Hatched (pencil) shapes: score 0.78 in a new picture of the unmoved sheet with the automatic edge contrast | fixed in 0.4.0 (2026-12-28) | the pattern has only edges the search can see: 0.98, see 25 |
+| 26 | A pattern taught with a wide rectangle found only one of two parts close together (closer than half the rectangle's narrow side) | fixed in 0.4.0 (2026-12-28) | the shape's own outline decides (`matcher._same_place`); `test_matcher.SamePlaceTest` |
+| 27 | Version 0.4.0 on the X7 (2026-12-28) | OK; not yet on the X3 (arm64 snap built, checked) | see 27 |
 
 ## Details
 
@@ -357,6 +359,8 @@ During the test the user (or another session) installed another app: the automat
 detections in 4 minutes with set 3 (all with 20 objects), 222 MB idle afterwards: no growth, but twice the 105-119 MB of the
 3 patterns before. What holds it (kernel caches, the teach pictures and test models of this session, heap not given back) is not analyzed. CPU 100-107 %
 of one core. After the test the circle's min. score was set from 0.65 to 0.6 (its weakest circle: 0.66): 30 of 30 detections with 20 objects.
+With 0.4.0 after a fresh start: 123 MB idle, 124-143 MB while detecting, 124 MB after 191 detections, so the 220 MB came from the many teaching tries and the large score
+maps of the narrow patterns (24), not from the 13 patterns.
 
 ### 24. Narrow teach rectangles make the coarse search start too fine (found in 23)
 
@@ -375,7 +379,11 @@ area (polygon) in a wider rectangle, X7, same position and score:
 
 81 px is too much for thin outlines: "Crossed outlined bar" (1/8 of the size at the top level) was no longer found at
 brightness × 0.8 or × 1.15 and at 60 ms exposure; with 41 px it was. The UI warns only when there is no coarse level at all.
-Idea for the app: choose the levels by the pattern's edges (its length, enough points and score at the level) instead of the rectangle.
+**Fix (0.4.0):** the size of the smallest box around the pattern's own edges decides (mean of its two sides ≥ 10 px at a level), so
+every rectangle width gives the same levels: all shapes 3 (the triangles 4). An extra rule "edges at a level must be clearly above
+the threshold" was tried and left out: without effect up to 1.7 ×, above that patterns lost all coarse levels (3 s each).
+Build VM, tight rectangles, automatic contrast: Thin line 946 → 50 ms, Filled bar 168 → 39, Crossed outlined bar 194 → 44, 13 patterns
+1,856 → 494 ms; the patterns with 41 px rectangles 591 → 555 ms.
 
 ### 25. Hatched shapes and the automatic edge contrast (found in 23)
 
@@ -389,10 +397,53 @@ below the search threshold (0.8 ×) in the next picture. Scores in 3 new picture
 | 12 | 0.86-0.89 | 0.94-0.96 | 0.93-0.94 | 0.94-0.97 |
 | 25 | 0.80-0.82 | 0.68-0.72 | 0.81-0.84 | 0.82-0.85 |
 
-Idea for the app: a wider gap between the model's and the search threshold.
+**Cause:** Canny with hysteresis (0.5 / 1.0 × contrast) took edges down to half the contrast into the pattern, the search
+ignored everything below 0.8 × - "Filled bar" scored 0.80 even in its own teach picture.
+
+**Fix (0.4.0):** only edges ≥ the contrast are in the pattern, search threshold 0.7 ×. Real pictures, automatic contrast, taught at 45 ms:
+
+| Shape | own picture | 45 ms | 30 ms | 25 ms | 20 ms |
+|---|---|---|---|---|---|
+| Filled bar | 0.80 → 0.99 | 0.80 → 0.98 | 0.57 → 0.92 | 0.46 → 0.81 | 0.38 → 0.63 |
+| Curved bar | 0.93 → 1.00 | 0.90 → 0.97 | 0.70 → 0.92 | 0.57 → 0.80 | 0.43 → 0.63 |
+| Triangle | 0.95 → 1.00 | 0.92 → 0.98 | 0.80 → 0.93 | 0.71 → 0.86 | 0.57 → 0.72 |
+| Cross mark | 0.97 → 1.00 | 0.95 → 0.98 | 0.87 → 0.97 | 0.82 → 0.94 | 0.69 → 0.84 |
+
+Choice of 0.7: 33 pictures of the new drawing (11 real ones at 10-80 ms, the others turned, darkened, noisy, blurred, resized or partly
+covered by software; 660 objects) and 17 of the first drawing (102 objects), found / false finds:
+
+| Search threshold | tight rectangles, automatic | patterns of the X7 (41 px, contrast 8) | first drawing |
+|---|---|---|---|
+| 0.3.2 (0.8 ×, pattern from 0.5 ×) | 555 / 2 | 589 / 0 | 101 / 0 |
+| 0.5 × | 632 / 39 | 643 / 28 | 102 / 6 |
+| 0.6 × | 610 / 16 | 629 / 12 | 102 / 3 |
+| **0.7 ×** | **581 / 5** | **603 / 3** | **102 / 0** |
+
+Lower thresholds find more in dark and blurred pictures, but let fainter look-alikes in: at 0.6 × "Thin line" matched the frame (0.73) in a real
+picture at 30 ms. At 0.7 × no false find in any real or turned picture.
+
+### 27. Version 0.4.0 on the X7 (2026-12-28)
+
+Clean build, installed over 0.3.2 with `--service` (32 s), OPERATING before and after; settings and the 13 patterns kept, heartbeat,
+`ui_check --device x7` as admin OK, Logbook without warnings. Same sheet, unmoved, measured right before and after the update:
+
+| | 0.3.2 | 0.4.0 |
+|---|---|---|
+| 12 shapes, tight rectangles, everything automatic: matching together | 1,252 ms | 407 ms |
+| ... Thin line / Crossed outlined bar / Filled bar | 709 / 126 / 114 ms | 54 / 42 / 38 ms |
+| ... score of Filled bar / Curved bar / Triangle | 0.83 / 0.90 / 0.90 | 0.96 / 0.96 / 0.97 |
+| the 13 stored patterns (41 px rectangles), 25 detections | 20 of 20, 400 ms | 20 of 20, 453 ms |
+| real exposure 15 / 20 / 25-60 ms | 13-15 / 18-19 / 20 of 20 | 18 / 20 / 20 of 20 |
+| real exposure 70 / 80 ms (paper saturated) | 18 / 13-15 | 17 / 11 |
+
+The room was a little brighter in the 0.4.0 exposure series (paper 134 instead of 122 at 20 ms), which helps the dark and harms the overexposed
+pictures; the same stored pictures searched with both versions: dark 39 of 60 instead of 33, overexposed 35 of 40 both. The stored patterns are
+13 % slower because the wide rectangles no longer hide places near a better one (26): "Thin line" 30 → 55 ms, "Curved bar" 13 → 26 ms
+(one coarse level less).
 
 ## Not tested yet
 
+* **0.4.0** (27): on the X3; two real parts close together (only rendered, 26).
 * **0.3.2** (22): configuration save / load, reboot, the test users kit-operate / kit-configure.
 * On the X7 (2026-12-11, 8): teach, detect, continuous, Data Layer, PlcCommand, roles view and configure. Not yet on
   the device: the teach editor in a browser by a user (mouse tools - only locally in `ui_scenario.py`), the live picture,
