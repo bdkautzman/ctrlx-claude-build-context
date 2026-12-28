@@ -160,6 +160,8 @@ First device test, 2026-10-20 (App Build Environment VM → ctrlX COREvirtual 4.
     ahead calls our app with `query, prepare, load, validate, activate`, then `save` (same id).
 26. **Logbook `search_text` always answers 204 No Content** (plain and wildcard text) → filter by
     `unit=snap.<snap>.<app>.service` (works) and search client-side: `ctrlx.py logs --snap/--search`.
+    `/query` and `/entry_count` do search text: `search={"$or":[{"mainTitle":"kvd"},{"dynamicDescription":"kvd"}]}` (any case,
+    `$and`/`$or`; 204 = nothing found), 1 s for 5,000 entries on the X3, 14 s per field for 312,000 on the X7 (2026-12-28).
 27. **Package Manager list has no top-level `version`** → it is `release.version`; state in
     `health.status`. Data Layer REST reports `float64` nodes as type `double` (writes with
     `float64` are accepted).
@@ -459,7 +461,7 @@ Probe for `ctrlx-system-analyzer` (per-app/process/thread CPU and memory), 2026-
     PID list, `status` (VmRSS/RssAnon/VmHWM/Threads), `stat`, `statm`, `cgroup` (`name=systemd` line =
     `snap.<snap>.<app>.service`), `cmdline`, `task/` + `task/<tid>/stat`, `fd/` count, `/proc/stat`,
     `/proc/meminfo`; only with the plug: `smaps_rollup` (PSS), `io`, `attr/current` (AppArmor label),
-    `schedstat`, `/proc/pressure/*`. `/media` (removable media mount points) needs `removable-media`.
+    `schedstat`, `/proc/pressure/*`, and `/proc/diskstats` (written sectors per partition since power-on). `/media` (removable media mount points) needs `removable-media`.
     ctrlX OS 4.6 runs cgroup v1 (hybrid); the Data Layer has only system-wide metrics
     (`framework/metrics/system/*`, `system/resources/{cpu,memory}`) and the automationcore's own threads
     (`framework/metrics/cpu-load`, last 50 s).
@@ -1094,3 +1096,9 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     `?nodepath=` always loads the page twice. An app can live without a page and menus of its own. Is an app installed:
     browse `system/apps/installed` - the metadata of a missing one answers DL_FAILED, not INVALID_ADDRESS (X7, 2026-12-23).
     A disabled app stays in that list: look for a node the app itself provides to know that it runs (X3).
+    The UI changes from Home to e.g. the Logbook without loading a document: watch `location.pathname`. A page's table can be
+    filtered on the server by changing its own XMLHttpRequest addresses; big tables use a virtual scroll with a fixed row
+    height: scale them as a whole (`zoom`), don't change the rows (X3, X7, 2026-12-28; `apps/ctrlx-os-toolkit/www/logbook.js`).
+     Changing the row height of a Bosch table with virtual scrolling (cdk-virtual-scroll-viewport) with CSS only leaves gaps and stops
+     loading on scrolling. Works (Logbook, X7 + X3, 2026-12-28): own properties on the scroll container that answer in the page's row
+     height (`scrollTop`, `clientHeight`, `offsetHeight`, `scrollHeight`, `scrollTo`), see `apps/ctrlx-os-toolkit/www/compact.js`.

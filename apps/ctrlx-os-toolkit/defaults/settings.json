@@ -1,0 +1,34 @@
+{
+  "settingsVersion": 2,
+  "general": {
+    "logLevel": "INFO",
+    "heartbeatIntervalMs": 1000
+  },
+  "dataLayer": {
+    "enabled": true,
+    "index": {
+      "refreshMinutes": 10,
+      "maxNodes": 50000,
+      "exclude": [
+        "devices/remotes"
+      ]
+    }
+  },
+  "logbook": {
+    "enabled": true,
+    "compact": false,
+    "hiddenColumns": [
+      "origin",
+      "file",
+      "function",
+      "line"
+    ]
+  },
+  "storage": {
+    "enabled": true,
+    "size": "MB",
+    "per": "hour",
+    "mediumFrom": 100.0,
+    "highFrom": 1000.0
+  }
+}

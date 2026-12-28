@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.boschrexroth.com/ctrlx-automation/ctrlx-os/apps/package-manifest/package-manifest.v1.7.schema.json",
+  "version": "1.0.0",
+  "id": "ctrlx-os-toolkit",
+  "scopes-declaration": [
+    {
+      "identifier": "ctrlx-os-toolkit.web",
+      "name": "ctrlX OS Toolkit",
+      "description": "Permissions for the ctrlX OS Toolkit",
+      "scopes": [
+        {
+          "identifier": "ctrlx-os-toolkit.web.all.r",
+          "name": "View ctrlX OS Toolkit",
+          "description": "View: search on the ctrlX Data Layer and Logbook pages, compact Logbook, state of the search index"
+        },
+        {
+          "identifier": "ctrlx-os-toolkit.web.operate.x",
+          "name": "Operate ctrlX OS Toolkit",
+          "description": "View and operate: also refresh the search index (no settings)"
+        },
+        {
+          "identifier": "ctrlx-os-toolkit.web.all.rw",
+          "name": "Configure ctrlX OS Toolkit",
+          "description": "View, operate and configure: also create nodes in the Key Value Database and change the settings"
+        }
+      ]
+    }
+  ],
+  "services": {
+    "proxyMapping": [
+      {
+        "name": "ctrlx-os-toolkit.web",
+        "url": "/ctrlx-os-toolkit",
+        "binding": "unix://{$SNAP_DATA}/package-run/ctrlx-os-toolkit/web.sock",
+        "restricted": [
+          "/ctrlx-os-toolkit/api"
+        ]
+      }
+    ]
+  },
+  "commands": {
+    "activeConfiguration": {
+      "save": [
+        {
+          "id": "ctrlx-os-toolkit",
+          "subject": "ctrlX OS Toolkit settings",
+          "url": "/ctrlx-os-toolkit/api/v1/appdata/save"
+        }
+      ],
+      "load": [
+        {
+          "id": "ctrlx-os-toolkit",
+          "subject": "ctrlX OS Toolkit settings",
+          "url": "/ctrlx-os-toolkit/api/v1/appdata/load"
+        }
+      ]
+    }
+  },
+  "configuration": {
+    "appDirectories": [
+      {
+        "name": "ctrlx-os-toolkit",
+        "description": "ctrlX OS Toolkit",
+        "icon": "bosch-ic-components",
+        "copyOnLoad": true,
+        "writeProtected": false
+      }
+    ],
+    "appPrivateFiles": [
+      "^ctrlx-os-toolkit/.*\\.tmp$"
+    ]
+  },
+  "uiExtensions": {
+    "header": [
+      {
+        "order": 200,
+        "src": "/ctrlx-os-toolkit/header.js",
+        "tag": "ctrlx-os-toolkit-header"
+      }
+    ]
+  }
+}
