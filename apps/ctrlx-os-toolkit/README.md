@@ -30,13 +30,18 @@ replaces it: with both installed, the Data Layer page shows the controls of the 
   restart of the device starts at 0.
 * **Gear** in the page's header (configure role): unit (kB, MB, GB per second, minute, hour, day) and the limits of the levels.
 
-The app has no page and no menu entry of its own (user's request 2026-12-23).
+**Toolkit** (Settings > System > Toolkit, configure role; user's request 2026-12-28): a page in the look of Network Discovery with
+a row per feature: switch, description, and a gear for the Logbook (compact view) and Storage (write rate) settings. A page
+that is already open follows when it is opened again.
 
 ## How it works
 
 * The manifest's `uiExtensions.header` makes the ctrlX UI load `www/header.js` into every page of its shell. The script
   does nothing on other pages and for users without a role of this app. `datalayer.js`, `logbook.js`, `storage.js`: the pages. Which
   features are on is asked when a page opens.
+* The tile comes from the manifest (`menus.settings`, category `1_system`, target `embedded`): the ctrlX UI shows `www/index.html` in a
+  frame of its shell. The page takes over the UI's fonts and icons from the frame's parent; `header.js` adds the "Settings >
+  Toolkit" that the UI leaves out for app pages.
 * Logbook search: the page lets the ctrlX Logbook API do its filtering. While a search is active, `logbook.js` adds the
   words to the page's requests (`search` parameter) and presses its Refresh. Without a search nothing is changed. The app's
   own service is not involved, and users see only what the Logbook shows them anyway.
@@ -58,9 +63,9 @@ The app has no page and no menu entry of its own (user's request 2026-12-23).
 |---|---|---|
 | View | `ctrlx-os-toolkit.web.all.r` | search nodes and Logbook, open entries and choose columns in the compact view, see write rates |
 | Operate | `ctrlx-os-toolkit.web.operate.x` | + refresh the index |
-| Configure | `ctrlx-os-toolkit.web.all.rw` | + create nodes, settings, compact view on/off, gear on the Storage page |
+| Configure | `ctrlx-os-toolkit.web.all.rw` | + create nodes, settings, compact view on/off, gear on the Storage page, the Toolkit page |
 
-Settings (`settings.json` in the app data; edit it in **Manage app data**, changes are taken over while
+Settings (`settings.json` in the app data; the switches are on the Toolkit page, the rest: edit it in **Manage app data**, changes are taken over while
 the app runs; an open page follows when it is opened again). Each feature has its own part with `enabled`:
 
 | Setting | Default | What |

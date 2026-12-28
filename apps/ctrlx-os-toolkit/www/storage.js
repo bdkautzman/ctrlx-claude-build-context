@@ -122,63 +122,64 @@ export class StorageTools {
     for (const name of ["fontset", "data-mat-icon-namespace"]) own.removeAttribute(name);
     for (const name of ["fonticon", "data-mat-icon-name"]) own.setAttribute(name, "bosch-ic-settings");
     button.append(own);
-    button.addEventListener("click", () => this.dialog(button));
+    button.addEventListener("click", () => writeRateDialog(this.root, button, () => this.load()));
     actions.append(button);
   }
+}
 
-  async dialog(gear) {
-    if (this.root.querySelector("dialog")) return;
-    const choice = (label, name, values) => {
-      const select = el("select", { name, "aria-label": label }, ...values.map((value) => el("option", { value, text: value })));
-      return [el("label", {}, el("span", { text: label }), select), select];
-    };
-    const limit = (name) => {
-      const text = el("span"), input = el("input", { type: "number", name, min: "0", step: "any", required: true, autocomplete: "off" });
-      return [el("label", {}, text, input), input, text];
-    };
-    const [sizeField, size] = choice("Unit", "size", Object.keys(SIZES)), [perField, per] = choice("Per", "per", Object.keys(PERIODS));
-    const [mediumField, medium, mediumText] = limit("mediumFrom"), [highField, high, highText] = limit("highFrom");
-    const levels = el("p", { class: "hint", role: "status" });
-    const { apply, dialog, fail } = showDialog(this.root, "Settings", [el("p", { text: "Write rate of removable media" }),
-      el("div", { class: "fields" }, sizeField, perField, mediumField, highField), levels,
-      el("p", { class: "hint", text: "The rate is the average since the device was switched on, or since the medium was plugged in if that was later." })],
-    [], gear, async () => {
-      await api("PUT", "/storage/settings", values());
-      this.load();
-    });
+// The dialog behind the gear; also opened from the Toolkit page (toolkit.js).
+export async function writeRateDialog(root, gear, onSaved) {
+  if (root.querySelector("dialog")) return;
+  const choice = (label, name, values) => {
+    const select = el("select", { name, "aria-label": label }, ...values.map((value) => el("option", { value, text: value })));
+    return [el("label", {}, el("span", { text: label }), select), select];
+  };
+  const limit = (name) => {
+    const text = el("span"), input = el("input", { type: "number", name, min: "0", step: "any", required: true, autocomplete: "off" });
+    return [el("label", {}, text, input), input, text];
+  };
+  const [sizeField, size] = choice("Unit", "size", Object.keys(SIZES)), [perField, per] = choice("Per", "per", Object.keys(PERIODS));
+  const [mediumField, medium, mediumText] = limit("mediumFrom"), [highField, high, highText] = limit("highFrom");
+  const levels = el("p", { class: "hint", role: "status" });
+  const { apply, dialog, fail } = showDialog(root, "Settings", [el("p", { text: "Write rate of removable media" }),
+    el("div", { class: "fields" }, sizeField, perField, mediumField, highField), levels,
+    el("p", { class: "hint", text: "The rate is the average since the device was switched on, or since the medium was plugged in if that was later." })],
+  [], gear, async () => {
+    await api("PUT", "/storage/settings", values());
+    onSaved();
+  });
 
-    const unit = () => ({ size: size.value, per: per.value });
-    const values = () => ({ ...unit(), mediumFrom: medium.valueAsNumber, highFrom: high.valueAsNumber });
-    const speeds = new Map();              // limits in bytes/s, so changing the unit keeps their meaning without rounding on
-    let stored = null;
-    const update = () => {
-      const now = values(), name = unitOf(now), valid = now.mediumFrom > 0 && now.highFrom > now.mediumFrom;
-      mediumText.textContent = "Medium from (" + name + ")";
-      highText.textContent = "High from (" + name + ")";
-      levels.textContent = valid ? "Low: below " + number(now.mediumFrom) + " " + name + ". Medium: from " + number(now.mediumFrom) +
-        " " + name + ". High: from " + number(now.highFrom) + " " + name + "." : "High has to start above Medium, and both above 0.";
-      levels.classList.toggle("error", !valid);
-      apply.disabled = !valid || !stored || JSON.stringify(now) === JSON.stringify(stored);
-    };
-    for (const input of [medium, high]) {
-      input.addEventListener("input", () => { speeds.set(input, input.valueAsNumber * bytesPerSecond(unit())); update(); });
-    }
-    for (const select of [size, per]) {
-      select.addEventListener("change", () => {
-        for (const [input, speed] of speeds) if (speed > 0) input.value = String(Number((speed / bytesPerSecond(unit())).toPrecision(4)));
-        update();
-      });
-    }
-    try {
-      const read = await api("GET", "/storage/settings");
-      size.value = read.size;
-      per.value = read.per;
-      for (const input of [medium, high]) {
-        input.value = String(read[input.name]);
-        speeds.set(input, read[input.name] * bytesPerSecond(read));
-      }
-      stored = values();
-    } catch (e) { fail(e); }
-    if (dialog.open) update();
+  const unit = () => ({ size: size.value, per: per.value });
+  const values = () => ({ ...unit(), mediumFrom: medium.valueAsNumber, highFrom: high.valueAsNumber });
+  const speeds = new Map();              // limits in bytes/s, so changing the unit keeps their meaning without rounding on
+  let stored = null;
+  const update = () => {
+    const now = values(), name = unitOf(now), valid = now.mediumFrom > 0 && now.highFrom > now.mediumFrom;
+    mediumText.textContent = "Medium from (" + name + ")";
+    highText.textContent = "High from (" + name + ")";
+    levels.textContent = valid ? "Low: below " + number(now.mediumFrom) + " " + name + ". Medium: from " + number(now.mediumFrom) +
+      " " + name + ". High: from " + number(now.highFrom) + " " + name + "." : "High has to start above Medium, and both above 0.";
+    levels.classList.toggle("error", !valid);
+    apply.disabled = !valid || !stored || JSON.stringify(now) === JSON.stringify(stored);
+  };
+  for (const input of [medium, high]) {
+    input.addEventListener("input", () => { speeds.set(input, input.valueAsNumber * bytesPerSecond(unit())); update(); });
   }
+  for (const select of [size, per]) {
+    select.addEventListener("change", () => {
+      for (const [input, speed] of speeds) if (speed > 0) input.value = String(Number((speed / bytesPerSecond(unit())).toPrecision(4)));
+      update();
+    });
+  }
+  try {
+    const read = await api("GET", "/storage/settings");
+    size.value = read.size;
+    per.value = read.per;
+    for (const input of [medium, high]) {
+      input.value = String(read[input.name]);
+      speeds.set(input, read[input.name] * bytesPerSecond(read));
+    }
+    stored = values();
+  } catch (e) { fail(e); }
+  if (dialog.open) update();
 }

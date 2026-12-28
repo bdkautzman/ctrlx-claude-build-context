@@ -320,13 +320,18 @@ class WebApiTest(unittest.TestCase):
         conn.close()
         return res.status, (json.loads(raw) if raw and res.getheader("Content-Type", "").startswith("application/json") else raw)
 
-    def test_only_the_header_script_without_token(self):
+    def test_only_static_files_without_token(self):
         status, body = self.req("GET", config.URL_PREFIX + "/header.js", scopes=None)
         self.assertEqual(status, 200)
         self.assertIn(b"customElements.define", body)
         for name in re.findall(rb'from "\./([a-z]+\.js)"', body):                    # the modules it loads
             self.assertEqual(self.req("GET", config.URL_PREFIX + "/" + name.decode(), scopes=None)[0], 200, name)
-        for path in ("/", "/index.html", "/app.js", "/public/v1/status", "/public/v1/search?q=a"):   # no page, no anonymous view
+        status, body = self.req("GET", config.URL_PREFIX + "/", scopes=None)              # the page of the tile Settings > Toolkit
+        self.assertEqual((status, b"toolkit.js" in body), (200, True))
+        with open(os.path.join(config.WWW_DIR, "toolkit.js"), "rb") as f:
+            for name in re.findall(rb'from "\./([a-z]+\.js)"', f.read()):
+                self.assertEqual(self.req("GET", config.URL_PREFIX + "/" + name.decode(), scopes=None)[0], 200, name)
+        for path in ("/app.js", "/public/v1/status", "/public/v1/search?q=a"):   # no anonymous view
             self.assertEqual(self.req("GET", config.URL_PREFIX + path, scopes=None)[0], 404, path)
 
     def test_dot_segments_never_reach_the_api(self):
@@ -339,7 +344,9 @@ class WebApiTest(unittest.TestCase):
                                config.SNAP_NAME + ".package-manifest.json"), encoding="utf-8") as f:
             manifest = json.load(f)
         self.assertEqual(manifest["services"]["proxyMapping"][0]["restricted"], [config.URL_PREFIX + "/api"])
-        self.assertNotIn("menus", manifest)
+        (tile,), = manifest["menus"].values()
+        self.assertEqual((tile["title"], tile["category"], tile["target"], tile["link"], tile["permissions"]),
+                         ("Toolkit", "1_system", "embedded", config.URL_PREFIX + "/", [config.SCOPE_CONFIGURE]))
         self.assertEqual(manifest["uiExtensions"]["header"][0]["src"], config.URL_PREFIX + "/header.js")
 
     def test_static_traversal_blocked(self):
@@ -405,6 +412,21 @@ class WebApiTest(unittest.TestCase):
             for path in ("/search?q=plc", "/index", "/kvd"):
                 self.assertEqual(self.req("GET", api + path)[0], 409)
             self.assertEqual(self.req("POST", api + "/nodes", {})[0], 409)
+        finally:
+            self.store.reset_to_defaults(persist=True)
+
+    def test_switch_features(self):
+        path = config.API_PREFIX + "/features"
+        for scope in (config.SCOPE_VIEW, config.SCOPE_OPERATE):
+            self.assertEqual(self.req("PUT", path, {"storage": False}, scopes=(scope,))[0], 403)
+        before = self.store.get()
+        try:
+            self.assertEqual(self.req("PUT", path, {"storage": False})[1], {"dataLayer": True, "logbook": True, "storage": False})
+            self.assertEqual(self.store.get(), dict(before, storage=dict(before["storage"], enabled=False)))
+            for bad in ({}, [1], {"storage": 1}, {"general": True}, {"storage": True, "x": True}):
+                self.assertEqual(self.req("PUT", path, bad)[0], 400, bad)
+            self.assertEqual(self.req("PUT", path, {"storage": True})[0], 200)       # a feature that is off can be switched on
+            self.assertEqual(self.store.get(), before)
         finally:
             self.store.reset_to_defaults(persist=True)
 

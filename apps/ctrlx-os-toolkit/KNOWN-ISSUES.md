@@ -207,9 +207,24 @@ instead of 8), an entry expanded, filters Main text and Detailed text (1095 -> 2
 `/logbook/settings`: read 200 for all three test users, change 403 / 403 / 200 (view / operate / configure). Write rate and node search still
 work, no page errors, settings restored. RSS 53 MB less than 2 minutes after the start. Not installed on the X3, no arm64 build of 0.3.0.
 
+### Toolkit page (0.4.0), 2026-12-28
+
+0.4.1: State column (with its tooltips) and help icon removed (user's request). Clean amd64 build installed on the X7 the same day, the test
+below repeated: OK, RSS 52 MB.
+
+Clean amd64 build installed on the X7 (update from 0.3.0, settings unchanged, back in OPERATING): tile in Settings > System for kit-configure and
+the administrator, not for kit-view and kit-operate (their `PUT /features`: 403). Page in the frame `/frame/ctrlx-os-toolkit%2F` with
+breadcrumb and way back. Each feature switched off and on: saved in settings.json, its controls gone from the ctrlX page and back
+again; the node index is read anew after switching on (14 s, state "Starting"). Both settings dialogs open. No page errors, settings restored, RSS 48 MB.
+* The page's dialogs dim only the frame, not the menu and the header around it.
+* For the page's fonts and icons it loads the shell's own stylesheet, and the breadcrumb uses `rexroth-header-title .crumbs`: both
+  belong to ctrlX OS 4.6. Without them: the system's font and a plain gear character, no breadcrumb.
+
 ## Not tested yet
 
-* 0.3.0 installed on an arm64 CORE (X3): only its scripts were tried in the X3's pages.
+* Saving in the two settings dialogs of the Toolkit page on a device: only opened there, saved in `ui_check.py` (same API as the pages' own dialogs).
+
+* 0.3.0 to 0.4.1 installed on an arm64 CORE (X3): only its scripts were tried in the X3's pages.
 
 * Plugging in or changing a medium while the app runs: unit tests only.
 

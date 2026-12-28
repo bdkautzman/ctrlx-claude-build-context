@@ -8,7 +8,8 @@ Outside the snap (development) it listens on http://127.0.0.1:8080 with the same
 The proxy forwards the FULL path, so every route starts with config.URL_PREFIX.
 
 Routes (role = the lowest role that may call it, auth.py: view < operate < configure)
-  GET  /<snap>/header.js             static, unrestricted, no data: loaded by the ctrlX UI. No page of its own.
+  GET  /<snap>/header.js             static, unrestricted, no data: loaded by the ctrlX UI
+  GET  /<snap>/                      static, unrestricted, no data: the page behind the tile Settings > Toolkit
   GET  /<snap>/api/v1/status         view       (incl. the caller's role and "about": author, url, license, AI note)
   GET  /<snap>/api/v1/values         view       (Data Layer nodes of this app the caller may see)
   PUT  /<snap>/api/v1/values/<name>  NodeSpec.write_role (default operate)  body {"value": ...}
@@ -18,6 +19,7 @@ Routes (role = the lowest role that may call it, auth.py: view < operate < confi
   GET  /<snap>/api/v1/kvd            view       (can nodes be created here? kvd.py)
   POST /<snap>/api/v1/nodes          configure  body {address, nodeClass, type, value, unit, description, readOnly}
   GET  /<snap>/api/v1/features       view       which features are switched on (settings: <feature>.enabled)
+  PUT  /<snap>/api/v1/features       configure  body: {<feature>: true | false}, only the ones to change
   GET  /<snap>/api/v1/storage/writes view       written data per storage medium (storage_writes.py)
   GET  /<snap>/api/v1/storage/settings  configure  the "storage" part of the settings (dialog on the Storage page)
   PUT  /<snap>/api/v1/storage/settings  configure  body: the values to change
@@ -292,7 +294,7 @@ def _make_handler(store, datalayer, index, kvd, storage):
                 if path.startswith(config.API_PREFIX + "/") or path == config.API_PREFIX:
                     self._api(method, path[len(config.API_PREFIX):])
                 elif path.startswith(config.URL_PREFIX + "/") and method == "GET":
-                    self._static(path[len(config.URL_PREFIX) + 1:])
+                    self._static(path[len(config.URL_PREFIX) + 1:] or "index.html")
                 else:
                     self._problem(404, "Not found")
             except auth.AuthError as exc:
@@ -417,6 +419,20 @@ def _make_handler(store, datalayer, index, kvd, storage):
             if route == "/features" and method == "GET":
                 auth.require(self.headers, auth.VIEW)
                 settings = store.get()
+                return self._send_json(200, {name: settings[name]["enabled"] for name in FEATURES})
+            if route == "/features" and method == "PUT":
+                auth.require(self.headers, auth.CONFIGURE)
+                body = self._read_json()
+                if not isinstance(body, dict) or not body or any(k not in FEATURES or not isinstance(v, bool)
+                                                                 for k, v in body.items()):
+                    return self._problem(400, "Body must be {<feature>: true | false}, features: " + ", ".join(FEATURES))
+                with _PATCH_LOCK:
+                    settings = store.get()
+                    for name, on in body.items():
+                        settings[name]["enabled"] = on
+                    store.update(settings)
+                log.info("Features changed by %s: %s", auth.user_name(self.headers) or "?",
+                         ", ".join("{} {}".format(k, "on" if v else "off") for k, v in body.items()))
                 return self._send_json(200, {name: settings[name]["enabled"] for name in FEATURES})
             for prefix, feature in _FEATURE_ROUTES:
                 if (route == prefix or route.startswith(prefix + "/")) and not store.get()[feature]["enabled"]:

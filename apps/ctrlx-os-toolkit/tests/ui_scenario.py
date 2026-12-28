@@ -1,4 +1,4 @@
-"""UI scenario for tools/ui_check.py: www/header.js in headless Chromium. The app has no page of its own.
+"""UI scenario for tools/ui_check.py: www/header.js and the page www/index.html (toolkit.js) in headless Chromium.
 
     python3 ../../tools/ui_check.py .                  # app started locally (Data Layer off), as admin
     python3 ../../tools/ui_check.py . --role reader    # as a user with only the view permission (also: operator, writer)
@@ -12,7 +12,7 @@ import json
 import time
 import urllib.parse
 
-START_PAGE = False           # tools/ui_check.py: there is no /<snap>/ page to open
+START_PAGE = False           # tools/ui_check.py: toolkit() opens the page itself, in a frame like the ctrlX UI
 SNAP = "ctrlx-os-toolkit"
 # The ctrlX Data Layer page as far as header.js uses it (rexroth-automationcore 4.6: tag, class and id names, the pen's
 # dialog, Home and Refresh). #pluginContainer: where the ctrlX UI puts header extensions.
@@ -147,9 +147,85 @@ Partition manager</button></div></rexroth-page-header><rexroth-storage style="di
 
 def run(ui):
     if ui.local:
+        toolkit(ui)
         header_extension(ui)
         logbook(ui)
         storage(ui)
+
+
+# The ctrlX UI around an embedded app page (rexroth-deviceadmin 4.6): an empty title in the header, the page in a frame.
+FRAME_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Frame (stand-in)</title></head>
+<body style="margin:0;font:16px system-ui,sans-serif"><header style="display:flex;height:47px;align-items:center;padding:0 32px;border-bottom:1px solid #999">
+<rexroth-header-title><div class="crumbs" style="display:flex;gap:8px" _ngcontent-ng-c1=""></div></rexroth-header-title><div id="pluginContainer"
+><ctrlx-os-toolkit-header></ctrlx-os-toolkit-header></div><a href="/settings" onclick="history.pushState(null,'','/settings');return false">Menu</a></header>
+<iframe src="/ctrlx-os-toolkit/" style="width:100%;height:700px;border:0"></iframe>
+<script type="module" src="/ctrlx-os-toolkit/header.js"></script></body></html>"""
+
+
+def toolkit(ui):
+    """The page behind Settings > Toolkit, with the app's own API; the features are switched for real (local app)."""
+    configure = ui.role in ("admin", "writer")
+    base, page, puts = ui.app.base.rsplit("/" + SNAP, 1)[0], ui.new_page(), []
+    page.set_default_timeout(15000)
+    page.on("request", lambda r: puts.append((r.url.rsplit("/", 1)[1], r.post_data_json)) if r.method == "PUT" else None)
+    page.route("**/frame/**", lambda route: route.fulfill(content_type="text/html", body=FRAME_PAGE))
+    page.add_init_script("sessionStorage.setItem('idm_token', {});".format(json.dumps(token(ui))))
+    page.goto(base + "/frame/" + SNAP + "%2F")
+    frame = page.frame_locator("iframe")
+    frame.locator("body[data-ui-ready=true]").wait_for()
+    switch = lambda name: frame.get_by_role("switch", name=name)
+    names = ("Data Layer tools", "Logbook tools", "Storage write rate")
+    assert frame.locator("tbody tr").count() == 3 and frame.locator("th").all_inner_texts() == ["Feature", "Enabled", "Description", "Settings"]
+    for name in names:
+        assert switch(name).get_attribute("aria-checked") == "true", name
+        assert switch(name).is_enabled() == configure, "switch vs role " + ui.role
+    page.locator("." + SNAP + "-crumb a").wait_for()
+    assert page.locator(".crumbs").inner_text().split() == ["Settings", "Toolkit"]
+    page_shot(ui, page, "toolkit")
+    if configure:
+        for name in names:                                    # off, and on again
+            for on in ("false", "true"):
+                switch(name).click()
+                frame.locator(".switch[aria-label='%s'][aria-checked=%s]:enabled" % (name, on)).wait_for()
+                if on == "false" and name != names[0]:
+                    assert frame.get_by_role("button", name="Settings of " + name).is_disabled()
+        assert puts == [("features", {f: on}) for f in ("dataLayer", "logbook", "storage") for on in (False, True)], puts
+        # the settings of two features; the compact view is saved and restored
+        dialog, apply = frame.get_by_role("dialog"), frame.get_by_role("button", name="Apply")
+        for on in (True, False):
+            frame.get_by_role("button", name="Settings of Logbook tools").click()
+            box = dialog.get_by_role("switch", name="Compact view")
+            page.wait_for_timeout(500)
+            assert box.is_checked() != on and apply.is_disabled()
+            box.click()
+            if on:
+                page_shot(ui, page, "toolkit-logbook-settings")
+            apply.click()
+            dialog.wait_for(state="detached")
+            assert puts[-1] == ("settings", {"compact": on})
+        frame.get_by_role("button", name="Settings of Storage write rate").click()
+        dialog.get_by_text("Write rate of removable media").wait_for()
+        dialog.get_by_role("button", name="Cancel").click()
+        dialog.wait_for(state="detached")
+        # not saved: the switch stays, the reason is shown
+        page.route("**/api/v1/features", lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+        switch(names[2]).click()
+        frame.get_by_role("alert").filter(has_text="Storage write rate not changed").wait_for()
+        assert switch(names[2]).get_attribute("aria-checked") == "true"
+        page.unroute("**/api/v1/features")
+    page.locator("." + SNAP + "-crumb a").click()                                                # like the UI's own link
+    page.locator("." + SNAP + "-crumb").first.wait_for(state="detached")
+    assert page.evaluate("location.pathname") == "/settings"
+    page.unroute_all(behavior="ignoreErrors")
+    # a phone: every row is as high as its content
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.goto(base + "/" + SNAP + "/")
+    page.locator("body[data-ui-ready=true]").wait_for()
+    boxes = [page.locator(sel).nth(i).bounding_box() for i in range(3) for sel in ("tbody tr", "td.description")]
+    assert all(d["y"] + d["height"] <= r["y"] + r["height"] + 1 for r, d in zip(boxes[::2], boxes[1::2])), boxes
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page_shot(ui, page, "toolkit-narrow")
+    page.close()
 
 
 def storage(ui):

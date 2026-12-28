@@ -57,6 +57,8 @@ unique), `title`, **`items` (required by the schema, use `[]`)**, optional `link
   omit `target` (opens in the same tab) or use `embedded`. Tiles are grouped by **`category`**:
   `0_apps`, `0_device`, `1_system`, `2_security`, `3_network` (shown as Apps, Device, ...); a missing or
   other category is shown as `core.settings.categories.<name>`. Check: `MENU-SETTINGS`.
+  With `embedded` (tried on 4.6): the tile opens `/frame/<link>`, the page runs in an iframe of the same origin (the user's token is in
+  `sessionStorage`), its header shows no breadcrumb. Example: `apps/ctrlx-os-toolkit` (page and breadcrumb).
   The template has no settings entry; its settings are part of its own UI (sidebar/overview).
 * Link to your app data in the ctrlX file view: `/solutions/configurations/appdata/content?path=<dir>%2F`
   (pattern used by community apps).

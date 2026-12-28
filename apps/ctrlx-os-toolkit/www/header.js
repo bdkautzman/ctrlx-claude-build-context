@@ -21,6 +21,28 @@ const CHECK_MS = 500;                      // the ctrlX UI changes pages without
 const RETRY_MS = 5000;                     // the app does not answer (it may be starting)
 const GRACE_MS = 5000;                     // a page builds its toolbar after its first requests
 
+// The page behind Settings > Toolkit is shown by the ctrlX UI in a frame, without the "Settings > ..." of its own pages in the
+// header: added here in the same elements. The UI's own link in the menu changes the page without loading everything anew.
+const CRUMBS = "rexroth-header-title .crumbs", FRAME = "/frame/" + APP;
+function breadcrumb() {
+  const box = document.querySelector(CRUMBS), own = document.querySelector("." + APP + "-crumb");
+  if (!location.pathname.startsWith(FRAME)) {
+    for (const e of document.querySelectorAll("." + APP + "-crumb")) e.remove();
+    return;
+  }
+  if (!box || own || box.textContent.trim()) return;
+  const scoped = (node) => {                                   // Angular's marks: the page's styles apply
+    for (const { name } of box.attributes) if (name.startsWith("_ngcontent")) node.setAttribute(name, "");
+    return node;
+  };
+  const link = scoped(el("a", { href: "/settings", text: "Settings" }));
+  link.addEventListener("click", (ev) => {
+    const menu = [...document.querySelectorAll('a[href="/settings"]')].find((a) => a !== link);
+    if (menu) { ev.preventDefault(); menu.click(); }
+  });
+  box.append(scoped(el("div", { class: "crumb " + APP + "-crumb" }, link)), scoped(el("span", { class: "title " + APP + "-crumb", text: "Toolkit" })));
+}
+
 class HeaderExtension extends HTMLElement {
   connectedCallback() {
     this.style.display = "none";
@@ -76,6 +98,7 @@ class HeaderExtension extends HTMLElement {
 
   place() {
     try {
+      breadcrumb();
       const page = PAGES.find((p) => location.pathname.startsWith(p.PATH));
       if (!page || !level()) {
         this.asked = null;

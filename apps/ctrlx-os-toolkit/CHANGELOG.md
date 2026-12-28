@@ -2,6 +2,17 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.4.1
+
+- Toolkit page: without the State column and the help icon at Enabled.
+
+## 0.4.0
+
+- New tile **Toolkit** in Settings > System. Its page lists the features (Data Layer tools, Logbook tools, Storage write rate) with
+  state, description, a switch to enable or disable each one, and the settings of the Logbook and Storage features. For users
+  with the configure permission.
+- API: `PUT /features`.
+
 ## 0.3.0
 
 - Logbook, compact view: one text line per entry. Description, Source, Code and Developer information are separated into

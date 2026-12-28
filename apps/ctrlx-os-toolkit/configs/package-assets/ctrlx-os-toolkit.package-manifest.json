@@ -38,6 +38,23 @@
       }
     ]
   },
+  "menus": {
+    "settings": [
+      {
+        "id": "ctrlx-os-toolkit-features",
+        "title": "Toolkit",
+        "description": "Manage optional ctrlX OS extensions",
+        "icon": "bosch-ic-toolbox",
+        "link": "/ctrlx-os-toolkit/",
+        "target": "embedded",
+        "category": "1_system",
+        "permissions": [
+          "ctrlx-os-toolkit.web.all.rw"
+        ],
+        "items": []
+      }
+    ]
+  },
   "commands": {
     "activeConfiguration": {
       "save": [
