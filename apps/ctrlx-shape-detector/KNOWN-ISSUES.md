@@ -44,6 +44,9 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 20 | Long-term test of 0.3.1: 6 h continuous on the X3 (Basler) and the X7 (simulated pictures) | OK, 2026-12-23: no error, no restart, no growing memory | see 20 |
 | 21 | One extra "Square Pattern" in 18 % of the pictures: a punched hole of the notebook page at the top edge of the picture, score 0.70-0.73 | not an error; a setting: *Search region* without the holes | see 21 |
 | 22 | Version 0.3.2 on the X7 + X3 (2026-12-23) | smoke test OK on both | clean snaps on the **X7** and the **X3** (both OPERATING before and after): `running`, heartbeat, settings kept, `ui_check --device` as admin and kit-view OK, 60 requests aborted through the reverse proxy: no error in the Logbook, the next answer complete. RSS a few minutes after the start: X7 105.5 MB, X3 90.2 MB |
+| 23 | A more difficult drawing on the X7 with the Basler: 8 hand-drawn circles, 12 other shapes (hatched, crossing, thin) between dashes and glare | done 2026-12-28 | 20 of 20 objects, no false one, in all 774 detections with three sets of patterns; limits (light, hidden parts, size, focus) in 23 |
+| 24 | Narrow patterns are searched slowly: the coarse search starts at the level the teach *rectangle's* smaller side allows, not the shape's ("Thin line", 16 px wide: 768 ms on the X7, 41 px wide with the same area: 37 ms) | open (workaround) | draw a wider rectangle (≥ 40 px), limit the area with the polygon; not far wider: at 81 px the thin outlined bar was lost when the light changed; see 24 |
+| 25 | Hatched (pencil) shapes: score 0.78 in a new picture of the unmoved sheet with the automatic edge contrast | open (workaround) | *Edge contrast* 8 instead of 0 (automatic, here 16): 0.97; see 25 |
 
 ## Details
 
@@ -305,7 +308,88 @@ with the slow movement of the picture (from 2.5 h on; at most 404 of 583 picture
 
 * Best: a *Search region* for the pattern that starts below the holes (y ≥ 40 px).
 * Or a smallest size above the holes - then the small real square (scale 0.51, score 0.734 at worst) is not found either.
-* A higher minimum score is a weak separation here: 0.726 (hole) against 0.734 (real square). The patterns on the devices are unchanged.
+* A higher minimum score is a weak separation here: 0.726 (hole) against 0.734 (real square). The user deleted these patterns on the X7 on 2026-12-28
+  (new drawing, 23); the X3 still has them.
+
+### 23. A more difficult drawing (2026-12-28, X7, app 0.3.2, Basler acA640-120gc)
+
+The user's new sheet: a frame with 8 hand-drawn circles (22-28 px, some oval), a filled and an outlined bar that cross, a second
+filled and a second outlined bar, a curved bar, a hook, a triangle and a flat triangle on the frame, a cross mark, a zigzag, a squiggle and
+a thin line, many short dashes in between, a scribble outside the frame and glare on the left. 658 × 492, exposure 45 ms
+(paper 236, ink 66: the room was brighter than on 2026-12-11), paper at rest. 13 patterns: one circle, 12 shapes.
+
+| Set of patterns | detections | objects | matching (median) |
+|---|---|---|---|
+| 1: tight rectangles, circle "round" with size 0.7-1.3, min. score 0.6 | 41 | 20 of 20 each | 1,392 ms (Thin line 779) |
+| 2: rectangles ≥ 81 px, circle with all angles, size 0.85-1.15 | 124 | 20 of 20 each | 300 ms |
+| **3: rectangles ≥ 41 px (kept on the X7)** | 64 | 20 of 20 each | **407 ms** (Circle 108, others 13-39) |
+
+Repeatability with set 3: σ ≤ 0.021 px and ≤ 0.009° for the 12 shapes. Circles: the oval ones have two fits half a turn apart, the
+worst (271, 382) jumps by up to 1.5 px (its score 0.66-0.73, the lowest of all).
+
+**Circles** (one taught, all 8 wanted): default settings find 1-4 of 8 at min. score 0.7 (depends on the circle taught; the user's own
+try: 4), because hand-drawn circles differ in size and are not round. Taught on the circle at (469, 371), *symmetry none*, size
+0.85-1.15: all 8 at 0.66-0.99, nearest wrong place inside the frame 0.52 → min. score 0.6. The scribble outside the frame
+reaches 0.62 → search region = the frame.
+
+**Limits** (set 3; pictures changed by software, matched by the app's code on the build VM; turned by 67° / 217° and "20 % hidden"
+repeated on the X7: the same objects):
+
+| Change | found of 20 | note |
+|---|---|---|
+| turned, 12 angles over 360° | 20 at every angle | shapes: median error 0.02 px, ≤ 0.03°; circles up to 1.8 px (two fits, see above). Set 1 lost up to 3 circles, set 2 none (24 angles each) |
+| real exposure 25 / 30 / 45 / 60 ms (X7) | 20 | 20 ms: 18-19, 15 ms: 13-15, 70 ms: 18, 80 ms: 13-15; 10 ms, 120 ms: 0 (set 2) |
+| shadow over the picture down to 30 % / hard shadow edge | 18 / 20 | |
+| noise σ 5-20 | 20 | |
+| blurred σ 1 / 1.5 / 2 px | 20 / 15 / 4 | |
+| each part hidden by 10 / 20 / 30 / 40 % | 19 / 14 / 5 / 1 | min. score 0.5: 20 / 19 / 17 / 13, but about 12 false finds, mostly "Thin line" |
+| size ±2 / ±5 / ±10 % without a size range | 20 / 15-18 / 9-10 | with size 0.88-1.12 for all: 20 each |
+| sheet tilted 5 / 10 / 15 / 20° | 20 / 19 / 15 / 12 | |
+
+False finds (set 3): none in any unchanged-size picture at min. score 0.7. When the size changed by 5-10 %, 1-2 ("Thin line" on the frame, 0.90-0.99;
+"Crossed outlined bar" on the other outlined bar, 0.77). With a size range "Thin line" finds straight pieces of the frame everywhere (9 more
+at 0.94-0.97): a straight line has nothing to tell it from others, so give such a pattern a search region and no size range.
+
+During the test the user (or another session) installed another app: the automation core restarted, the provider was back
+21 s after the loss, the detector went on running.
+
+**RAM** (13 patterns): 170 MB RSS after the first tries, 219-274 MB with set 1 (tight rectangles: large score maps), then 221-233 MB over 479 back-to-back
+detections in 4 minutes with set 3 (all with 20 objects), 222 MB idle afterwards: no growth, but twice the 105-119 MB of the
+3 patterns before. What holds it (kernel caches, the teach pictures and test models of this session, heap not given back) is not analyzed. CPU 100-107 %
+of one core. After the test the circle's min. score was set from 0.65 to 0.6 (its weakest circle: 0.66): 30 of 30 detections with 20 objects.
+
+### 24. Narrow teach rectangles make the coarse search start too fine (found in 23)
+
+`matcher.build_model` stops adding pyramid levels when the rectangle's smaller side falls below `MIN_TOP_SIZE` (10 px) at
+that level. A thin line in a tight 16 px rectangle gets one level, so every position and angle is searched in the full picture. The same
+area (polygon) in a wider rectangle, X7, same position and score:
+
+| Pattern | tight | 41 px | 81 px |
+|---|---|---|---|
+| Thin line (16 px) | 743 ms | 37 | 35 |
+| Filled bar (34) | 119 | 31 | 20 |
+| Outlined bar (34) | 76 | 42 | 28 |
+| Crossed outlined bar (30) | 133 | 25 | 16 |
+| Tilted black bar (28) | 69 | 17 | - |
+| Squiggle (34) | 66 | 24 | 11 |
+
+81 px is too much for thin outlines: "Crossed outlined bar" (1/8 of the size at the top level) was no longer found at
+brightness × 0.8 or × 1.15 and at 60 ms exposure; with 41 px it was. The UI warns only when there is no coarse level at all.
+Idea for the app: choose the levels by the pattern's edges (its length, enough points and score at the level) instead of the rectangle.
+
+### 25. Hatched shapes and the automatic edge contrast (found in 23)
+
+The automatic edge contrast (15-16 here) lies in the middle of the gradients of pencil hatching: model edges just above it fall
+below the search threshold (0.8 ×) in the next picture. Scores in 3 new pictures of the unmoved sheet, X7:
+
+| Contrast | Filled bar | Curved bar | Triangle | Border triangle |
+|---|---|---|---|---|
+| automatic (15.2-16.4) | 0.76-0.78 | 0.89-0.91 | 0.92-0.93 | 0.90-0.93 |
+| 8 | 0.95-0.97 | 0.97-0.98 | 0.96 | 0.97-0.99 |
+| 12 | 0.86-0.89 | 0.94-0.96 | 0.93-0.94 | 0.94-0.97 |
+| 25 | 0.80-0.82 | 0.68-0.72 | 0.81-0.84 | 0.82-0.85 |
+
+Idea for the app: a wider gap between the model's and the search threshold.
 
 ## Not tested yet
 
@@ -317,9 +401,9 @@ with the slow movement of the picture (from 2.5 h on; at most 404 of 583 picture
   the edit pen, one object per result row, sortable tables and the Upload dialog were tested only locally
   (`ui_scenario.py`, simulated camera, 1400 px wide, as admin / operator / reader; `--narrow` only adds one
   picture of the start page; 2026-12-23 the column chooser and the area tool also looked at 390 px wide); on the devices only the pages'
-  first view (`ui_check --device`) and the export / import routes (12). Circle and polygon patterns were not taught
-  from the real camera yet.
-* The paper was not moved or turned by hand: rotation was tested by turning the camera picture in software (7).
+  first view (`ui_check --device`) and the export / import routes (12). Circle and polygon patterns were taught
+  from the real camera through the API (23), not yet in the editor.
+* The paper was not moved or turned by hand: rotation was tested by turning the camera picture in software (7, 23).
 * 0.3.1: a gray-value pattern on a device through the app.
 * The COREvirtual; on the X3 (12, 14): the PlcCommand, the roles other than admin.
 * Save / load of the patterns with ctrlX configurations; editing them in "Manage app data".
