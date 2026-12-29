@@ -5,7 +5,7 @@ Work, in this order of priority:
   2. detection requests (UI button, PLC command commands/detect) - a queue of at most MAX_QUEUE
   3. continuous detection (continuous.intervalMs between the starts of two detections) while switched on
   4. live pictures (live.intervalMs, nothing detected) while a page asked for one in the last LIVE_HOLD_S
-A detection: grab (software trigger or single frame) -> gray -> matcher.find for every selected pattern (one shared
+A detection: grab (software trigger or single frame) -> gray -> views.find_all for every selected pattern (one shared
 image pyramid) -> Data Layer nodes -> display image + thumbnail into the RAM history -> optional copy to a
 removable medium (storage.py).
 
@@ -28,9 +28,9 @@ import threading
 import time
 
 from app import camera as camera_mod
-from app import imaging, matcher
+from app import imaging, matcher, views
 from app.camera import Camera, CameraError, IncompleteImageError
-from app.patterns import PatternError, effective_symmetry, search_params
+from app.patterns import PatternError, effective_symmetry, search_params, view_label
 
 log = logging.getLogger("detector")
 
@@ -81,18 +81,18 @@ def detect(library, gray, ids, max_results, order="pattern"):
     for pid in ids:
         t0 = time.monotonic()
         try:
-            pat, model = library.model(pid)
+            pat, taught = library.taught(pid)
         except PatternError as exc:
             warnings.append("pattern {}: {}".format(pid, exc))
             info.append({"pattern": pid, "error": str(exc)})
             continue
         timings = {}
-        matches = matcher.find(model, gray, search_params(pat.doc, effective_symmetry(pat.doc, model), max_results),
-                               fields=fields, timings=timings)
+        matches = views.find_all(taught, gray, search_params(pat.doc, effective_symmetry(pat.doc, taught), max_results),
+                                 fields=fields, timings=timings)
         for m in matches:
             objects.append({"pattern": pid, "name": pat.name, "x": round(m.x, 3), "y": round(m.y, 3),
                             "angle": round(m.angle, 3), "score": round(m.score, 4), "scale": round(m.scale, 4),
-                            "mirrored": bool(m.mirrored)})
+                            "mirrored": bool(m.mirrored), "view": m.view, "viewName": view_label(pat.doc, m.view)})
         info.append({"pattern": pid, "name": pat.name, "found": len(matches),
                      "ms": round((time.monotonic() - t0) * 1000.0, 1), "timings": timings})
     objects = order_objects(objects, order, ids)
@@ -302,7 +302,7 @@ class Detector:
             if self._stop.is_set():
                 return
             try:
-                self.library.model(pid)
+                self.library.taught(pid)
             except PatternError as exc:
                 log.error("Pattern %d not usable: %s", pid, exc)
 
@@ -568,7 +568,8 @@ class Detector:
         objs = result["objects"]
         summary = {k: result[k] for k in ("sequence", "source", "ok", "count", "durationMs", "grabMs", "detectMs",
                                           "imageRetries", "timestamp", "error", "width", "height")}
-        summary["objects"] = [{k: o[k] for k in ("pattern", "name", "x", "y", "angle", "score", "scale", "mirrored")}
+        summary["objects"] = [{k: o[k] for k in ("pattern", "name", "x", "y", "angle", "score", "scale", "mirrored", "view",
+                                                 "viewName")}
                               for o in objs]
         values = [("result/source", result["source"]), ("result/ok", result["ok"]),
                   ("result/count", result["count"])]
@@ -576,6 +577,7 @@ class Detector:
         values += [("result/pattern-id", [o["pattern"] for o in objs]),
                    ("result/pattern", [o["name"] for o in objs]),
                    ("result/mirrored", [o["mirrored"] for o in objs]),
+                   ("result/view", [o["view"] for o in objs]),
                    ("result/duration-ms", float(result["durationMs"])),
                    ("result/grab-ms", float(result["grabMs"] or 0.0)),
                    ("result/detect-ms", float(result["detectMs"])),

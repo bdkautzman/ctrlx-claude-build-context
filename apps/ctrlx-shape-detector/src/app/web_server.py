@@ -37,9 +37,11 @@ Shape detector (detector.py, patterns.py):
   POST /<snap>/api/v1/teach/camera             configure  a fresh camera image to teach from -> {teachId, ...}
   POST /<snap>/api/v1/teach/upload             configure  an image file (PNG/JPEG/BMP, raw body) -> {teachId, ...}
   POST /<snap>/api/v1/teach/result             configure  body {"sequence": n}: the newest result's image
-  POST /<snap>/api/v1/teach/pattern/<id>       configure  a pattern's own teach image (to change its geometry)
+  POST /<snap>/api/v1/teach/pattern/<id>       configure  a pattern's own teach images (to change its geometry); the
+                                                            further examples' under "examples"
   GET  /<snap>/api/v1/teach/<teachId>.jpg      configure  a teach image
-  POST /<snap>/api/v1/teach/preview            configure  body {teachId, pattern parameters} -> edges, symmetry
+  POST /<snap>/api/v1/teach/preview            configure  body {teachId, pattern parameters} -> edges, symmetry; further
+                                                            examples: "examples": [{teachId, view, rect, ...}]
   POST /<snap>/api/v1/teach/test               configure  body {teachId, imageId, pattern parameters} -> objects
   POST /<snap>/api/v1/patterns                 configure  body {teachId, pattern parameters} -> new pattern
   PUT  /<snap>/api/v1/patterns/<id>            configure  parameters (+ teachId: taught again)
@@ -81,7 +83,7 @@ import threading
 import time
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from app import appdata_commands, auth, camera, config, dev_feedback, dev_login, imaging, matcher, storage
+from app import appdata_commands, auth, camera, config, dev_feedback, dev_login, imaging, storage, views
 from app import patterns as patterns_mod
 from app.datalayer_nodes import NodeWriteError
 from app.detector import DetectorBusyError
@@ -277,14 +279,14 @@ def image_from_upload(data):
 
 
 class Teacher:
-    """Teach preview and test (configure role): models of the patterns being drawn, cached for a few requests."""
+    """Teach preview and test (configure role): the patterns being drawn, cached for a few requests."""
 
-    CACHE = 6
+    CACHE = 4
 
     def __init__(self, teach_images):
         self.images = teach_images
         self._lock = threading.Lock()
-        self._cache = []          # [(key, (model, box))]
+        self._cache = []          # [(key, (Taught, boxes, ms))]
 
     def params(self, body):
         if not isinstance(body, dict):
@@ -297,45 +299,65 @@ class Teacher:
             raise PatternError("; ".join(errors))
         return params
 
-    def model(self, teach_id, params):
-        key = json.dumps([teach_id] + [params[k] for k in patterns_mod.MODEL_KEYS], sort_keys=True)
+    def items(self, body, params):
+        """The teach images of all examples: teachId, examples[].teachId (missing: the first example's)."""
+        ids = [body.get("teachId")] + [e.get("teachId") or body.get("teachId") for e in body.get("examples") or []]
+        return ids, [self.images.get(t) for t in ids[:1 + len(params["examples"])]]
+
+    def taught(self, body, params):
+        ids, items = self.items(body, params)
+        key = json.dumps([ids] + [params[k] for k in patterns_mod.MODEL_KEYS], sort_keys=True)
         with self._lock:
             for k, v in self._cache:
                 if k == key:
                     return v
-        item = self.images.get(teach_id)
         t0 = time.monotonic()
-        model, _crop, box = patterns_mod.build(item["gray"], params)
-        value = (model, box, (time.monotonic() - t0) * 1000.0)
+        crops = [patterns_mod.crop_of(item["gray"], ex) for item, ex in zip(items, patterns_mod.example_list(params))]
+        value = (patterns_mod.teach(crops, params), [box for _, box in crops], (time.monotonic() - t0) * 1000.0)
         with self._lock:
             self._cache = ([(key, value)] + self._cache)[:self.CACHE]
         return value
 
     def preview(self, body):
         params = self.params(body)
-        model, box, ms = self.model(body.get("teachId"), params)
-        info = patterns_mod.taught_info(model, box, params)
-        ref, angle = info["ref"], params["rect"]["angle"]
-        pts = matcher.transform_points(model.outline, ref[0], ref[1], angle) if model.outline is not None else []
-        return {"taught": info, "symmetryUsed": patterns_mod.effective_symmetry(params, model),
-                "edges": [[round(float(x), 1), round(float(y), 1)] for x, y in pts], "buildMs": round(ms, 1)}
+        return self.describe(params, *self.taught(body, params))
+
+    @staticmethod
+    def describe(params, taught, boxes, ms):
+        """What the page shows of a taught pattern: per example the edges kept and left out, the point reported."""
+        def px(points, box):
+            return [[round(float(x) + box[0], 1), round(float(y) + box[1], 1)] for x, y in points]
+
+        examples = [None] * len(boxes)
+        for number, (view, members) in enumerate(zip(taught.views, patterns_mod.view_indices(params)), 1):
+            for k, i in enumerate(members):
+                kept, dropped = views.edges_of(view, k)
+                out = {"view": number, "edges": px(kept, boxes[i]), "dropped": px(dropped, boxes[i]),
+                       "score": view.scores[k], "ref": None, "angle": None}
+                if view.poses[k] is not None:
+                    x, y, angle = view.reported_pose(*view.poses[k])
+                    out.update(ref=px([(x, y)], boxes[i])[0], angle=round(angle, 2))
+                examples[i] = out
+        return {"taught": patterns_mod.taught_doc(taught, boxes, params), "examples": examples,
+                "symmetryUsed": patterns_mod.effective_symmetry(params, taught), "edges": examples[0]["edges"],
+                "buildMs": round(ms, 1)}
 
     def test(self, body):
         params = self.params(body)
-        model, box, ms = self.model(body.get("teachId"), params)
+        taught, boxes, ms = self.taught(body, params)
         image_id = body.get("imageId") or body.get("teachId")
         gray = self.images.get(image_id)["gray"]
-        symmetry = patterns_mod.effective_symmetry(params, model)
+        symmetry = patterns_mod.effective_symmetry(params, taught)
         timings = {}
         t0 = time.monotonic()
-        matches = matcher.find(model, gray, patterns_mod.search_params(params, symmetry), timings=timings)
+        matches = views.find_all(taught, gray, patterns_mod.search_params(params, symmetry), timings=timings)
         found_ms = (time.monotonic() - t0) * 1000.0
-        info = patterns_mod.taught_info(model, box, params)
         return {"objects": [{"x": round(m.x, 3), "y": round(m.y, 3), "angle": round(m.angle, 3),
-                             "score": round(m.score, 4), "scale": round(m.scale, 4), "mirrored": bool(m.mirrored)}
+                             "score": round(m.score, 4), "scale": round(m.scale, 4), "mirrored": bool(m.mirrored),
+                             "view": m.view, "viewName": patterns_mod.view_label(params, m.view)}
                             for m in matches],
-                "taught": info, "symmetryUsed": symmetry, "detectMs": round(found_ms, 1), "buildMs": round(ms, 1),
-                "timings": timings, "imageId": image_id}
+                "detectMs": round(found_ms, 1), "timings": timings, "imageId": image_id,
+                **self.describe(params, taught, boxes, ms)}
 
 
 class WebServer:
@@ -834,8 +856,8 @@ def _make_handler(store, datalayer, detector=None, library=None, teach_images=No
                 self._require(auth.CONFIGURE)
                 body = self._read_json()
                 params = self._pattern_params(body)
-                item = teach_images.get((body or {}).get("teachId"))
-                saved = library.save(item["gray"], params, source=item["source"], color=item["color"])
+                item, *others = teacher.items(body, params)[1]
+                saved = library.save(item["gray"], params, source=item["source"], color=item["color"], others=others)
                 log.info("Pattern %d %r taught by %s", saved["id"], saved["name"], auth.user_name(self.headers) or "?")
                 self._send_json(201, saved)
                 return True
@@ -896,7 +918,7 @@ def _make_handler(store, datalayer, detector=None, library=None, teach_images=No
                     if pat is None:
                         raise PatternError("pattern {} does not exist".format(pid), 404)
                     out = pat.listing()
-                    out["mask"] = pat.doc.get("mask") or []
+                    out.update({k: pat.params()[k] for k in ("mask", "examples")})        # with their mask strokes
                     self._send_json(200, out)
                     return True
                 if method == "PUT":
@@ -909,8 +931,12 @@ def _make_handler(store, datalayer, detector=None, library=None, teach_images=No
                         raise PatternError("pattern {} does not exist".format(pid), 404)
                     if body.get("teachId"):
                         params = self._pattern_params(body, pat.params())
-                        item = teach_images.get(body["teachId"])
-                        saved = library.save(item["gray"], params, pid=pid, source=item["source"], color=item["color"])
+                        item, *others = teacher.items(body, params)[1]
+                        if "examples" not in body and params["examples"]:       # only the first example is new
+                            others = [dict(gray=g, color=None, source=i["source"]) for g, i in
+                                      zip(library.teach_images(pid)[1:], patterns_mod.teach_infos(pat.doc)[1:])]
+                        saved = library.save(item["gray"], params, pid=pid, source=item["source"], color=item["color"],
+                                             others=others)
                     else:
                         saved = library.update(pid, {k: v for k, v in body.items() if k in patterns_mod.DEFAULTS})
                     log.info("Pattern %d %r changed by %s", pid, saved["name"], auth.user_name(self.headers) or "?")
@@ -956,8 +982,11 @@ def _make_handler(store, datalayer, detector=None, library=None, teach_images=No
                 pid_text = route[len("/teach/pattern/"):]
                 if not pid_text.isdigit():
                     return False
-                gray = library.teach_image(int(pid_text))
-                self._send_json(201, teach_images.add(gray, None, "pattern {}".format(pid_text), pattern=int(pid_text)))
+                source, added = "pattern {}".format(pid_text), []
+                for gray in library.teach_images(int(pid_text)):        # one per example, the same image only once
+                    known = next((a for g, a in added if g is gray), None)
+                    added.append((gray, known or teach_images.add(gray, None, source, pattern=int(pid_text))))
+                self._send_json(201, dict(added[0][1], examples=[a for _, a in added[1:]]))
                 return True
             m = _TEACH_IMAGE_ROUTE.fullmatch(route)
             if m and method == "GET":

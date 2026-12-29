@@ -463,6 +463,9 @@ def station_specs(prefix, commands):
                  description="Name of the pattern each object was found with"),
         NodeSpec(prefix + "result/mirrored", "array-of-bool8", (),
                  description="Each object was found mirrored (only patterns that allow it)"),
+        NodeSpec(prefix + "result/view", "array-of-int32", (),
+                 description="Number of the pattern's view each object was found with: 1 = the first (e.g. the top), "
+                             "2 = the second (e.g. the bottom), ...; 1 for a pattern with one view"),
         NodeSpec(prefix + "result/duration-ms", "float32", 0.0, unit="ms",
                  description="Time from the request to the result"),
         NodeSpec(prefix + "result/grab-ms", "float32", 0.0, unit="ms",
@@ -474,7 +477,7 @@ def station_specs(prefix, commands):
                  description="Error text when the detection failed (camera, no pattern), else empty"),
         NodeSpec(prefix + "result/json", "string", {}, json=True,
                  description="The whole result as one JSON object (sequence, ok, count, objects: [{pattern, name, "
-                             "x, y, angle, score, scale, mirrored}], times, error) - read this node to get a "
+                             "x, y, angle, score, scale, mirrored, view, viewName}], times, error) - read this node to get a "
                              "consistent set"),
         # -- camera ---------------------------------------------------------------------------------------
         NodeSpec(prefix + "camera/state", "string", "disconnected",
@@ -502,6 +505,7 @@ def build_node_specs(settings, version, commands=None):
         NodeSpec("settings/active", "string", {}, json=True, view_role="configure",
                  description="Active settings as JSON (read-only, change via web UI or app data)"),
         NodeSpec("patterns/list", "string", [], json=True,
-                 description="The taught patterns: [{id, name, method, symmetry}] (numbers as in result/pattern-id)"),
+                 description="The taught patterns: [{id, name, method, symmetry}] (numbers as in result/pattern-id); "
+                             "views: the names of their views, for patterns with several"),
         *station_specs("", commands),
     ]

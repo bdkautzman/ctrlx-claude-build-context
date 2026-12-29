@@ -49,6 +49,10 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 25 | Hatched (pencil) shapes: score 0.78 in a new picture of the unmoved sheet with the automatic edge contrast | fixed in 0.4.0 (2026-12-28) | the pattern has only edges the search can see: 0.98, see 25 |
 | 26 | A pattern taught with a wide rectangle found only one of two parts close together (closer than half the rectangle's narrow side) | fixed in 0.4.0 (2026-12-28) | the shape's own outline decides (`matcher._same_place`); `test_matcher.SamePlaceTest` |
 | 27 | Version 0.4.0 on the X7 (2026-12-28) | OK; not yet on the X3 (arm64 snap built, checked) | see 27 |
+| 28 | 0.4.0: a narrow pattern in a tight rectangle can miss even its own teach picture | fixed in 0.5.0 (2026-12-29) | at least 20 edge points on the coarsest level, see 28 |
+| 29 | Several examples and views of one pattern (0.5.0): what it finds, how specific it is | tested on the X7 and the X3 with two real pictures of one scene (31) | see 29 |
+| 30 | *Gray values*: long narrow parts missed, even in their own picture; outline symmetric but the label not | fixed in 0.5.0 (2026-12-29; only tested on the build VM) | see 30 |
+| 31 | Version 0.5.0 on the X7 + X3 (2026-12-29) | OK with stored pictures; not yet with the live camera (off the network during the test) | see 31 |
 
 ## Details
 
@@ -441,9 +445,86 @@ pictures; the same stored pictures searched with both versions: dark 39 of 60 in
 13 % slower because the wide rectangles no longer hide places near a better one (26): "Thin line" 30 → 55 ms, "Curved bar" 13 → 26 ms
 (one coarse level less).
 
+### 28. A narrow pattern can miss its own teach picture (0.4.0, found 2026-12-29)
+
+A battery (118 x 30 px) in a tight rectangle: "found" everywhere but at its own place; 0.3.2 finds it with 0.99. Cause: since 0.4.0 the coarse search
+depends on the size of the edges (24), so this pattern gets a fourth level with only 12-15 edge points (`MIN_TOP_POINTS` = 12) - too few to stand out
+from wood grain and lettering, so its place is not among the candidates. Measured with 7 objects x 4 rectangle margins (4-20 px) in one X7 picture:
+4 of 28 patterns miss themselves with 12 points, none with 16, 20, 24 or 30 (search time together 1.7 s with 12, 1.8-2.1 s with the others).
+The user's patterns on the X7 that day have 57, 36 and 23 points there: not affected. Check: "points" in the pattern's `taught`, last number.
+Workaround in 0.4.0: a slightly wider rectangle.
+
+Fixed in 0.5.0: `MIN_TOP_POINTS` = 20. 7 objects x 8 margins (2-20 px) x 2 angles = 112 taught areas: missed in their own picture 16 (limit 12),
+6 (16), 2 (20), 1 (26-40). The bench of 24/25 (three sets, 1422 objects) finds the same objects with 12, 20 and 28; 28 is about 10 % slower on the
+hatched drawing. A thin line in a 16 px area loses one level (17 points): 83 -> 108 ms. Left: areas that cut through the part's outline (drawn 2-3 px
+too small) can still miss it; **Test** shows it at once. `test_views.CombineTest.test_narrow_part_in_a_tight_box_finds_itself`.
+
+### 29. Several examples and views (0.5.0, 2026-12-29)
+
+The user's case: 3 USB sticks (one on its other side) and 4 batteries (label turned to another place) in one X7 picture
+(`tests/data/camera-x7-parts.png`) must each be found as the same thing. Compared in 18 copies of that picture (turned in 60 deg steps, darker,
+brighter), min. score 0.7, build VM:
+
+| Pattern | sticks found (of 54) | batteries found (of 72) | wrong finds |
+|---|---|---|---|
+| the user's patterns (one example, 0.4.0) | 30 | 41 | 0 |
+| all examples combined | 54, score >= 0.98 | 72, >= 0.84 | 0 |
+| sticks: view 1 = 1 + 2, view 2 = 3 | 54, >= 0.79 | - | 0 |
+| 3 batteries combined, the 4th unseen | - | 72 with each choice, >= 0.84 | one at 0.70-0.76 with each choice but one |
+
+**A combined pattern is less specific**: it knows mostly the outline. Part of a USB stick matches a "battery" of 3 examples with up to 0.76 (4
+examples: 0.64). So min. score 0.75-0.8 for such patterns, or 4 examples; *On all examples* makes it worse (8 wrong finds at 0.70-0.77).
+**What it is not**: a statistical model - it does not learn how much a part may vary; sizes that differ need *Find other sizes*.
+How it works and why (`views.py`): votes per edge point within 1.5 px (2-3 px tolerance keeps more lettering and finds less), points moved to their
+mean place, the darkest example sets the contrast the search uses, at least 75 % of the way around the part must keep edges (else a warning).
+Warnings on the page: an example left out, one that matches < 0.7, less than 75 % of the outline shared.
+Views are lined up by outline: front / back of the stick differ by 8.0 px along the part, measured from the silhouettes 7.5 px. Two outlines that
+don't match (< 0.35) are lined up as drawn, with a warning.
+Teaching takes 0.1-0.8 s for 2-4 examples, 2.5 s for 12 (build VM); each view adds its own search time (40-85 ms here).
+
+### 30. Gray values method and long narrow parts (found 2026-12-29 while building 29, present since 0.1)
+
+One battery taught with *Gray values* was not found in its own picture (0.4.0), a USB stick only with polarity *same*. Causes, all fixed in 0.5.0:
+the coarse search estimated the contrast below the part with a square window, so for a 134 x 42 px part hundreds of wrong places looked perfect and
+the right one fell off the list -> window of the part's own shape, turned in 15 deg steps, and the exact correlation chooses the candidates;
+what lies outside the picture counted as black in the fine search -> its mean gray; the symmetry came from the edges only (battery: 2-fold, so
+a turned one was searched the wrong way round) -> the gray values must agree. Now one taught battery finds all 4 (0.72-0.99) in 0.8 s instead
+of 2 s, all 4 averaged: 0.85-0.97, best wrong place 0.63. Results of saved gray patterns can change (more found; symmetry *automatic*: angles
+outside +-90 deg appear when the label is not symmetric). `test_views.CombineTest.test_gray_method_finds_a_narrow_part`.
+
+### 31. Version 0.5.0 on the X7 and the X3 (2026-12-29)
+
+Clean builds (0.4.0 -> 0.5.0 on the X7, 0.3.2 -> 0.5.0 on the X3) with `--service`, OPERATING before and after: `running`, heartbeat, patterns kept,
+`ui_check --device` as admin and kit-view OK on both. RSS X7 109 MB, X3 103 MB. The user's three patterns on the X7 find the same 7 objects
+(position, angle, score) as 0.4.0 in the same picture.
+
+**Two real pictures**: taught in `tests/data/camera-x7-parts.png`, searched in a picture the X7 took later that day (the scene 9.6 px further up) and in
+four turned / darker / brighter copies of that. `teach/preview` + `teach/test`, nothing saved, min. score 0.7; both devices find the same with the same scores:
+
+| Pattern | later picture | all 6 pictures: found, lowest score | combine X7 / X3 | search X7 / X3 |
+|---|---|---|---|---|
+| sticks 1 + 2, view 2 = 3 | 3 of 3, >= 0.95 | 18 of 18, 0.83 | 0.22 / 3.4 s | 63-96 ms / 0.8-2.9 s |
+| batteries 4 + 5 + 6 + 7 | 4 of 4, >= 0.90 | 24 of 24, 0.85 | 0.64 / 7.4 s | 49-83 ms / 0.9-1.9 s |
+| three batteries (4 choices) | 4 of 4, >= 0.94 | 24 of 24 each, 0.88 | 0.32-0.38 / 4.3-8.0 s | 47-94 ms / 0.9-3.3 s |
+| one battery, no other example | 2 of 4 | 12 of 24 | 0.02 / 0.25 s | 51-86 ms / 1.3-2.3 s |
+
+One wrong place at 0.70-0.71 with batteries 4 + 5 + 7 in 4 of 6 pictures (29: min. score 0.75). **On the X3 every change on the teach page takes
+2-8 s with several examples**: teach on the X7 and take the patterns over with *Download* / *Upload*.
+
+**Areas drawn 10 px off** (first try, boxes of the other picture): three batteries then gave "example 3 matches the combined pattern only weakly (0.62)"
+and 2 of 4 found. The warning on the page is to be taken seriously: draw the area again.
+
+**PLC start on the X3** (simulated camera, temporary pattern with a square and a triangle as views, deleted afterwards): `commands/detect` done,
+`result/view` = [2, 1], `view` / `viewName` in `result/json`, view names in `patterns/list`.
+
+**Camera**: the Basler (192.168.1.18) worked at 17:07 with 0.4.0 and was off the network after the update at 17:10: no answer to ping / ARP from the X7,
+not in *Discover* - not the app (it had closed the camera properly). Nothing was taught or detected with 0.5.0 and the live camera.
+
 ## Not tested yet
 
-* **0.4.0** (27): on the X3; two real parts close together (only rendered, 26).
+* **0.5.0** (28-31): with the live camera; other scenes than the sticks and batteries of 29 (both pictures show the same parts in the same places);
+  top and bottom of a part in real use; gray-value patterns and a reference point set by hand on a device; `result/view` read by a real PLC program.
+* **0.4.0** (27): two real parts close together (only rendered, 26).
 * **0.3.2** (22): configuration save / load, reboot, the test users kit-operate / kit-configure.
 * On the X7 (2026-12-11, 8): teach, detect, continuous, Data Layer, PlcCommand, roles view and configure. Not yet on
   the device: the teach editor in a browser by a user (mouse tools - only locally in `ui_scenario.py`), the live picture,

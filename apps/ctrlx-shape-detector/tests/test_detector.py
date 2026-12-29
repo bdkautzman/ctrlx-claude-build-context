@@ -75,6 +75,7 @@ class DetectorTest(unittest.TestCase):
         self.assertEqual(list(reg.get("result/pattern")), ["Square", "Square", "Triangle"])   # order: pattern
         self.assertEqual(list(reg.get("result/pattern-id")), [1, 1, 2])
         self.assertEqual(list(reg.get("result/mirrored")), [False] * 3)
+        self.assertEqual(list(reg.get("result/view")), [1] * 3)         # patterns with one view
         found = sorted(zip(reg.get("result/x"), reg.get("result/y"), reg.get("result/angle")))
         want = sorted(SCENE_B_SQUARES + [SCENE_B_TRIANGLE])
         for (x, y, a), (wx, wy, wa) in zip(found, want):

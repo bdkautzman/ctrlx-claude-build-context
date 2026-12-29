@@ -55,7 +55,8 @@ METHODS = (EDGE, GRAY)
 SAME, ANY = "same", "any"
 
 MIN_TOP_SIZE = 10          # px: the pattern's size at the top pyramid level (build_model)
-MIN_TOP_POINTS = 12        # model points at the top level
+MIN_TOP_POINTS = 20        # model points at the top level: with 12-15 a battery's place did not stand out from wood grain
+                           # and lettering, and it was missed even in its own teach picture (KNOWN-ISSUES 28)
 SEARCH_RATIO = 0.7         # edge threshold in searched images = this * the pattern's contrast. The pattern itself has
                            # only edges >= its contrast, so none of them drops out when a picture is a little weaker
                            # (pencil hatching: score 0.80 -> 0.98); lower finds more in the dark, but also finds
@@ -68,6 +69,9 @@ TOP_SPREAD_SIGMA = 1.0     # blur of the top level's direction field: tolerates 
 ANGLE_STEP_FACTOR = 1.5    # top level: angle step = factor / radius (rad)
 GREEDINESS = 0.7           # top-level threshold = minScore * self score * this
 PRUNE_RATIO = 0.75         # a candidate below minScore * the pattern's own score * this at a level is dropped
+GRAY_WINDOW_STEP = 15.0    # deg
+GRAY_PEAKS_FACTOR = 5      # gray method: this many times the places; their exact score then chooses the ...
+GRAY_CANDIDATES = 40       # ... candidates that are searched further
 TOP_PEAKS_MIN = 20         # places taken from the top level: at least this many,
 TOP_PEAKS_PER_RESULT = 6   # or this many per wanted result
 HYPS_PER_PEAK = 3          # distinct angles (scales, mirror) refined per place
@@ -79,6 +83,7 @@ SYMMETRY_MARGIN = 0.2      # ... and stands out this much from its score at unre
 ROUND_RATIO = 0.7          # round: every test angle reaches this share
 SYM_SHIFT = 2              # px: a rotated copy may move this much (hand-drawn shapes),
 SYM_ANGLE_TOL = 3          # deg: and turn this much
+GRAY_SYMMETRY_RATIO = 0.85  # gray method: ... and its gray values this well
 SYMMETRY_ORDERS = (8, 6, 5, 4, 3, 2)
 # angles >= 11 deg away from every multiple of 360/n (n = 2..8): a shape matching itself there is round (or, when
 # it matches there only half-way, a smooth blob - its baseline, which an n-fold peak has to stand out from)
@@ -91,6 +96,7 @@ BATCH_BYTES = 1_000_000    # and no array above this: from 1 MiB on every new on
 FIT_SAMPLES = 200_000      # image samples per call of the level-0 fit
 FIELD_BORDER = 8           # px of zeros around the unit gradient field (_scores_near reads whole 6 x 6 pixel blocks)
 NEAR = 2                   # px: local search +-2 on the lower levels
+ACCEPT_PX = 6.0            # px: edges this close to one the examples share belong to it (build_model accept)
 CROP_MARGIN = 32           # px around the teach rectangle kept with the pattern
 ICP_ITERATIONS = 10
 GN_ITERATIONS = 12
@@ -296,12 +302,14 @@ def _subsample(n, limit, seed=7):
 
 
 def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contrast=None, polarity=SAME,
-                max_levels=None):
+                max_levels=None, accept=None, symmetry=True):
     """Teach a pattern.
 
     crop: uint8 gray image holding the part; rect: (cx, cy, w, h, angle) of the teach rectangle in crop pixels;
     care: uint8 mask of the crop (0 = ignore) or None; contrast: edge threshold, None = automatic;
-    search_contrast: None = SEARCH_RATIO * contrast. Raises ValueError when the rectangle holds too little structure."""
+    search_contrast: None = SEARCH_RATIO * contrast. accept: (dg, db), for every crop pixel the distance to the nearest
+    edge to use and to the nearest one to leave out (views.py: edges the examples of a pattern share); symmetry: False
+    skips its detection. Raises ValueError when the rectangle holds too little structure."""
     cv2, np = _cv()
     if crop.ndim != 2:
         raise ValueError("teach image must be gray")
@@ -311,6 +319,8 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
     H, W = crop.shape
     if care is None:
         care = np.full((H, W), 255, np.uint8)
+    if accept is not None:
+        care = np.where((accept[0] <= accept[1]) & (accept[0] < ACCEPT_PX), care, 0).astype(np.uint8)
     warnings = []
 
     # level 0 gradients and edge points
@@ -335,7 +345,12 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
         ys, xs = np.nonzero(edges)
         f = 2.0 ** level
         rect_l = (cx / f, cy / f, w / f, h / f, angle)
-        keep = _inside_rect(xs, ys, rect_l, 1.0) & (care_pyr[level][ys, xs] > 127)
+        keep = _inside_rect(xs, ys, rect_l, 1.0)
+        if accept is None or level == 0:
+            keep &= care_pyr[level][ys, xs] > 127
+        else:                          # the band around the edges to use is thinner than a pixel of the upper levels
+            y0, x0 = np.minimum((ys * f).astype(int), H - 1), np.minimum((xs * f).astype(int), W - 1)
+            keep &= (accept[0][y0, x0] <= accept[1][y0, x0]) & (accept[0][y0, x0] < ACCEPT_PX + 2 * f)
         xs, ys = xs[keep], ys[keep]
         gxs, gys = gx[ys, xs], gy[ys, xs]
         m = np.hypot(gxs, gys)
@@ -445,11 +460,14 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
         f = 2.0 ** lv.level
         lv.self_score = max(1e-3, float(_scores(model, pyr_fields, li, [(ref[0] / f, ref[1] / f, angle, 1.0,
                                                                          False)])[0, 0]))
-    # symmetry always from the edges (gray-value correlation is too tolerant: a filled square scores half at 45 deg)
-    if len(xs0) >= 8:
+    # symmetry from the edges (gray-value correlation is too tolerant: a filled square scores half at 45 deg); a gray
+    # pattern's gray values must agree (a symmetric outline with lettering is not symmetric)
+    if symmetry and len(xs0) >= 8:
         idx = _subsample(len(xs0), 600)
         probe = Level(0, frame(xs0[idx], ys0[idx], 0), np.stack([ux0[idx], uy0[idx]], axis=1) @ to_frame.T)
         model.symmetry_auto, model.symmetry_scores = _detect_symmetry(model, pyr_fields, ref, probe)
+        if method == GRAY and model.symmetry_auto != 1:
+            model.symmetry_auto = _gray_symmetry(model, pyr_fields, ref, model.symmetry_auto)
     if model.num_levels == 1:
         model.warnings.append("small pattern: no coarse search level (slower search)")
     log.debug("Model %s: levels %d, points %s, contrast %.1f, symmetry %d, top self %.3f", method,
@@ -590,23 +608,24 @@ def _scores(model, fields, level_idx, poses, reach=0):
         else:                                           # normalized cross-correlation of the gray values
             t = lv.vals - lv.vals.mean()
             tn = math.sqrt(float((t * t).sum())) or 1.0
-            v = _sample_offsets(fields.gray(lv.level), qx, qy, reach)
+            img = fields.gray(lv.level)                 # outside the image: its mean gray, as in _top_maps
+            v = _sample_offsets(img, qx, qy, reach, float(img.mean()))
             v = v - v.mean(axis=2, keepdims=True)
             s = (v @ t.astype(np.float32)) / (tn * np.maximum(np.sqrt(np.einsum("ijk,ijk->ij", v, v)), 1e-6))
         out[q] = np.abs(s) if model.polarity == ANY else np.maximum(s, 0.0)
     return out
 
 
-def _sample_offsets(img, qx, qy, reach):
+def _sample_offsets(img, qx, qy, reach, outside=0.0):
     """Bilinear samples of an image at positions in 1/32 px (m, n), at every offset -> (m, offsets, n[, 2]);
-    0 outside."""
+    `outside` beyond its border."""
     cv2, np = _cv()
     offs = _offsets(reach)
     m, n = qx.shape
     pos = np.stack([qx >> 5, qy >> 5], axis=-1)[:, None] + offs[None, :, None]
     pos = np.clip(pos, -32768, 32767).astype(np.int16).reshape(m * len(offs), n, 2)
     frac = np.repeat((((qy & 31) << 5) | (qx & 31)).astype(np.uint16), len(offs), axis=0)
-    out = cv2.remap(img, pos, frac, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    out = cv2.remap(img, pos, frac, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=outside)
     return out.reshape((m, len(offs), n) + img.shape[2:])
 
 
@@ -643,6 +662,21 @@ def _self_top_score(model, fields, ref):
     y0, y1 = max(0, y - 1), min(smap.shape[0], y + 2)
     x0, x1 = max(0, x - 1), min(smap.shape[1], x + 2)
     return float(smap[y0:y1, x0:x1].max()) if y1 > y0 and x1 > x0 else 0.0
+
+
+def _gray_symmetry(model, fields, ref, order):
+    """The part of a symmetry found by the edges (order, 0 = round) that the gray values have too."""
+    def score(delta):
+        poses = [(ref[0], ref[1], model.rect_angle + delta + d, 1.0, False) for d in (-2.0, 0.0, 2.0)]
+        return float(_scores(model, fields, 0, poses, 2).max())
+
+    need = GRAY_SYMMETRY_RATIO * score(0.0)
+    if order == 0 and all(score(a) >= need for a in ROUND_TEST_ANGLES):
+        return 0
+    for n in sorted(SYMMETRY_ORDERS, reverse=True):
+        if (order == 0 or order % n == 0) and all(score(k * 360.0 / n) >= need for k in range(1, n // 2 + 1)):
+            return n
+    return 1
 
 
 def _detect_symmetry(model, fields, ref, probe_level):
@@ -724,6 +758,29 @@ def _top_kernels(model, hypotheses, ph, pw):
     return got
 
 
+def _gray_divisors(top, src, hypotheses, tnorm, wanted):
+    """Gray method: for every hypothesis the divisor of its correlation, from the image's standard deviation below the
+    pattern's own area (turned in steps of GRAY_WINDOW_STEP: a narrow part under a square window looks far too good)."""
+    cv2, np = _cv()
+    flat = src - src.mean()
+    done, out = {}, []
+    for angle, scale, mirrored in hypotheses:
+        turn = round(angle / GRAY_WINDOW_STEP) % round(180 / GRAY_WINDOW_STEP)
+        key = (turn, round(math.log(scale) / 0.1), mirrored)
+        if key not in done:
+            P, _ = _pose_points(top, turn * GRAY_WINDOW_STEP, scale, mirrored)
+            r = int(math.ceil(np.abs(P).max())) + 1
+            window = np.zeros((2 * r + 1, 2 * r + 1), np.float32)
+            xy = np.rint(P).astype(int) + r
+            window[xy[:, 1], xy[:, 0]] = 1.0
+            window /= window.sum()
+            mean, sq = (cv2.filter2D(a, cv2.CV_32F, window, borderType=cv2.BORDER_CONSTANT) for a in (flat, flat * flat))
+            # floor at the noise level (~2 gray levels): flat paper would otherwise divide by almost nothing
+            done[key] = (tnorm * math.sqrt(len(top.pts)) * np.sqrt(np.maximum(sq - mean * mean, 4.0)))[wanted]
+        out.append(done[key])
+    return out
+
+
 def _top_maps(model, fields, hypotheses, region):
     """Score maps (top level) for hypotheses [(angle, scale, mirrored)] -> ([maps], (ox, oy) of map pixel 0 in the
     top level image). region: (x0, y0, x1, y1) of top-level pixels whose scores are wanted, None = all."""
@@ -758,7 +815,7 @@ def _top_maps(model, fields, hypotheses, region):
             u = fields.unit(L, model.search_contrast, TOP_SPREAD_SIGMA)
             return spectrum(u[..., 0]), spectrum(u[..., 1])
         spec = fields.spectrum(("Z", L, round(model.search_contrast, 3), ph, pw, ox, oy), make_z)
-        divisor = None
+        divisors = [None] * len(hypotheses)
     else:
         src = img.astype(np.float32)
         # outside the image: its mean gray, which adds nothing to a zero-mean pattern's correlation (zeros would look
@@ -766,13 +823,7 @@ def _top_maps(model, fields, hypotheses, region):
         spec = fields.spectrum(("I", L, ph, pw, ox, oy), lambda: (spectrum(src, float(src.mean())),))
         t = top.vals - top.vals.mean()
         tnorm = math.sqrt(float((t * t).sum())) or 1.0
-        # local standard deviation of the image over the pattern's area (a square of the same area: the
-        # rotation-independent stand-in for the rotated pattern; exact NCC follows on the lower levels)
-        side = max(3, int(round(math.sqrt(n))) | 1)
-        mean = cv2.boxFilter(src, cv2.CV_32F, (side, side))
-        sq = cv2.boxFilter(src * src, cv2.CV_32F, (side, side))
-        # floor at the noise level (~2 gray levels): flat paper would otherwise divide by almost nothing
-        divisor = (tnorm * math.sqrt(n) * np.sqrt(np.maximum(sq - mean * mean, 4.0)))[y0:y1, x0:x1]
+        divisors = _gray_divisors(top, src, hypotheses, tnorm, (slice(y0, y1), slice(x0, x1)))
 
     def correlate(kernels):
         buf = getattr(_buffers, "arrays", None)                     # reused: fresh ones cost as much as the FFT
@@ -781,7 +832,7 @@ def _top_maps(model, fields, hypotheses, region):
         kern, kspec, total, part, corr = buf
         flat = kern.reshape(-1)
         maps = []
-        for used, *values in kernels:
+        for (used, *values), divisor in kernels:
             for i, image_spec in enumerate(spec):                   # edge: x and y part, gray: one
                 flat[used] = values[i]
                 cv2.dft(kern, dst=kspec)
@@ -794,12 +845,12 @@ def _top_maps(model, fields, hypotheses, region):
             if divisor is None:
                 smap = smap * np.float32(1.0 / n)
             else:
-                # the square window is only a stand-in for the rotated pattern: keep the result in NCC's range
+                # the window is turned in coarse steps only: keep the result in NCC's range
                 smap = np.clip(smap / divisor, -1.0, 1.0).astype(np.float32)
             maps.append(np.abs(smap) if model.polarity == ANY else smap)
         return maps
 
-    kernels = _top_kernels(model, hypotheses, ph, pw)
+    kernels = list(zip(_top_kernels(model, hypotheses, ph, pw), divisors))
     if len(kernels) > 1:
         half = (len(kernels) + 1) // 2
         first, second = _workers().map(correlate, (kernels[:half], kernels[half:]))
@@ -833,6 +884,7 @@ class Match:
     mirrored: bool
     score: float
     detail: dict = field(default_factory=dict)
+    view: int = 1               # number of the pattern's view it was found with (views.py)
 
 
 def _angles(lo, hi, step):
@@ -918,7 +970,8 @@ def find(model, gray, params, fields=None, timings=None):
     dil = cv2.dilate(best, cv2.getStructuringElement(cv2.MORPH_RECT, (nms, nms)))
     peaks = np.argwhere((best >= dil) & (best >= thr))
     peaks = sorted(((float(best[y, x]), int(x), int(y)) for y, x in peaks), reverse=True)
-    peaks = peaks[:max(TOP_PEAKS_MIN, TOP_PEAKS_PER_RESULT * params.max_count)]
+    peaks = peaks[:max(TOP_PEAKS_MIN, TOP_PEAKS_PER_RESULT * params.max_count)
+                  * (GRAY_PEAKS_FACTOR if model.method == GRAY else 1)]
 
     # pass 2: per place, the few best distinct hypotheses (a shape that is nearly symmetric at the coarse level
     # scores almost the same at the wrong angle - the fine levels decide)
@@ -952,6 +1005,12 @@ def find(model, gray, params, fields=None, timings=None):
                 continue
             chosen.append(int(h))
         cand.extend((float(values[k, h]), x, y, h) for h in chosen)
+    if model.method == GRAY and cand:
+        # the top level's gray score is an estimate (_gray_divisors): the exact correlation chooses
+        exact = _scores(model, fields, model.num_levels - 1,
+                        [(float(x + ox), float(y + oy)) + hyps[h] for _, x, y, h in cand], 1).max(axis=1)
+        ranked = sorted(zip(exact.tolist(), cand), key=lambda c: -c[0])
+        cand = [(sc, x, y, h) for sc, (_, x, y, h) in ranked if sc >= thr][:max(GRAY_CANDIDATES, 2 * params.max_count)]
     t_top = time.monotonic()
 
     # refine down the pyramid; candidates far below the pattern's own score at a level are dropped there

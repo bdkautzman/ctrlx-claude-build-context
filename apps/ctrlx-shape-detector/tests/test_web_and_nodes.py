@@ -318,11 +318,11 @@ class PlcCommandTest(unittest.TestCase):
         reg = NodeRegistry(config.DATALAYER_ROOT, build_node_specs(settings, "1.0.0"))
         types = {n: reg.spec(n).vtype for n in ("result/x", "result/y", "result/angle", "result/score",
                                                  "result/scale", "result/pattern-id", "result/pattern",
-                                                 "result/mirrored", "result/count", "result/sequence")}
+                                                 "result/mirrored", "result/view", "result/count", "result/sequence")}
         self.assertEqual(types, {"result/x": "array-of-float32", "result/y": "array-of-float32",
                                  "result/angle": "array-of-float32", "result/score": "array-of-float32",
                                  "result/scale": "array-of-float32", "result/pattern-id": "array-of-int32",
-                                 "result/pattern": "array-of-string", "result/mirrored": "array-of-bool8",
+                                 "result/pattern": "array-of-string", "result/mirrored": "array-of-bool8", "result/view": "array-of-int32",
                                  "result/count": "uint32", "result/sequence": "uint32"})
         writable = sorted(n for n in reg.snapshot() if reg.spec(n).writable)
         self.assertEqual(writable, ["commands/detect/execute", "commands/detect/patterns", "continuous"])

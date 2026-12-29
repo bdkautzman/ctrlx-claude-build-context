@@ -16,7 +16,7 @@ square (and one typed in for the triangle), a mask stroke, Test, Save - then Det
 poses are known: tests/data/README.md). Reader/operator: prepare() teaches the same two patterns through the API.
 Steps (local admin): detect without patterns (error), teach two patterns (the list of what is drawn: a second stroke
 selected there and removed with Delete; zoom with the mouse wheel, the rectangle moved while zoomed; the triangle in
-its own color), polygon and circle areas (drawn, Delete), choose the patterns (check boxes), detect, the result
+its own color), polygon and circle areas (drawn, Delete), several examples and views on a real picture, choose the patterns (check boxes), detect, the result
 table (a row shows only its object, sorting, the edit pen), the pattern table (columns, sorting), the history (pin an
 older result, back to the newest, sorting), the live picture, continuous detection, edit a pattern, the settings
 drawer (Discover lists the fake camera, an invalid value is rejected), download and upload of the patterns,
@@ -37,6 +37,8 @@ TOKEN_KEY = SNAP + ".token"
 IDM_PATH = "/identity-manager/api/v2/auth/token"
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 SCENE_A, SCENE_B = os.path.join(DATA, "scene-a.png"), os.path.join(DATA, "scene-b.png")
+PARTS = os.path.join(DATA, "camera-x7-parts.png")           # 3 USB sticks (the last one on its other side), 4 batteries
+STICKS = ((319, 54, 184, 74, 9.5), (316, 296, 184, 74, -20.5), (527, 223, 184, 74, -71))    # tests/helpers.py PART_BOXES
 # the identity manager, simulated in the browser (page.route): the device's test users plus one without a scope of
 # this app; the password is "secret-<user>" (a text that must never show up in the page's storage)
 IDM_USERS = {"kit-view": [SNAP + ".web.all.r"], "kit-operate": [SNAP + ".web.operate.x"],
@@ -213,6 +215,7 @@ def run(ui):
     page.locator("#zoom-label", has_text="100 %").wait_for()
     page.click("#btn-pattern-test")
     page.locator("#model-info", has_text="Test: 1 found").wait_for()
+    assert "Referencex 150" in page.locator("#model-info dl").text_content(), page.locator("#model-info dl").text_content()
     ui.shot("teach")
     page.click("#btn-pattern-save")
     page.locator("#editor").wait_for(state="hidden")
@@ -243,6 +246,7 @@ def run(ui):
     assert page.locator("#library-body input[type=checkbox]:checked").count() == 2
     page.locator("#selection-note", has_text="all patterns").wait_for()
     shapes(ui)
+    examples(ui)
     pattern_table(ui)
     ui.shot("patterns")
 
@@ -425,6 +429,81 @@ def shapes(ui):
     page.click("#btn-editor-close")
     page.click("#confirm-ok")                                      # discard
     page.locator("#editor").wait_for(state="hidden")
+
+
+def examples(ui):
+    """A pattern with several examples and views on a real picture: two sticks combined, the third - it lies on its other
+    side - as a view of its own; test, save, edit (everything comes back), remove an example, delete the pattern."""
+    page = ui.page
+    page.click("#btn-new-pattern")
+    page.set_input_files("#teach-file", PARTS)
+    page.locator("#teach-img:not([hidden])").wait_for()
+    chips = page.locator("#examples .chip")
+    add = page.locator("#examples button[data-add-example='0']")
+    assert chips.count() == 1 and add.is_disabled() and page.locator("#btn-add-view").is_disabled()
+
+    def type_area(values):
+        for fid, v in zip(("#r-x", "#r-y", "#r-w", "#r-h", "#r-a"), values):
+            page.fill(fid, str(v))
+            page.press(fid, "Tab")
+        page.wait_for_function("() => document.getElementById('pattern-state').textContent === ''")
+    type_area(STICKS[0])
+    page.locator("#teach-overlay path.teach-edges").wait_for()
+    assert page.locator("#agreement-field").is_hidden() and page.locator("#teach-overlay .teach-tag").count() == 0
+    # the second example: drawn with the mouse beside the first one, then set exactly
+    add.click()
+    page.locator("#examples .chip.active.chip-new", has_text="2").wait_for()
+    drag(page, page.locator("#teach-overlay"), [(225, 240), (410, 355)])
+    assert [round(float(page.input_value(i))) for i in ("#r-w", "#r-h")] == [185, 115]
+    type_area(STICKS[1])
+    page.locator("#model-info", has_text="matches the combined pattern").wait_for()
+    page.locator("#teach-overlay path.teach-dropped").first.wait_for()          # the lettering
+    page.locator("#teach-info", has_text="edges left out").wait_for()
+    assert page.locator("#agreement-field").is_visible() and page.locator("#area-legend").text_content() == "Area of example 2"
+    # another view: the third stick
+    page.click("#btn-add-view")
+    type_area(STICKS[2])
+    page.locator("#model-info", has_text="lined up by its outline").wait_for()
+    names = page.locator("#examples .view-name")
+    for i, name in enumerate(("Front", "Back")):
+        names.nth(i).fill(name)
+        page.keyboard.press("Tab")
+    assert page.locator("#teach-overlay .teach-tag").all_text_contents() == ["Front 1", "Front 2", "Back 1"]
+    assert page.locator("#teach-overlay path.teach-arrow").count() == 3
+    # a click on another example makes it the active one; the reference point set on it
+    drag(page, page.locator("#teach-overlay"), [(319, 54)])
+    page.locator("#area-legend", has_text="Front, example 1").wait_for()
+    page.click("#tool-ref")
+    drag(page, page.locator("#teach-overlay"), [(270, 46)])
+    page.locator("#drawing-list li", has_text="Reference point at 270, 46").wait_for()
+    page.locator("#model-info", has_text="set by hand").wait_for()
+    page.click("#tool-rect")
+    page.fill("#p-name", "Stick")
+    page.click("#btn-pattern-test")
+    page.locator("#model-info", has_text="Test: 3 found").wait_for()
+    assert sorted(page.locator(".test-table tbody td:last-child").all_text_contents()) == ["Back", "Front", "Front"]
+    ui.shot("teach-examples")
+    page.click("#btn-pattern-save")
+    page.locator("#editor").wait_for(state="hidden")
+    row = page.locator("#library-body tr", has_text="Stick")
+    assert "2 views · 3 examples" in row.text_content(), row.text_content()
+    # edited: examples, names and the point come back; without the last example of a view the view is gone
+    row.get_by_role("button", name="Edit").click()
+    page.locator("#drawing-list li", has_text="Reference point at 270, 46").wait_for()
+    page.locator("#teach-overlay .teach-tag").nth(2).wait_for()
+    assert [names.nth(i).input_value() for i in (0, 1)] == ["Front", "Back"]
+    page.locator("#examples .chip").nth(2).click()
+    page.locator("#area-legend", has_text="Back, example 1").wait_for()
+    page.click("#examples .chip-del")
+    names.first.wait_for(state="detached")
+    assert chips.count() == 2 and page.locator("#area-legend").text_content().startswith("Area of example")
+    page.locator("#model-info", has_text="matches the combined pattern").wait_for()
+    page.click("#btn-editor-close")
+    page.click("#confirm-ok")
+    page.locator("#editor").wait_for(state="hidden")
+    row.get_by_role("button", name="Delete Stick").click()
+    page.click("#confirm-ok")
+    row.wait_for(state="detached")
 
 
 def pattern_table(ui):

@@ -5,6 +5,12 @@
                                             matcher.CROP_MARGIN around it): the model is built from it
                             /teach.jpg      the whole teach image (shown when editing; re-teaching pastes template.png
                                             back into it, so the pattern's own pixels stay lossless)
+                            /template-<n>.png, teach-<n>.jpg   the same of further examples (n = 2, 3, ...)
+
+A pattern has one or more examples (one drawn area each) in one or more views (views.py). The first example is the
+pattern's own geometry (rect, shape, polygon, mask, ref + template.png + teach.jpg) and belongs to view 1, exactly as
+in a pattern with one example - so versions before 0.5.0 still read the file and use that example. "examples" lists the
+others with their view; examples from the same picture share its teach-<n>.jpg (teach.examples[].image).
 
 Pattern ids are numbers 1..MAX_ID (the Data Layer reports them in result/pattern-id, settings detection.patterns lists
 them). Files are written only when a user saves or deletes a pattern - never cyclically (flash). A folder is written
@@ -39,7 +45,7 @@ import shutil
 import threading
 import time
 
-from app import imaging, matcher
+from app import imaging, matcher, views
 
 log = logging.getLogger("patterns")
 
@@ -51,15 +57,22 @@ MAX_STROKES = 400
 MAX_STROKE_POINTS = 20000          # all strokes together
 OUTLINE_POINTS = 160               # pattern-frame points kept in pattern.json for drawing found objects
 TEACH_JPEG_QUALITY = 92
-TEACH_SLOTS = 4
+TEACH_SLOTS = 16                   # teach images in RAM, at most ...
+TEACH_BYTES = 64_000_000           # ... this much together (the newest TEACH_KEEP always)
+TEACH_KEEP = 4
 TEACH_TTL_S = 3600.0
 MIN_RECT = 8.0
+MAX_EXAMPLES = 16                  # of all views together
+MAX_VIEWS = 6
+VIEW_NAME_RE = re.compile(r"[^,;\x00-\x1f]{0,32}")
 SHAPES = ("rect", "circle", "polygon")
 MAX_POLYGON = 64
 CIRCLE_POINTS = 72                 # the circle as a polygon (mask, outline for drawing)
+TEMPLATE_RE = re.compile(r"template(-\d+)?\.png")
+FILE_RE = re.compile(r"(template(-\d+)?\.png|teach(-\d+)?\.jpg)")
 COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}")
 EXPORT_FORMAT = "ctrlx-shape-detector.patterns"
-EXPORT_VERSION = 1
+EXPORT_VERSION = 2                 # 1: only patterns with one example (still written as 1, for older versions)
 
 # The pattern parameters, their defaults and limits (normalize()). Geometry is in teach-image pixels.
 DEFAULTS = {
@@ -80,9 +93,14 @@ DEFAULTS = {
     "minScore": 0.7,
     "maxCount": 10,
     "symmetry": -1,                    # -1 automatic (taught), 0 round, 1 none, 2..8 n-fold
+    "ref": None,                       # [x, y] in the teach image: the reference point set by hand; None = automatic
+    "examples": [],                    # further examples: {"view": 1.., "rect", "shape", "polygon", "mask", "ref"}
+    "views": [{"name": "", "align": views.AUTO}],    # per view its name and how it is lined up with view 1 (views.py)
+    "agreement": views.BEST,           # which edges the examples of a view keep: auto, most, all (views.py)
 }
-MODEL_KEYS = ("method", "rect", "mask", "contrast", "polarity", "shape", "polygon")
-GEOMETRY_KEYS = ("rect", "mask", "shape", "polygon")
+MODEL_KEYS = ("method", "rect", "mask", "contrast", "polarity", "shape", "polygon", "ref", "examples", "views", "agreement")
+GEOMETRY_KEYS = ("rect", "mask", "shape", "polygon", "ref", "examples")
+EXAMPLE_KEYS = ("rect", "shape", "polygon", "mask", "ref")
 SYMMETRY_CHOICES = (-1, 0, 1, 2, 3, 4, 5, 6, 8)
 
 
@@ -135,26 +153,15 @@ def normalize(doc, partial_base=None):
         errors.append("method: one of {}".format(", ".join(matcher.METHODS)))
     if out["polarity"] not in (matcher.SAME, matcher.ANY):
         errors.append("polarity: same or any")
-    if out["rect"] is None:
-        errors.append("rect: draw the pattern rectangle")
-    else:
-        rect = _box(out["rect"], "rect", errors, extra=("angle",))
-        if rect and (rect["width"] < MIN_RECT or rect["height"] < MIN_RECT):
-            errors.append("rect: at least {0:.0f} x {0:.0f} pixels".format(MIN_RECT))
-        out["rect"] = rect
+    _geometry(out, "", errors)
+    _examples(out, errors)
+    if out["agreement"] not in views.AGREEMENTS:
+        errors.append("agreement: one of {}".format(", ".join(views.AGREEMENTS)))
     if out["searchRegion"] is not None:
         region = _box(out["searchRegion"], "searchRegion", errors)
         if region and (region["width"] < 1 or region["height"] < 1):
             errors.append("searchRegion: at least 1 x 1 pixels")
         out["searchRegion"] = region
-    out["mask"] = _strokes(out["mask"], errors)
-    if out["shape"] not in SHAPES:
-        errors.append("shape: one of {}".format(", ".join(SHAPES)))
-    out["polygon"] = _polygon(out["polygon"], errors)
-    if out["shape"] == "polygon" and len(out["polygon"]) < 3:
-        errors.append("polygon: at least 3 points")
-    if out["shape"] != "polygon":
-        out["polygon"] = []
     if not isinstance(out["color"], str) or (out["color"] and not COLOR_RE.fullmatch(out["color"])):
         errors.append("color: \"#rrggbb\" or \"\" (automatic)")
     else:
@@ -185,13 +192,91 @@ def normalize(doc, partial_base=None):
     return out, errors
 
 
-def _strokes(value, errors):
+def _geometry(out, where, errors):
+    """Check one example's drawing in place: rect, shape, polygon, mask, ref. where: "" or "examples[1]."."""
+    if out["rect"] is None:
+        errors.append(where + "rect: draw the pattern rectangle")
+    else:
+        rect = _box(out["rect"], where + "rect", errors, extra=("angle",))
+        if rect and (rect["width"] < MIN_RECT or rect["height"] < MIN_RECT):
+            errors.append("{1}rect: at least {0:.0f} x {0:.0f} pixels".format(MIN_RECT, where))
+        out["rect"] = rect
+    out["mask"] = _strokes(out["mask"], errors, where)
+    if out["shape"] not in SHAPES:
+        errors.append("{}shape: one of {}".format(where, ", ".join(SHAPES)))
+    out["polygon"] = _polygon(out["polygon"], errors, where)
+    if out["shape"] == "polygon" and len(out["polygon"]) < 3:
+        errors.append(where + "polygon: at least 3 points")
+    if out["shape"] != "polygon":
+        out["polygon"] = []
+    ref = out["ref"]
+    if ref is not None:
+        if not isinstance(ref, (list, tuple)) or len(ref) != 2:
+            errors.append(where + "ref: [x, y] or null")
+        else:
+            out["ref"] = [_num(v, where + "ref", -1e5, 1e5, errors) for v in ref]
+
+
+def _examples(out, errors):
+    """Check the further examples and the views in place."""
+    listed = out["views"]
+    if not isinstance(listed, list) or not 1 <= len(listed) <= MAX_VIEWS:
+        errors.append("views: a list of 1 to {} views".format(MAX_VIEWS))
+        listed = [{}]
+    clean = []
+    for i, v in enumerate(listed):
+        name = v.get("name", "") if isinstance(v, dict) else None
+        align = v.get("align", views.AUTO) if isinstance(v, dict) else None
+        if not isinstance(name, str) or not VIEW_NAME_RE.fullmatch(name.strip()):
+            errors.append("views[{}].name: at most 32 characters, no comma or semicolon".format(i))
+            name = ""
+        if align not in views.ALIGNS:
+            errors.append("views[{}].align: one of {}".format(i, ", ".join(views.ALIGNS)))
+        clean.append({"name": name.strip(), "align": align})
+    out["views"] = clean
+    if not isinstance(out["examples"], list) or len(out["examples"]) >= MAX_EXAMPLES:
+        errors.append("examples: a list, at most {} examples with the first one".format(MAX_EXAMPLES))
+        out["examples"] = []
+    examples = []
+    for i, e in enumerate(out["examples"]):
+        where = "examples[{}].".format(i)
+        if not isinstance(e, dict):
+            errors.append(where[:-1] + ": an object is needed")
+            continue
+        ex = {k: copy.deepcopy(e.get(k, DEFAULTS[k])) for k in EXAMPLE_KEYS}
+        _geometry(ex, where, errors)
+        view = e.get("view", 1)
+        if isinstance(view, bool) or not isinstance(view, int) or not 1 <= view <= len(clean):
+            errors.append("{}view: 1 .. {}".format(where, len(clean)))
+            view = 1
+        ex["view"] = view
+        examples.append(ex)
+    out["examples"] = examples
+    empty = set(range(2, len(clean) + 1)) - {e["view"] for e in examples}
+    if empty:
+        errors.append("views: view {} has no example".format(min(empty)))
+
+
+def example_list(params):
+    """All examples of a pattern: the first one (the pattern's own geometry, view 1) and the others."""
+    return [dict({k: params[k] for k in EXAMPLE_KEYS}, view=1)] + list(params["examples"])
+
+
+def view_label(params, number):
+    """The name of a view for results: its own or "View 2"; "" for a pattern with one view."""
+    listed = params.get("views") or []
+    if len(listed) < 2 or not 1 <= number <= len(listed):
+        return ""
+    return listed[number - 1]["name"] or "View {}".format(number)
+
+
+def _strokes(value, errors, prefix=""):
     if not isinstance(value, list) or len(value) > MAX_STROKES:
-        errors.append("mask: a list of at most {} strokes".format(MAX_STROKES))
+        errors.append(prefix + "mask: a list of at most {} strokes".format(MAX_STROKES))
         return []
     out, total = [], 0
     for i, s in enumerate(value):
-        where = "mask[{}]".format(i)
+        where = "{}mask[{}]".format(prefix, i)
         if not isinstance(s, dict) or s.get("mode") not in ("ignore", "keep") or not isinstance(s.get("points"), list):
             errors.append(where + ": {\"mode\": \"ignore\"|\"keep\", \"size\", \"points\": [[x, y], ...]}")
             continue
@@ -208,20 +293,20 @@ def _strokes(value, errors):
         if size is not None and pts:
             out.append({"mode": s["mode"], "size": size, "points": pts})
     if total > MAX_STROKE_POINTS:
-        errors.append("mask: at most {} points in all strokes".format(MAX_STROKE_POINTS))
+        errors.append(prefix + "mask: at most {} points in all strokes".format(MAX_STROKE_POINTS))
     return out
 
 
-def _polygon(value, errors):
+def _polygon(value, errors, where=""):
     if not isinstance(value, list) or len(value) > MAX_POLYGON:
-        errors.append("polygon: a list of at most {} points".format(MAX_POLYGON))
+        errors.append(where + "polygon: a list of at most {} points".format(MAX_POLYGON))
         return []
     pts = []
     for p in value:
         if (not isinstance(p, (list, tuple)) or len(p) != 2
                 or any(isinstance(c, bool) or not isinstance(c, (int, float)) or not math.isfinite(c) or abs(c) > 1e5
                        for c in p)):
-            errors.append("polygon: points are [u, v] numbers")
+            errors.append(where + "polygon: points are [u, v] numbers")
             return []
         pts.append([round(float(p[0]), 2), round(float(p[1]), 2)])
     return pts
@@ -279,47 +364,96 @@ def care_mask(strokes, box, shape, rect=None, area=None):
     return mask
 
 
-def build(gray, params):
-    """Teach: the model of `params` (normalized) from the full teach image -> (model, crop, box). PatternError."""
+def crop_of(gray, example):
+    """The part of a teach image kept with an example -> (crop, box)."""
     h, w = gray.shape[:2]
-    rect = params["rect"]
-    box = crop_box(rect, w, h)
+    box = crop_box(example["rect"], w, h)
     x, y, bw, bh = box
-    crop = gray[y:y + bh, x:x + bw]
-    return _build_from_crop(crop, box, params), crop, box
+    return gray[y:y + bh, x:x + bw], box
 
 
-def _build_from_crop(crop, box, params):
-    rect = params["rect"]
-    local = (rect["x"] - box[0], rect["y"] - box[1], rect["width"], rect["height"], rect["angle"])
+def teach(crops, params):
+    """The pattern ready to search from its examples' [(crop, box)] (order of example_list()) -> views.Taught.
+    PatternError."""
+    groups = [[] for _ in params["views"]]
+    for ex, (crop, box) in zip(example_list(params), crops):
+        r, ref = ex["rect"], ex["ref"]
+        groups[ex["view"] - 1].append(views.Example(
+            crop, (r["x"] - box[0], r["y"] - box[1], r["width"], r["height"], r["angle"]),
+            care_mask(ex["mask"], box, crop.shape, r, area_points(ex)),
+            (ref[0] - box[0], ref[1] - box[1]) if ref else None))
     try:
-        care = care_mask(params["mask"], box, crop.shape, rect, area_points(params))
-        return matcher.build_model(crop, local, care=care,
-                                   method=params["method"], contrast=params["contrast"] or None,
-                                   polarity=params["polarity"])
+        return views.teach(groups, method=params["method"], contrast=params["contrast"] or None,
+                           polarity=params["polarity"], agreement=params["agreement"],
+                           aligns=[v["align"] for v in params["views"]], names=[v["name"] for v in params["views"]])
     except ValueError as exc:
         raise PatternError(str(exc))
 
 
-def taught_info(model, box, params=None):
-    """What pattern.json keeps about the built model (shown in the UI, outline for drawing found objects; area: the
-    circle or polygon in the pattern frame, drawn instead of the box)."""
+def build(gray, params):
+    """Teach a pattern with one example: its model from the full teach image -> (model, crop, box). PatternError."""
+    crop, box = crop_of(gray, params)
+    return teach([(crop, box)], params).views[0].model, crop, box
+
+
+def view_indices(params):
+    """Per view the indices of its examples in example_list()."""
+    out = [[] for _ in params["views"]]
+    for i, ex in enumerate(example_list(params)):
+        out[ex["view"] - 1].append(i)
+    return out
+
+
+def taught_info(model, box, params=None, view=None):
+    """What pattern.json keeps about a built model (shown in the UI, outline for drawing found objects; area: the circle
+    or polygon, drawn instead of the box). view: the views.View of the model; its points are then in the frame of the
+    reported point and direction. box: of the example the model is taken from; params: that example's drawing."""
     np = matcher._cv()[1]
+    to_report = view.to_report if view is not None else lambda pts: np.asarray(pts, np.float64).reshape(-1, 2)
     ref = (box[0] + model.ref_in_crop[0], box[1] + model.ref_in_crop[1])
+    if view is not None and not view.plain:
+        x, y, angle = view.reported_pose(ref[0], ref[1], model.rect_angle)
+        ref = (x, y)
     outline = model.outline
     if outline is not None and len(outline) > OUTLINE_POINTS:
         outline = outline[np.linspace(0, len(outline) - 1, OUTLINE_POINTS).astype(int)]
     info = model.summary()
+    if view is not None and not view.plain:
+        info["rectAngle"] = round(angle, 3)
     info.update(
         ref=[round(ref[0], 3), round(ref[1], 3)],
-        box=[[round(float(a), 2), round(float(b), 2)] for a, b in model.rect_frame_corners()],
-        outline=[[round(float(a), 1), round(float(b), 1)] for a, b in (outline if outline is not None else [])],
+        box=[[round(float(a), 2), round(float(b), 2)] for a, b in to_report(model.rect_frame_corners())],
+        outline=[[round(float(a), 1), round(float(b), 1)]
+                 for a, b in (to_report(outline) if outline is not None and len(outline) else [])],
     )
     area = area_points(params) if params else None
     if area:
         cx, cy = model.rect_offset
-        info["area"] = [[round(cx + u, 2), round(cy + v, 2)] for u, v in area]
+        info["area"] = [[round(float(u), 2), round(float(v), 2)]
+                        for u, v in to_report([[cx + u, cy + v] for u, v in area])]
     return info
+
+
+def taught_doc(taught, boxes, params):
+    """taught_info() of a whole pattern: view 1's, with symmetryDetected of all views together, plus - for a pattern with
+    several examples or views - "views": [the same per view, name, master, scores, linked]."""
+    examples = example_list(params)
+    infos = []
+    for number, (view, members) in enumerate(zip(taught.views, view_indices(params)), 1):
+        master = members[view.master]
+        info = taught_info(view.model, boxes[master], examples[master], view)
+        info["warnings"] = list(view.warnings)
+        info.update(name=view_label(params, number), master=master + 1, linked=view.linked,
+                    examples=[{"example": i + 1, "score": s if p is not None else None}
+                              for i, s, p in zip(members, view.scores, view.poses)])
+        infos.append(info)
+    if len(examples) == 1:
+        return {k: v for k, v in infos[0].items() if k not in ("name", "master", "linked", "examples")}
+    doc = copy.deepcopy({k: v for k, v in infos[0].items() if k not in ("name", "master", "linked", "examples")})
+    doc["symmetryDetected"] = taught.symmetry_auto
+    doc["warnings"] = [("{}: {}".format(i["name"], w) if i["name"] else w) for i in infos for w in i["warnings"]]
+    doc["views"] = infos
+    return doc
 
 
 def effective_symmetry(params, model_or_info):
@@ -343,6 +477,35 @@ def search_params(params, symmetry, max_count=None):
 
 def _now_iso():
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def template_name(number):
+    """The file of example `number` (1 = the first)."""
+    return "template.png" if number == 1 else "template-{}.png".format(number)
+
+
+def teach_name(number):
+    return "teach.jpg" if number == 1 else "teach-{}.jpg".format(number)
+
+
+def teach_infos(doc):
+    """Per example of a pattern.json: {"image" (number of its teach image), "width", "height", "crop", "source"}."""
+    t = doc.get("teach") if isinstance(doc.get("teach"), dict) else {}
+    out = []
+    for i, e in enumerate([t] + list(t.get("examples") or [])[:len(doc.get("examples") or [])]):
+        c = e.get("crop") if isinstance(e, dict) and isinstance(e.get("crop"), dict) else {}
+        out.append({"image": 1 if i == 0 else int(e.get("image") or 1), "width": int(e.get("width") or 0),
+                    "height": int(e.get("height") or 0), "crop": {"x": int(c.get("x", 0)), "y": int(c.get("y", 0))},
+                    "source": e.get("source") or ""})
+    return out
+
+
+def teach_doc(infos):
+    """The reverse: "teach" of a pattern.json (the first example's as before 0.5.0, the others under "examples")."""
+    doc = {k: v for k, v in infos[0].items() if k != "image"}
+    if len(infos) > 1:
+        doc["examples"] = infos[1:]
+    return doc
 
 
 class Pattern:
@@ -371,7 +534,8 @@ class Pattern:
     def listing(self):
         """For GET /patterns (view): everything to list and draw it."""
         out = {k: copy.deepcopy(v) for k, v in self.doc.items() if k not in ("mask",)}
-        out["maskStrokes"] = len(self.doc.get("mask") or [])
+        out["maskStrokes"] = sum(len(e["mask"]) for e in example_list(self.doc))
+        out["examples"] = [{k: v for k, v in e.items() if k != "mask"} for e in out["examples"]]
         out["symmetryUsed"] = self.symmetry()
         out["error"] = self.error
         return out
@@ -399,7 +563,11 @@ class PatternLibrary:
         for e in entries:
             if not e.is_dir() or not e.name.isdigit():
                 continue
-            for f in ("pattern.json", "template.png"):
+            try:
+                names = sorted(n for n in os.listdir(e.path) if TEMPLATE_RE.fullmatch(n) and n != "template.png")
+            except OSError:
+                names = []
+            for f in ["pattern.json", "template.png"] + names:
                 try:
                     st = os.stat(os.path.join(e.path, f))
                     sig.append((e.name, f, st.st_mtime_ns, st.st_size))
@@ -439,9 +607,11 @@ class PatternLibrary:
         return True
 
     def summary(self):
-        """[{id, name, method, symmetry}] - the Data Layer node patterns/list."""
+        """[{id, name, method, symmetry[, views]}] - the Data Layer node patterns/list."""
         with self._lock:
-            return [{"id": p.id, "name": p.name, "method": p.doc["method"], "symmetry": p.symmetry()}
+            return [dict({"id": p.id, "name": p.name, "method": p.doc["method"], "symmetry": p.symmetry()},
+                         **({"views": [view_label(p.doc, n + 1) for n in range(len(p.doc["views"]))]}
+                            if len(p.doc["views"]) > 1 else {}))
                     for _pid, p in sorted(self._patterns.items())]
 
     def _read(self, pid):
@@ -450,9 +620,11 @@ class PatternLibrary:
             with open(os.path.join(folder, "pattern.json"), "rb") as f:
                 raw = f.read()
             doc = json.loads(raw.decode("utf-8"))
-            with open(os.path.join(folder, "template.png"), "rb") as f:
-                template_hash = hashlib.sha1(f.read()).hexdigest()
-        except (OSError, ValueError, UnicodeError) as exc:
+            template_hash = ""
+            for n in range(1, 2 + len(doc.get("examples") or [])):
+                with open(os.path.join(folder, template_name(n)), "rb") as f:
+                    template_hash += hashlib.sha1(f.read()).hexdigest()
+        except (OSError, ValueError, TypeError, AttributeError, UnicodeError) as exc:
             log.error("Pattern %d not usable: %s", pid, exc)
             return None
         params, errors = normalize(doc)
@@ -496,8 +668,9 @@ class PatternLibrary:
                     out.append(pid)
         return out
 
-    def model(self, pid):
-        """The pattern's model, built from template.png on first use -> (Pattern, Model). PatternError."""
+    def taught(self, pid):
+        """The pattern ready to search, built from its template files on first use -> (Pattern, views.Taught).
+        PatternError."""
         pat = self.get(pid)
         if pat is None:
             raise PatternError("pattern {} does not exist".format(pid), 404)
@@ -508,56 +681,73 @@ class PatternLibrary:
                 return pat, pat.model
             t0 = time.monotonic()
             try:
-                crop = self._template(pat)
-                teach = pat.doc.get("teach") or {}
-                c = teach.get("crop") or {}
-                box = (c.get("x", 0), c.get("y", 0), crop.shape[1], crop.shape[0])
-                model = _build_from_crop(crop, box, pat.params())
+                taught = teach(self._crops(pat), pat.params())
             except PatternError as exc:
                 pat.error = str(exc)
                 raise
-            pat.model, pat.error = model, None
-            log.info("Pattern %d %r built in %.0f ms (symmetry %d)", pid, pat.name, (time.monotonic() - t0) * 1000,
-                     model.symmetry_auto)
-            return pat, model
+            pat.model, pat.error = taught, None
+            log.info("Pattern %d %r built in %.0f ms (%d example(s), %d view(s), symmetry %d)", pid, pat.name,
+                     (time.monotonic() - t0) * 1000, 1 + len(pat.doc["examples"]), len(taught.views),
+                     taught.symmetry_auto)
+            return pat, taught
 
-    def _template(self, pat):
+    def model(self, pid):
+        """-> (Pattern, the matcher.Model of its first view)."""
+        pat, taught = self.taught(pid)
+        return pat, taught.views[0].model
+
+    @staticmethod
+    def _template(pat, number=1):
+        name = template_name(number)
         try:
-            with open(os.path.join(pat.folder, "template.png"), "rb") as f:
+            with open(os.path.join(pat.folder, name), "rb") as f:
                 img = imaging.decode_image(f.read())
         except OSError as exc:
-            raise PatternError("template.png of pattern {}: {}".format(pat.id, exc), 500)
+            raise PatternError("{} of pattern {}: {}".format(name, pat.id, exc), 500)
         if img is None:
-            raise PatternError("template.png of pattern {} is not an image".format(pat.id), 500)
+            raise PatternError("{} of pattern {} is not an image".format(name, pat.id), 500)
         if img.ndim == 3:
             img = matcher._cv()[0].cvtColor(img, matcher._cv()[0].COLOR_BGR2GRAY)
         return img
 
-    def teach_image(self, pid):
-        """The pattern's teach image (teach.jpg with template.png pasted back, lossless where it matters) -> gray."""
+    def _crops(self, pat):
+        """[(crop, box)] of all examples, from the template files."""
+        out = []
+        for number, info in enumerate(teach_infos(pat.doc), 1):
+            crop = self._template(pat, number)
+            out.append((crop, (info["crop"]["x"], info["crop"]["y"], crop.shape[1], crop.shape[0])))
+        return out
+
+    def teach_images(self, pid):
+        """The pattern's teach images, one per example (examples from the same picture: the same array): teach.jpg with
+        the template files pasted back, lossless where it matters."""
         pat = self.get(pid)
         if pat is None:
             raise PatternError("pattern {} does not exist".format(pid), 404)
-        crop = self._template(pat)
-        teach = pat.doc.get("teach") or {}
-        try:
-            with open(os.path.join(pat.folder, "teach.jpg"), "rb") as f:
-                img = imaging.decode_image(f.read())
-        except OSError:
-            img = None
         cv2, np = matcher._cv()
-        if img is None:
-            w, h = teach.get("width", crop.shape[1]), teach.get("height", crop.shape[0])
-            img = np.full((h, w), int(np.median(crop)), np.uint8)
-        elif img.ndim == 3:
-            img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        c = teach.get("crop") or {"x": 0, "y": 0}
-        x, y = int(c["x"]), int(c["y"])
-        hh, ww = crop.shape
-        if y + hh <= img.shape[0] and x + ww <= img.shape[1]:
-            img = img.copy()
-            img[y:y + hh, x:x + ww] = crop
-        return img
+        infos, crops, images = teach_infos(pat.doc), self._crops(pat), {}
+        for info, (crop, box) in zip(infos, crops):
+            k = info["image"]
+            if k not in images:
+                try:
+                    with open(os.path.join(pat.folder, teach_name(k)), "rb") as f:
+                        img = imaging.decode_image(f.read())
+                except OSError:
+                    img = None
+                if img is None:
+                    img = np.full((info["height"] or crop.shape[0], info["width"] or crop.shape[1]),
+                                  int(np.median(crop)), np.uint8)
+                elif img.ndim == 3:
+                    img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+                images[k] = img.copy()
+            x, y, w, h = box
+            if y + h <= images[k].shape[0] and x + w <= images[k].shape[1]:
+                images[k][y:y + h, x:x + w] = crop
+        return [images[info["image"]] for info in infos]
+
+    def teach_image(self, pid):
+        """The first example's teach image."""
+        return self.teach_images(pid)[0]
 
     # -- writing (user actions only) --------------------------------------------------------
     def _next_id(self):
@@ -578,26 +768,41 @@ class PatternLibrary:
                 if other.id != pid and other.name.casefold() == name.casefold():
                     raise PatternError("a pattern named '{}' exists already (number {})".format(name, other.id), 409)
 
-    def save(self, gray, params, pid=None, source=None, color=None):
-        """Teach and store a pattern from a full teach image. pid None = a new pattern. -> listing of it."""
+    def save(self, gray, params, pid=None, source=None, color=None, others=None):
+        """Teach and store a pattern from full teach images: gray (color, source) for the first example, others for
+        params["examples"] [{"gray", "color", "source"}] (None: all from the same image). pid None = a new pattern.
+        -> listing of it."""
         with self._lock:
             if pid is None and len(self._patterns) >= MAX_PATTERNS:
                 raise PatternError("at most {} patterns".format(MAX_PATTERNS), 409)
             if pid is not None and pid not in self._patterns:
                 raise PatternError("pattern {} does not exist".format(pid), 404)
         self._check_name(params["name"], pid)
-        model, crop, box = build(gray, params)
+        first = {"gray": gray, "color": color, "source": source}
+        items = [first] + [it if it["gray"] is not gray else first for it in (others or [first] * len(params["examples"]))]
+        examples = example_list(params)
+        if len(items) != len(examples):
+            raise PatternError("a teach image for every example is needed")
+        crops = [crop_of(it["gray"], ex) for it, ex in zip(items, examples)]
+        taught = teach(crops, params)
+        files, infos, images = {}, [], []
+        for number, (it, (crop, box)) in enumerate(zip(items, crops), 1):
+            files[template_name(number)] = imaging.png(crop)
+            k = next((k for k, other in enumerate(images, 1) if other is it["gray"]), None)
+            if k is None:
+                images.append(it["gray"])
+                k = len(images)
+                img = it["color"] if it.get("color") is not None else it["gray"]
+                files[teach_name(k)] = imaging.jpeg(img, TEACH_JPEG_QUALITY)
+            infos.append({"image": k, "width": int(it["gray"].shape[1]), "height": int(it["gray"].shape[0]),
+                          "crop": {"x": box[0], "y": box[1], "width": box[2], "height": box[3]},
+                          "source": it.get("source") or ""})
         old = self.get(pid) if pid is not None else None
         doc = dict(params)
         doc.update(formatVersion=FORMAT_VERSION,
                    created=(old.doc.get("created") if old else None) or _now_iso(), modified=_now_iso(),
-                   teach={"width": int(gray.shape[1]), "height": int(gray.shape[0]),
-                          "crop": {"x": box[0], "y": box[1], "width": box[2], "height": box[3]},
-                          "source": source or ""},
-                   taught=taught_info(model, box, params))
-        teach_img = color if color is not None else gray
-        files = {"template.png": imaging.png(crop), "teach.jpg": imaging.jpeg(teach_img, TEACH_JPEG_QUALITY)}
-        return self._write(pid, doc, files, model)
+                   teach=teach_doc(infos), taught=taught_doc(taught, [box for _, box in crops], params))
+        return self._write(pid, doc, files, taught, all_files=True)
 
     def update(self, pid, changes):
         """Change parameters without a new teach image (geometry stays) -> listing. PatternError."""
@@ -614,19 +819,18 @@ class PatternLibrary:
         doc = dict(pat.doc)
         doc.update(params)
         doc.update(formatVersion=FORMAT_VERSION, modified=_now_iso())
-        model = None
+        taught = None
         if any(params[k] != pat.doc[k] for k in MODEL_KEYS):
-            crop = self._template(pat)
-            c = doc["teach"]["crop"]
-            box = (c["x"], c["y"], crop.shape[1], crop.shape[0])
-            model = _build_from_crop(crop, box, params)
-            doc["taught"] = taught_info(model, box, params)
+            crops = self._crops(pat)
+            taught = teach(crops, params)
+            doc["taught"] = taught_doc(taught, [box for _, box in crops], params)
         elif pat.model is not None:
-            model = pat.model
-        return self._write(pid, doc, {}, model)
+            taught = pat.model
+        return self._write(pid, doc, {}, taught)
 
-    def _write(self, pid, doc, files, model, created=None):
-        """Store pattern `pid` (None = the next free number). created: a new pattern with the number `pid`."""
+    def _write(self, pid, doc, files, model, created=None, all_files=False):
+        """Store pattern `pid` (None = the next free number). created: a new pattern with the number `pid`; all_files:
+        `files` is all it has (the images of examples it had before go away)."""
         new = pid is None or bool(created)
         if pid is None:
             pid = self._next_id()
@@ -641,11 +845,11 @@ class PatternLibrary:
         else:
             os.makedirs(tmp)
         try:
-            for name, data in files.items():
-                if data is None:                 # the file is not part of the pattern any more
-                    if os.path.exists(os.path.join(tmp, name)):
+            if all_files:
+                for name in os.listdir(tmp):
+                    if FILE_RE.fullmatch(name) and name not in files:
                         os.remove(os.path.join(tmp, name))
-                    continue
+            for name, data in files.items():
                 with open(os.path.join(tmp, name), "wb") as f:
                     f.write(data)
             with open(os.path.join(tmp, "pattern.json"), "w", encoding="utf-8") as f:
@@ -687,17 +891,19 @@ class PatternLibrary:
                 raise PatternError("pattern {} does not exist".format(missing[0]), 404)
         items = []
         for pat in pats:
-            files = {}
-            for name in ("template.png", "teach.jpg"):
+            files, infos = {}, teach_infos(pat.doc)
+            for name in [template_name(n) for n in range(1, len(infos) + 1)] + \
+                    [teach_name(k) for k in sorted({info["image"] for info in infos})]:
                 try:
                     with open(os.path.join(pat.folder, name), "rb") as f:
                         files[name] = base64.b64encode(f.read()).decode("ascii")
                 except OSError:
-                    if name == "template.png":
-                        raise PatternError("template.png of pattern {} is missing".format(pat.id), 500)
+                    if name.startswith("template"):
+                        raise PatternError("{} of pattern {} is missing".format(name, pat.id), 500)
             doc = {k: copy.deepcopy(v) for k, v in pat.doc.items()}
             items.append({"pattern": doc, "files": files})
-        return {"format": EXPORT_FORMAT, "formatVersion": EXPORT_VERSION, "appVersion": app_version,
+        version = EXPORT_VERSION if any(p.doc["examples"] for p in pats) else 1
+        return {"format": EXPORT_FORMAT, "formatVersion": version, "appVersion": app_version,
                 "exported": _now_iso(), "patterns": items}
 
     def import_doc(self, data):
@@ -727,32 +933,52 @@ class PatternLibrary:
             if params["name"].casefold() in names:
                 raise PatternError(label + " is twice in the file")
             names.add(params["name"].casefold())
-            try:
-                png = base64.b64decode(files.get("template.png") or "", validate=True)
-                jpg = base64.b64decode(files["teach.jpg"], validate=True) if files.get("teach.jpg") else None
-            except (ValueError, TypeError):
-                raise PatternError(label + ": its files are not base64")
-            crop = imaging.decode_image(png) if png else None
-            if crop is None:
-                raise PatternError(label + ": template.png is missing or not an image")
-            if crop.ndim == 3:
-                crop = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
-            if jpg is not None and imaging.decode_image(jpg) is None:
-                raise PatternError(label + ": teach.jpg is not an image")
-            teach = doc.get("teach") if isinstance(doc.get("teach"), dict) else {}
-            c = teach.get("crop") if isinstance(teach.get("crop"), dict) else {}
-            if not all(isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and c.get(k) >= 0
-                       for k in ("x", "y")):
-                raise PatternError(label + ": teach.crop (where template.png was in the teach image) is missing")
-            box = (c["x"], c["y"], crop.shape[1], crop.shape[0])
-            model = _build_from_crop(crop, box, params)
+            listed = (doc.get("teach") or {}).get("examples") if isinstance(doc.get("teach"), dict) else None
+            if len(params["examples"]) != len(listed if isinstance(listed, list) else []):
+                raise PatternError(label + ": teach.examples does not fit its examples")
+            sources = [doc.get("teach")] + (listed or [])
+            for n, src in enumerate(sources, 1):
+                c = src.get("crop") if isinstance(src, dict) and isinstance(src.get("crop"), dict) else {}
+                if not all(isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and c.get(k) >= 0
+                           for k in ("x", "y")):
+                    raise PatternError("{}: teach.crop (where {} was in the teach image) is missing".format(
+                        label, template_name(n)))
+                k = src.get("image", 1)
+                if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= n:
+                    raise PatternError(label + ": teach.examples[].image is not a teach image of it")
+            crops, kept = [], {}
+            infos = teach_infos(doc)
+            for n, info in enumerate(infos, 1):
+                name = template_name(n)
+                try:
+                    png = base64.b64decode(files.get(name) or "", validate=True)
+                except (ValueError, TypeError):
+                    raise PatternError(label + ": its files are not base64")
+                crop = imaging.decode_image(png) if png else None
+                if crop is None:
+                    raise PatternError("{}: {} is missing or not an image".format(label, name))
+                if crop.ndim == 3:
+                    crop = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+                kept[name] = png
+                box = (info["crop"]["x"], info["crop"]["y"], crop.shape[1], crop.shape[0])
+                crops.append((crop, box))
+                info["crop"] = {"x": box[0], "y": box[1], "width": box[2], "height": box[3]}
+                info["width"], info["height"] = info["width"] or crop.shape[1], info["height"] or crop.shape[0]
+                info["source"] = "imported" + (" ({})".format(info["source"]) if info["source"] else "")
+            for name in sorted({teach_name(info["image"]) for info in infos}):
+                try:
+                    jpg = base64.b64decode(files[name], validate=True) if files.get(name) else None
+                except (ValueError, TypeError):
+                    raise PatternError(label + ": its files are not base64")
+                if jpg is None:
+                    continue
+                if imaging.decode_image(jpg) is None:
+                    raise PatternError("{}: {} is not an image".format(label, name))
+                kept[name] = jpg
+            taught = teach(crops, params)
             fid = doc.get("id")
-            prepared.append({"params": params, "model": model, "box": box, "png": png, "jpg": jpg,
-                             "teach": {"width": int(teach.get("width") or crop.shape[1]),
-                                       "height": int(teach.get("height") or crop.shape[0]),
-                                       "crop": {"x": box[0], "y": box[1], "width": box[2], "height": box[3]},
-                                       "source": "imported" + (" ({})".format(teach["source"])
-                                                               if teach.get("source") else "")},
+            prepared.append({"params": params, "taught": taught, "boxes": [box for _, box in crops], "files": kept,
+                             "teach": teach_doc(infos),
                              "created": doc.get("created") if isinstance(doc.get("created"), str) else None,
                              "fileId": fid if isinstance(fid, int) and not isinstance(fid, bool) else None})
         with self._lock:
@@ -774,9 +1000,8 @@ class PatternLibrary:
             taken.add(pid)
             doc = dict(it["params"])
             doc.update(formatVersion=FORMAT_VERSION, created=it["created"] or _now_iso(), modified=_now_iso(),
-                       teach=it["teach"], taught=taught_info(it["model"], it["box"], it["params"]))
-            files = {"template.png": it["png"], "teach.jpg": it["jpg"]}     # None: no teach.jpg (not the old one)
-            saved = self._write(pid, doc, files, it["model"], created=not replaced)
+                       teach=it["teach"], taught=taught_doc(it["taught"], it["boxes"], it["params"]))
+            saved = self._write(pid, doc, it["files"], it["taught"], created=not replaced, all_files=True)
             done.append({"id": saved["id"], "name": saved["name"], "replaced": replaced, "from": it["fileId"]})
         log.info("Imported %d pattern(s): %s", len(done), ", ".join("{} {}".format(d["id"], d["name"]) for d in done))
         return done
@@ -797,7 +1022,8 @@ class PatternLibrary:
 
 
 class TeachImages:
-    """Teach images in RAM: token -> image, the newest TEACH_SLOTS for TEACH_TTL_S."""
+    """Teach images in RAM: token -> image, for TEACH_TTL_S after the last use, the last used TEACH_SLOTS (a pattern's
+    examples may come from several pictures) within TEACH_BYTES."""
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -809,9 +1035,13 @@ class TeachImages:
             self._counter += 1
             token = "t{}-{}".format(self._counter, hashlib.sha1(os.urandom(8)).hexdigest()[:8])
             self._items[token] = {"gray": gray, "color": color, "source": source, "pattern": pattern,
-                                  "created": time.monotonic(), "jpeg": None}
-            for old in sorted(self._items, key=lambda t: self._items[t]["created"])[:-TEACH_SLOTS]:
-                del self._items[old]
+                                  "used": time.monotonic(), "jpeg": None}
+            total = 0
+            for n, t in enumerate(sorted(self._items, key=lambda t: self._items[t]["used"], reverse=True)):
+                item = self._items[t]
+                total += item["gray"].nbytes + (item["color"].nbytes if item["color"] is not None else 0)
+                if n >= TEACH_SLOTS or (n >= TEACH_KEEP and total > TEACH_BYTES):
+                    del self._items[t]
         h, w = gray.shape[:2]
         return {"teachId": token, "width": int(w), "height": int(h), "source": source, "pattern": pattern}
 
@@ -820,12 +1050,14 @@ class TeachImages:
             raise PatternError("teachId missing: take a teach image first")
         with self._lock:
             now = time.monotonic()
-            for t in [t for t, v in self._items.items() if now - v["created"] > TEACH_TTL_S]:
+            for t in [t for t, v in self._items.items() if now - v["used"] > TEACH_TTL_S]:
                 del self._items[t]
             item = self._items.get(token)
+            if item is not None:
+                item["used"] = now
         if item is None:
-            raise PatternError("the teach image is gone (more than {} newer ones, or older than {} min) - take it "
-                               "again".format(TEACH_SLOTS, int(TEACH_TTL_S / 60)), 410)
+            raise PatternError("the teach image is gone (too many newer ones, or not used for {} min) - take it "
+                               "again".format(int(TEACH_TTL_S / 60)), 410)
         return item
 
     def jpeg(self, token, quality=90):

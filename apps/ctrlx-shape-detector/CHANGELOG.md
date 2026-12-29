@@ -2,6 +2,22 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.5.0 (2026-12-29)
+
+Parts that don't always look the same (KNOWN-ISSUES 29, README "Examples and views"):
+- **Several examples of a pattern are combined**: draw an area around each of them, in one picture or in several. The pattern keeps
+  the edges they share (the outline) and leaves out the rest (a label that is turned, reflections). The teach page shows both.
+  *Gray values* patterns use the mean of the examples.
+- **Several views of a part are one pattern**: e.g. top and bottom. Every part is reported once, under the same name and number, with
+  the same reference point and direction. New Data Layer node `result/view` (number of the view, 1 = the first), `view` and
+  `viewName` in `result/json`, the names of the views in `patterns/list`.
+- **Reference point set by hand** (optional): the point of the part whose X and Y are reported.
+- Fixed: a narrow part in a tight area could be missed, even in its own teach picture (0.4.0; KNOWN-ISSUES 28).
+- Fixed, *Gray values* method (KNOWN-ISSUES 30): long narrow parts were often missed, also in their own picture; a symmetric outline
+  with lettering was treated as symmetric; places half outside the picture scored too high. The search is about twice as fast.
+- Saved patterns, settings and results keep their format. Exported files with several examples (format 2) can't be loaded by older
+  versions, all others can. After going back to an older version such a pattern works with its first example only.
+
 ## 0.4.0 (2026-12-28)
 
 Hatched and narrow parts need no special teaching any more (KNOWN-ISSUES 23-25; edge method, old and new drawing compared):
