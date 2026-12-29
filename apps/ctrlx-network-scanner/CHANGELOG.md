@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 1.0.0 (2026-12-29)
+
+- First release, one `.app` for amd64 and arm64. No functional change since 0.4.7.
+- Test only: `test_probes` no longer fails now and then when the machine is busy (KNOWN-ISSUES 22).
+
+Tested: the `.app` installed on the X3 (arm64) and the X7 (amd64), see KNOWN-ISSUES 35.
+
 ## 0.4.7 (2026-12-29)
 
 - An entry added with *Expected* / *Forbidden* in the results is no longer lost when the whitelist / blacklist page has unsaved

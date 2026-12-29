@@ -52,7 +52,7 @@ rate-limited). **Ask before scanning other networks.**
 | 19 | Opened without the ctrlX menu (an IXON web view, a bookmark): "Session expired or no token - please reopen this app from the ctrlX menu" | fixed in 0.3.0 (login screen, kit.js of template 0.7.0); tested locally only | log in on the page (README) |
 | 20 | Anonymous view (setting `access.anonymousView`, 0.3.0): everyone who reaches the device's web server sees this device's network interfaces, the scans with their hosts, open ports and ratings, the PDF report and the CSV/JSON exports without a password | caveat, by design (the user's choice 2026-11-15: everything a view user sees) | off by default; configure role only; read routes only |
 | 21 | **Memory grew ~64 B with every Data Layer read of one of the app's nodes** (ctrlxdatalayer `VariantRef`, gotchas #127; first found in ctrlx-ads-connector: +4.4 MB/h with WebIQ reading one node) | fixed in 0.3.1 (`frees_request` of template 0.9.0), see 21 | - |
-| 22 | `tests/test_probes.py` failed now and then (`received[0]` was the empty read of the probe's listen-only connection) | fixed 2026-12-11, test only | - |
+| 22 | `tests/test_probes.py` failed now and then (`received[0]` was the empty read of the probe's listen-only connection) | fixed 2026-12-11, test only; the same in the Modbus part of the test fixed 2026-12-29 | - |
 | 23 | Version 0.4.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 23 |
 | 24 | A page closed or reloaded while it loads: `BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook, one per request still on its way (harmless; found in ctrlx-barcode-reader, gotchas #139) | fixed in 0.4.2 (2026-12-23; on the X7 + X3 since then) | the template's `ClientGone`; tests in `tests/test_web_and_nodes.py`, which fail with the old web server |
 | 25 | The web server let only 5 connections wait (Python's default): with many requests at once, the reverse proxy answered HTTP 502 (gotchas #102; found by reading the code, then reproduced on both devices) | fixed in 0.4.3 (2026-12-23; on the X7 + X3 since then) | 64 may wait. On the devices, 10 x 50 requests at once through the reverse proxy: HTTP 502 for 254 of 500 (X7) and 218 of 500 (X3) before, 0 on both now. Build VM, 20 bursts of 50 connections to the Unix socket: 371 of 1000 refused before, 0 now; test `test_many_connections_at_once_are_not_refused`, which fails with the old web server |
@@ -65,6 +65,7 @@ rate-limited). **Ask before scanning other networks.**
 | 32 | Version 0.4.4 on the X3 + X7 (2026-12-28) | X3: unplug test OK; X7: quick check OK | see 32 |
 | 33 | **Opening an old scan could show the newest one**; its forbidden count differs from the history's (user's report 2026-12-29) | fixed in 0.4.6; older scans keep their ratings (user's decision, 0.4.6) | see 33 |
 | 34 | *Expected* / *Forbidden* in the results while the lists page had unsaved changes: a later *Save lists* dropped the new entry | fixed in 0.4.7 (2026-12-29; reproduced first) | test in `edit_lists` (`tests/ui_scenario.py`); on the X3 and X7 in the installed page, *Save lists* and *Revert* keep the entry |
+| 35 | Version 1.0.0 on the X3 + X7 (2026-12-29, one `.app`) | smoke test OK on both | installed files equal to the packaged snaps; settings and history kept; scan started through the Data Layer, abort, PDF/CSV/JSON, older scans match the history; `ui_check --device` as admin, kit-operate and kit-view; no errors in the Logbook; RSS a few minutes after the start: X3 44.4 MB, X7 44.6 MB. The 4-hour test was not repeated since 0.4.4 |
 
 ## Details
 
@@ -210,6 +211,9 @@ own 2 s timeout: if the probe's close arrives first, it records `b""` for that f
 empty; if the timeout fires first, nothing is recorded. A scratch script that printed `received` showed
 `[b'', b'GET / HTTP/1.0\r\n']` in 1 of 10 runs. Fix: the test checks the non-empty reads (exactly one, a `GET`).
 12 of 12 runs OK afterwards.
+
+2026-12-29: the Modbus part of the same test had the same weakness (`received[-1]` was the empty read; seen when two
+`check.sh` ran at once). 24 runs, 8 at a time: 5 failed before, 0 of 48 after the same fix (test only, not in the snap).
 
 ### 23. Version 0.4.1 on the devices (2026-12-11)
 
