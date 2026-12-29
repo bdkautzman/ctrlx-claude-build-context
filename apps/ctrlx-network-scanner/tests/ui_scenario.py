@@ -207,6 +207,21 @@ def edit_lists(ui):
     page.click("#btn-lists-save")
     page.wait_for_function("document.getElementById('lists-state').textContent.startsWith('Saved')")
     assert [e["note"] for e in ui.api("GET", "/settings")["lists"]["blacklist"]] == ["only the dev server"]
+    # an entry added from the results while the lists have unsaved changes: Save lists keeps both (KNOWN-ISSUES 34)
+    before = ui.api("GET", "/settings")["lists"]["whitelist"]
+    page.click('[data-add="whitelist"]')
+    page.locator("#list-whitelist tr").last.get_by_label("hosts").fill("10.9.9.9")
+    page.keyboard.press("Enter")
+    page_tab(ui, "results")
+    page.click('#res-hosts tr[data-ip="127.0.0.1"]')
+    page.locator("#res-hosts td.detail").get_by_role("button", name="Host expected", exact=True).click()
+    page.wait_for_function("document.getElementById('res-rated').textContent.includes('Added to the whitelist')")
+    page_tab(ui, "lists")
+    assert "unsaved" in page.inner_text("#lists-state")
+    page.click("#btn-lists-save")
+    page.wait_for_function("document.getElementById('lists-state').textContent.startsWith('Saved')")
+    after = ui.api("GET", "/settings")["lists"]["whitelist"]
+    assert [e["hosts"] for e in after if e not in before] == ["10.9.9.9", "127.0.0.1"], "an entry got lost: " + repr(after)
     # without the entry the newest scan differs from the history (the page says so), an older one keeps its rating
     row.get_by_role("button", name="Remove this entry").click()
     page.click("#btn-lists-save")

@@ -542,9 +542,7 @@
   }
 
   // whitelist/blacklist entries from the results: port entries for the same host are merged
-  async function addToList(kind, entry) {
-    const next = clone(S.settings);
-    const list = next.lists[kind];
+  function mergeEntry(list, entry) {
     const same = entry.ports && list.find((e) => e.hosts === entry.hosts && e.ports);
     if (same) {
       const have = same.ports.split(/[\s,;]+/).filter(Boolean);
@@ -553,8 +551,14 @@
     } else {
       list.push({ hosts: entry.hosts, ports: entry.ports, note: (entry.note || "").slice(0, 120) });
     }
+  }
+  async function addToList(kind, entry) {
+    const next = clone(S.settings);
+    mergeEntry(next.lists[kind], entry);
     try {
       await saveSettings(next);
+      // unsaved changes on the lists page: Save lists stores that copy, so the entry has to be in it, too
+      if (S.listsDirty) { mergeEntry(S.listsDraft[kind], entry); renderLists(); }
     } catch (e) {
       alert("Not added: " + ((e.data && e.data.errors) || [e.message]).join("; "));
       return;

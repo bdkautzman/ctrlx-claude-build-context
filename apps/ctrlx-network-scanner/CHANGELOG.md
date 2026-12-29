@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.4.7 (2026-12-29)
+
+- An entry added with *Expected* / *Forbidden* in the results is no longer lost when the whitelist / blacklist page has unsaved
+  changes and is saved later (KNOWN-ISSUES 34).
+
+Tested: `ui_check` in all roles; in the installed page on the X3 and the X7 with *Save lists* and *Revert*.
+
 ## 0.4.6 (2026-12-29)
 
 - **Open in the history always shows the scan of its row** (KNOWN-ISSUES 33): after deleting the shown scan the newest one came instead, and a

@@ -64,7 +64,7 @@ rate-limited). **Ask before scanning other networks.**
 | 31 | 4-hour test of 0.4.3 on the X3 (2026-12-28) | done | see 31 |
 | 32 | Version 0.4.4 on the X3 + X7 (2026-12-28) | X3: unplug test OK; X7: quick check OK | see 32 |
 | 33 | **Opening an old scan could show the newest one**; its forbidden count differs from the history's (user's report 2026-12-29) | fixed in 0.4.6; older scans keep their ratings (user's decision, 0.4.6) | see 33 |
-| 34 | *Expected* / *Forbidden* in the results while the lists page has unsaved changes: a later *Save lists* stores its own copy, without the new entry | open (seen in the code 2026-12-29, not tried) | save or revert the lists first |
+| 34 | *Expected* / *Forbidden* in the results while the lists page had unsaved changes: a later *Save lists* dropped the new entry | fixed in 0.4.7 (2026-12-29; reproduced first) | test in `edit_lists` (`tests/ui_scenario.py`); on the X3 and X7 in the installed page, *Save lists* and *Revert* keep the entry |
 
 ## Details
 
