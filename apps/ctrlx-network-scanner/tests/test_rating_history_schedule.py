@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 from app import rating, scheduler
 from app.history import History
@@ -58,6 +59,20 @@ class RatingTest(unittest.TestCase):
         self.assertEqual(rating.check_entry({"hosts": "10.0.0.0/8 aa:bb:cc:dd:ee:ff plc-?", "ports": "udp/161"}), [])
         self.assertTrue(rating.check_entry({"hosts": "", "ports": ""}))
 
+    def test_ratings_of_scans_stored_before_0_4_6(self):
+        """They have only the counts: all "unlisted" is certain without a finding, otherwise nothing is made up."""
+        old = result("a", [host("192.168.1.2", ["tcp/22"])])
+        old["summary"]["ratingAtScan"] = {"forbidden": 0, "ok": 0, "unlisted": 2}
+        shown = rating.at_scan(old)
+        self.assertEqual((shown["ratedWith"], shown["hosts"][0]["ports"][0]["rating"]), ("lists at the scan", "unlisted"))
+        self.assertEqual(shown["summary"]["rating"]["unlisted"], 2)
+        old = result("b", [host("192.168.1.2", ["tcp/22"])])
+        old["summary"]["ratingAtScan"] = {"forbidden": 1, "ok": 0, "unlisted": 1}
+        shown = rating.at_scan(old)
+        self.assertEqual((shown["ratedWith"], shown["summary"]["rating"]["forbidden"], shown["summary"]["rating"]["alarms"]), ("counts only", 1, []))
+        self.assertNotIn("rating", shown["hosts"][0])
+        self.assertNotIn("rating", shown["hosts"][0]["ports"][0])
+
     def test_compare(self):
         prev = result("p", [host("192.168.1.2", ["tcp/22", "tcp/80"], mac="00:60:34:00:00:01"), host("192.168.1.3"),
                             host("192.168.1.4", ["tcp/22"])])
@@ -72,11 +87,53 @@ class RatingTest(unittest.TestCase):
         self.assertEqual(ch["macChanged"][0]["new"], "00:60:34:00:00:02")
         self.assertEqual(ch["total"], 5)
 
+    def test_compare_with_port_ranges(self):
+        """Ports at the edges of the ranges of both scans, and no full port list for it (KNOWN-ISSUES 29)."""
+        prev = result("p", [host("192.168.1.2", ["tcp/100", "tcp/201"])], tcp="100-200, 300")
+        cur = result("c", [host("192.168.1.2", ["tcp/99", "tcp/200", "tcp/300", "tcp/301"])], tcp="1-65535")
+        with mock.patch.object(rating.portlib, "parse_spec", side_effect=AssertionError("full port list")):
+            ch = rating.compare(prev, cur)
+            back = rating.compare(cur, prev)
+        self.assertEqual([p["port"] for p in ch["openedPorts"]], [200, 300])
+        self.assertEqual([p["port"] for p in ch["closedPorts"]], [100, 201])
+        self.assertEqual([p["port"] for p in back["openedPorts"]], [100, 201])
+        self.assertEqual([p["port"] for p in back["closedPorts"]], [200, 300])
+
     def test_compare_respects_targets(self):
         prev = result("p", [host("192.168.1.2")], ranges=[["192.168.1.1", "192.168.1.10"]])
         cur = result("c", [host("192.168.1.50")], ranges=[["192.168.1.40", "192.168.1.60"]])
         ch = rating.compare(prev, cur)
         self.assertEqual((ch["newHosts"], ch["goneHosts"]), ([], []))   # neither was in the other's range
+
+    @staticmethod
+    def networks(r, targets="auto", **addresses):
+        """Give a result the device's networks (interface=address) and the ranges they are scanned with."""
+        r["profile"].update(targets=targets, exclude="")
+        r["device"] = {"interfaces": [{"name": n, "addresses": [a]} for n, a in addresses.items()]}
+        r["targets"]["ranges"] = [[a.rsplit(".", 1)[0] + ".1", a.rsplit(".", 1)[0] + ".254"] for a in addresses.values()]
+        return r
+
+    def test_compare_lost_and_returned_network(self):
+        both = self.networks(result("p", [host("192.168.1.2"), host("192.168.2.7"), host("192.168.2.26")]),
+                             XF10="192.168.1.7/24", XF51="192.168.2.7/24")
+        one = self.networks(result("c", [host("192.168.1.2")]), XF10="192.168.1.7/24")
+        net = [{"network": "192.168.2.0/24", "interface": "XF51"}]
+        ch = rating.compare(both, one)
+        self.assertEqual((ch["networksGone"], ch["networksNew"]), (net, []))
+        self.assertEqual((ch["goneHosts"], ch["newHosts"], ch["total"]), (["192.168.2.7", "192.168.2.26"], [], 3))
+        ch = rating.compare(one, both)
+        self.assertEqual((ch["networksGone"], ch["networksNew"]), ([], net))
+        self.assertEqual((ch["goneHosts"], ch["newHosts"], ch["total"]), ([], ["192.168.2.7", "192.168.2.26"], 3))
+        self.assertEqual(rating.compare(both, both)["total"], 0)
+
+    def test_compare_edited_targets_or_unknown_networks_are_no_network_change(self):
+        both = self.networks(result("p", [host("192.168.1.2"), host("192.168.2.26")]),
+                             XF10="192.168.1.7/24", XF51="192.168.2.7/24")
+        edited = self.networks(result("c", [host("192.168.1.2")]), targets="if:XF10", XF10="192.168.1.7/24")
+        self.assertEqual(rating.compare(both, edited)["total"], 0)
+        unknown = self.networks(result("c", []))
+        unknown["notes"] = ["cannot read the network interfaces: denied"]
+        self.assertEqual(rating.compare(both, unknown)["total"], 0)
 
 
 class HistoryTest(unittest.TestCase):

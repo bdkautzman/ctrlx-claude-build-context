@@ -31,11 +31,18 @@ Search, coarse to fine over an image pyramid (cv2.pyrDown, level L = 1/2^L):
 Symmetric patterns (a square looks the same after 90 deg) are recognized when teaching; the top-level search then
 covers only 360/n degrees, each place found is then also tried in its other n-1 orientations (real parts are never
 exactly symmetric: the best fit decides the position), and the angle is reported in (-180/n, 180/n].
+
+Speed (0.3.0, KNOWN-ISSUES 15): all candidates of a level are scored in a few big numpy / OpenCV calls instead of one
+call per pose, the rotated kernels of the top level are remembered with the pattern, its FFTs are real ones of the
+smallest exact size and run on two threads (a ctrlX CORE gives an app two cores). Measured with the same results as the
+pose-by-pose code of 0.2.0.
 """
 
 import logging
 import math
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -47,8 +54,12 @@ EDGE, GRAY = "edge", "gray"
 METHODS = (EDGE, GRAY)
 SAME, ANY = "same", "any"
 
-MIN_TOP_SIZE = 10          # px: the pattern's smaller side at the top pyramid level
+MIN_TOP_SIZE = 10          # px: the pattern's size at the top pyramid level (build_model)
 MIN_TOP_POINTS = 12        # model points at the top level
+SEARCH_RATIO = 0.7         # edge threshold in searched images = this * the pattern's contrast. The pattern itself has
+                           # only edges >= its contrast, so none of them drops out when a picture is a little weaker
+                           # (pencil hatching: score 0.80 -> 0.98); lower finds more in the dark, but also finds
+                           # fainter look-alikes (KNOWN-ISSUES 25)
 MAX_LEVELS = 5
 MAX_POINTS_L0 = 1500       # model points used at level 0 (edge)
 MAX_POINTS = 800           # at the other levels
@@ -72,6 +83,14 @@ SYMMETRY_ORDERS = (8, 6, 5, 4, 3, 2)
 # angles >= 11 deg away from every multiple of 360/n (n = 2..8): a shape matching itself there is round (or, when
 # it matches there only half-way, a smooth blob - its baseline, which an n-fold peak has to stand out from)
 ROUND_TEST_ANGLES = (23.0, 33.0, 103.0, 157.0, 251.0)
+TOP_CHUNK = 16             # top level: hypotheses per round
+KERNEL_CACHE = 64          # rounds of rotated kernels (~2 KB per hypothesis) remembered per pattern
+POSE_BATCH = 16            # poses scored per numpy / OpenCV call: at most this many,
+BATCH_BYTES = 1_000_000    # and no array above this: from 1 MiB on every new one comes fresh from the system
+                           # (MALLOC_MMAP_THRESHOLD_ in snapcraft.yaml)
+FIT_SAMPLES = 200_000      # image samples per call of the level-0 fit
+FIELD_BORDER = 8           # px of zeros around the unit gradient field (_scores_near reads whole 6 x 6 pixel blocks)
+NEAR = 2                   # px: local search +-2 on the lower levels
 CROP_MARGIN = 32           # px around the teach rectangle kept with the pattern
 ICP_ITERATIONS = 10
 GN_ITERATIONS = 12
@@ -161,14 +180,19 @@ def gradients(img, level):
     return gx, gy
 
 
-def unit_field(gx, gy, threshold):
-    """Unit gradient vectors where the magnitude reaches threshold, else 0 -> (H, W, 2) float32."""
+def unit_field(gx, gy, threshold, border=0):
+    """Unit gradient vectors where the magnitude reaches threshold, else 0 -> (H, W, 2) float32, with `border` px of
+    zeros around. In place: no big temporary arrays."""
     cv2, np = _cv()
-    mag = cv2.magnitude(gx, gy)
-    keep = mag >= max(threshold, 1e-3)
-    inv = np.zeros_like(mag)
-    np.divide(1.0, mag, out=inv, where=keep)
-    return cv2.merge([gx * inv, gy * inv])
+    h, w = gx.shape
+    out = np.zeros((h + 2 * border, w + 2 * border, 2), np.float32)
+    inner = out[border:border + h, border:border + w]
+    inv = cv2.magnitude(gx, gy)
+    inv[inv < max(threshold, 1e-3)] = np.inf
+    np.divide(1.0, inv, out=inv)
+    np.multiply(gx, inv, out=inner[..., 0])
+    np.multiply(gy, inv, out=inner[..., 1])
+    return out
 
 
 def sample(field, xs, ys):
@@ -215,8 +239,10 @@ class Model:
     symmetry_auto: int = 1            # detected: 1 none, n-fold, 0 round
     symmetry_scores: dict = field(default_factory=dict)
     top_self: float = 1.0             # score of the pattern on itself at the top level (normalizes the threshold)
+    extent: tuple = (0.0, 0.0, 1.0, 1.0, 0.0)   # smallest box around the edges, pattern frame: x, y, w, h, angle
     outline: object = None            # (k, 2) level-0 points for drawing
     warnings: list = field(default_factory=list)
+    kernels: dict = field(default_factory=dict, repr=False)   # top level: rotated kernels (_top_kernels)
 
     @property
     def num_levels(self):
@@ -275,7 +301,7 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
 
     crop: uint8 gray image holding the part; rect: (cx, cy, w, h, angle) of the teach rectangle in crop pixels;
     care: uint8 mask of the crop (0 = ignore) or None; contrast: edge threshold, None = automatic;
-    search_contrast: None = 0.8 * contrast. Raises ValueError when the rectangle holds too little structure."""
+    search_contrast: None = SEARCH_RATIO * contrast. Raises ValueError when the rectangle holds too little structure."""
     cv2, np = _cv()
     if crop.ndim != 2:
         raise ValueError("teach image must be gray")
@@ -296,7 +322,7 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
         contrast = auto_contrast(mag0[in_rect0])
     contrast = float(contrast)
     if search_contrast is None or search_contrast <= 0:
-        search_contrast = 0.8 * contrast
+        search_contrast = SEARCH_RATIO * contrast
 
     pyr = pyramid(crop, MAX_LEVELS)
     care_pyr = pyramid(care, MAX_LEVELS)
@@ -305,7 +331,7 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
         img = pyr[level]
         src = smooth_for_gradient(img, level)
         gx, gy = gradients(img, level)
-        edges = cv2.Canny(src, 4.0 * contrast, 8.0 * contrast, apertureSize=3, L2gradient=True)
+        edges = cv2.Canny(src, 8.0 * contrast, 8.0 * contrast, apertureSize=3, L2gradient=True)
         ys, xs = np.nonzero(edges)
         f = 2.0 ** level
         rect_l = (cx / f, cy / f, w / f, h / f, angle)
@@ -352,11 +378,18 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
         rel = np.stack([xs - ref[0] / f, ys - ref[1] / f], axis=1)
         return rel @ to_frame.T
 
+    # the smallest box around the pattern's own edges, however the rectangle was drawn around them
+    extent = (0.0, 0.0, w, h, 0.0)
+    if len(xs0) >= 8:
+        (bx, by), (bw, bh), ba = cv2.minAreaRect(frame(xs0, ys0, 0).astype(np.float32))
+        extent = (bx, by, bw + 1.0, bh + 1.0, ba)
+    # how far the pattern can shrink: a long narrow one as far as a square of the same circumference
+    size = (extent[2] + extent[3]) / 2.0 if method == EDGE else min(w, h)
     levels = []
     limit_levels = max_levels or MAX_LEVELS
     for level in range(min(limit_levels, len(pyr))):
         f = 2.0 ** level
-        if level > 0 and (min(w, h) / f < MIN_TOP_SIZE):
+        if level > 0 and size / f < MIN_TOP_SIZE:
             break
         if method == EDGE:
             xs, ys, ux, uy = (xs0, ys0, ux0, uy0) if level == 0 else edge_points(level)
@@ -376,9 +409,11 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
             if level > 0 and len(xs) < 4 * MIN_TOP_POINTS:
                 break
             if level == 0 and len(xs) > MAX_GRAY_POINTS_L0:
-                # prefer the informative pixels: all strong-gradient ones, the rest evenly
-                g = mag0[keep]
-                order = np.argsort(-g)
+                # prefer the informative pixels: all strong-gradient ones, the rest evenly. Sorted by the exact squared
+                # gradient, equal ones in pixel order: cv2.magnitude's last bit changes with the memory address, and
+                # with thousands of equal gradients that picked other pixels at every start (gotchas #138)
+                g = gx0[keep].astype(np.float64) ** 2 + gy0[keep].astype(np.float64) ** 2
+                order = np.argsort(-g, kind="stable")
                 n_strong = MAX_GRAY_POINTS_L0 // 2
                 rest = order[n_strong:]
                 pick = np.concatenate([order[:n_strong], rest[_subsample(len(rest), MAX_GRAY_POINTS_L0 - n_strong)]])
@@ -402,14 +437,14 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
     outline = outline_src[_subsample(len(outline_src), 400)]
     model = Model(method=method, levels=levels, contrast=contrast, search_contrast=float(search_contrast),
                   polarity=polarity, rect_size=(w, h), rect_offset=rect_offset, ref_in_crop=ref, rect_angle=angle,
-                  outline=outline, warnings=warnings)
+                  extent=extent, outline=outline, warnings=warnings)
     # normalization of the top-level score and the symmetry, both measured on the teach crop itself
-    pyr_fields = _Fields(crop, model)
+    pyr_fields = _Fields(crop)
     model.top_self = max(1e-3, _self_top_score(model, pyr_fields, ref))
     for li, lv in enumerate(model.levels):
         f = 2.0 ** lv.level
-        lv.self_score = max(1e-3, float(_level_score(model, pyr_fields, li, ref[0] / f, ref[1] / f, angle, 1.0,
-                                                     False)[0]))
+        lv.self_score = max(1e-3, float(_scores(model, pyr_fields, li, [(ref[0] / f, ref[1] / f, angle, 1.0,
+                                                                         False)])[0, 0]))
     # symmetry always from the edges (gray-value correlation is too tolerant: a filled square scores half at 45 deg)
     if len(xs0) >= 8:
         idx = _subsample(len(xs0), 600)
@@ -427,8 +462,7 @@ def build_model(crop, rect, care=None, method=EDGE, contrast=None, search_contra
 class _Fields:
     """The pyramid of one image and the fields the matcher needs, computed on first use."""
 
-    def __init__(self, gray, model_or_contrast):
-        self.gray = gray
+    def __init__(self, gray):
         self.pyr = pyramid(gray, MAX_LEVELS)
         self._cache = {}
 
@@ -436,14 +470,21 @@ class _Fields:
         return self.pyr[level]
 
     def unit(self, level, threshold, spread=0.0):
+        """Unit gradient field; without spread it is the inner part of unit_padded()."""
+        if spread <= 0:
+            b = FIELD_BORDER
+            return self.unit_padded(level, threshold)[b:-b, b:-b]
         key = ("unit", level, round(threshold, 3), spread)
         if key not in self._cache:
             cv2, _ = _cv()
-            gx, gy = self.grad(level)
-            f = unit_field(gx, gy, threshold)
-            if spread > 0:
-                f = cv2.GaussianBlur(f, (0, 0), spread)
-            self._cache[key] = f
+            self._cache[key] = cv2.GaussianBlur(unit_field(*self.grad(level), threshold), (0, 0), spread)
+        return self._cache[key]
+
+    def unit_padded(self, level, threshold):
+        """The unit gradient field with FIELD_BORDER px of zeros around it."""
+        key = ("padded", level, round(threshold, 3))
+        if key not in self._cache:
+            self._cache[key] = unit_field(*self.grad(level), threshold, FIELD_BORDER)
         return self._cache[key]
 
     def grad(self, level):
@@ -463,14 +504,21 @@ class _Fields:
             self._cache[key] = cv2.merge([gx, gy])
         return self._cache[key]
 
+    def gray(self, level):
+        """float32 gray, smoothed like the gradients."""
+        key = ("gray", level)
+        if key not in self._cache:
+            _, np = _cv()
+            self._cache[key] = smooth_for_gradient(self.pyr[level], level).astype(np.float32)
+        return self._cache[key]
+
     def gray_f(self, level):
         """float32 gray (smoothed like the gradients) + gx + gy as a 3-channel image (gray method)."""
         key = ("grayf", level)
         if key not in self._cache:
-            cv2, np = _cv()
-            src = smooth_for_gradient(self.pyr[level], level).astype(np.float32)
+            cv2, _ = _cv()
             gx, gy = self.grad(level)
-            self._cache[key] = cv2.merge([src, gx, gy])
+            self._cache[key] = cv2.merge([self.gray(level), gx, gy])
         return self._cache[key]
 
     def spectrum(self, key, make):
@@ -492,50 +540,95 @@ def _pose_points(level, angle, scale, mirrored):
     return (scale * p) @ r.T, d @ r.T
 
 
-def _edge_scores(field, P, D, cx, cy, polarity):
-    """Scores of model points P (n,2) with directions D at the centers (cx, cy) (arrays of the same shape)."""
+def _offsets(reach):
+    """Whole-pixel offsets of a local search, row by row: (2 * reach + 1)^2 of (dx, dy)."""
     _, np = _cv()
-    cx = np.asarray(cx, np.float64).reshape(-1, 1)
-    cy = np.asarray(cy, np.float64).reshape(-1, 1)
-    xs = cx + P[:, 0][None, :]
-    ys = cy + P[:, 1][None, :]
-    s = sample(field, xs, ys)                                   # (k, n, 2)
-    dots = s[..., 0] * D[:, 0][None, :] + s[..., 1] * D[:, 1][None, :]
-    score = dots.mean(axis=1)
-    return np.abs(score) if polarity == ANY else np.maximum(score, 0.0)
+    r = range(-reach, reach + 1)
+    return np.array([(dx, dy) for dy in r for dx in r], np.int32)
 
 
-def _gray_scores(gimg, P, vals, cx, cy, polarity):
-    """NCC of the model's gray values with the image sampled at P around the centers."""
+def _pose_arrays(poses):
+    """[(x, y, angle, scale, mirrored)] -> x, y, angle, scale (float64) and the mirror sign (-1 / 1)."""
     _, np = _cv()
-    cx = np.asarray(cx, np.float64).reshape(-1, 1)
-    cy = np.asarray(cy, np.float64).reshape(-1, 1)
-    xs = cx + P[:, 0][None, :]
-    ys = cy + P[:, 1][None, :]
-    img = sample(gimg, xs, ys)
-    if img.ndim == 3:
-        img = img[..., 0]
-    t = vals - vals.mean()
-    tn = math.sqrt(float((t * t).sum())) or 1.0
-    i = img - img.mean(axis=1, keepdims=True)
-    inorm = np.sqrt((i * i).sum(axis=1))
-    ncc = (i * t[None, :]).sum(axis=1) / (tn * np.maximum(inorm, 1e-6))
-    return np.abs(ncc) if polarity == ANY else np.maximum(ncc, 0.0)
+    a = np.array(poses, np.float64).reshape(-1, 5)
+    return a[:, 0].copy(), a[:, 1].copy(), a[:, 2].copy(), a[:, 3].copy(), np.where(a[:, 4] != 0, -1.0, 1.0)
 
 
-def _level_score(model, fields, level_idx, x, y, angle, scale, mirrored, offsets=None):
-    """Score(s) of one pose at a level (x, y in that level's pixels), optionally at several (dx, dy) offsets."""
+def _turned(lv, angle, scale, sign):
+    """The model points and directions of a level for m poses (arrays) -> px, py, nx, ny, each (m, n)."""
+    _, np = _cv()
+    a = np.radians(angle)[:, None]
+    c, s = np.cos(a), np.sin(a)
+    sign, scale = sign[:, None], scale[:, None]
+    x, y = lv.pts[None, :, 0] * sign * scale, lv.pts[None, :, 1] * scale
+    dx, dy = lv.dirs[None, :, 0] * sign, lv.dirs[None, :, 1]
+    return c * x - s * y, s * x + c * y, c * dx - s * dy, s * dx + c * dy
+
+
+def _scores(model, fields, level_idx, poses, reach=0):
+    """Scores of poses [(x, y, angle, scale, mirrored)] (in that level's pixels), each at the offsets of a local search
+    of +-reach px -> (poses, (2 * reach + 1)^2)."""
     _, np = _cv()
     lv = model.levels[level_idx]
-    P, D = _pose_points(lv, angle, scale, mirrored)
-    if offsets is None:
-        cx, cy = np.array([x]), np.array([y])
-    else:
-        cx, cy = x + offsets[:, 0], y + offsets[:, 1]
-    if model.method == EDGE:
-        field = fields.unit(lv.level, model.search_contrast)
-        return _edge_scores(field, P, D, cx, cy, model.polarity)
-    return _gray_scores(fields.gray_f(lv.level), P, lv.vals, cx, cy, model.polarity)
+    x, y, angle, scale, sign = _pose_arrays(poses)
+    out = np.empty((len(x), (2 * reach + 1) ** 2), np.float32)
+    near = model.method == EDGE and reach == NEAR
+    per_pose = len(lv.pts) * ((2 * NEAR + 2) ** 2 if near else out.shape[1]) * (8 if model.method == EDGE else 4)
+    batch = max(1, min(POSE_BATCH, BATCH_BYTES // per_pose))
+    for b in range(0, len(x), batch):
+        q = slice(b, b + batch)
+        px, py, nx, ny = _turned(lv, angle[q], scale[q], sign[q])
+        # image positions in 1/32 px (cv2.remap's own resolution): a whole-pixel offset changes only the pixel
+        qx = np.rint((px + x[q][:, None]).astype(np.float32) * 32).astype(np.int64)
+        qy = np.rint((py + y[q][:, None]).astype(np.float32) * 32).astype(np.int64)
+        if near:
+            s = _scores_near(fields.unit_padded(lv.level, model.search_contrast), qx, qy, nx, ny)
+        elif model.method == EDGE:
+            v = _sample_offsets(fields.unit(lv.level, model.search_contrast), qx, qy, reach)
+            d = np.stack([nx, ny], axis=-1).astype(np.float32).reshape(len(qx), -1, 1)
+            s = np.matmul(v.reshape(v.shape[0], v.shape[1], -1), d)[..., 0] / len(lv.pts)
+        else:                                           # normalized cross-correlation of the gray values
+            t = lv.vals - lv.vals.mean()
+            tn = math.sqrt(float((t * t).sum())) or 1.0
+            v = _sample_offsets(fields.gray(lv.level), qx, qy, reach)
+            v = v - v.mean(axis=2, keepdims=True)
+            s = (v @ t.astype(np.float32)) / (tn * np.maximum(np.sqrt(np.einsum("ijk,ijk->ij", v, v)), 1e-6))
+        out[q] = np.abs(s) if model.polarity == ANY else np.maximum(s, 0.0)
+    return out
+
+
+def _sample_offsets(img, qx, qy, reach):
+    """Bilinear samples of an image at positions in 1/32 px (m, n), at every offset -> (m, offsets, n[, 2]);
+    0 outside."""
+    cv2, np = _cv()
+    offs = _offsets(reach)
+    m, n = qx.shape
+    pos = np.stack([qx >> 5, qy >> 5], axis=-1)[:, None] + offs[None, :, None]
+    pos = np.clip(pos, -32768, 32767).astype(np.int16).reshape(m * len(offs), n, 2)
+    frac = np.repeat((((qy & 31) << 5) | (qx & 31)).astype(np.uint16), len(offs), axis=0)
+    out = cv2.remap(img, pos, frac, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    return out.reshape((m, len(offs), n) + img.shape[2:])
+
+
+def _scores_near(padded, qx, qy, nx, ny):
+    """Mean of field * direction at the 25 offsets of a +-2 px search (as _sample_offsets + the sum over the points, but
+    each point reads its 6 x 6 pixels once instead of 4 pixels 25 times). padded: _Fields.unit_padded."""
+    _, np = _cv()
+    k = 2 * NEAR + 2
+    h, w = padded.shape[:2]
+    # one item = k pixels of a row (2 float32 each), starting at every pixel
+    rows = np.ndarray((h, w - k + 1), "V%d" % (8 * k), padded, 0, (padded.strides[0], 8))
+    m, n = qx.shape
+    ix = np.clip((qx >> 5) - NEAR + FIELD_BORDER, 0, w - k)      # far outside: lands in the border of zeros
+    iy = np.clip((qy >> 5) - NEAR + FIELD_BORDER, 0, h - k)
+    block = rows[iy[..., None] + np.arange(k), ix[..., None]].view(np.float32).reshape(m, n, 2 * k * k)
+    fx, fy = ((qx & 31) / 32.0).astype(np.float32), ((qy & 31) / 32.0).astype(np.float32)
+    corners = np.stack([(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy], axis=1)     # bilinear (m, 4, n)
+    g = (np.matmul(corners * nx[:, None].astype(np.float32), block)[..., 0::2]
+         + np.matmul(corners * ny[:, None].astype(np.float32), block)[..., 1::2]).reshape(m, 4, k, k)
+    e = k - 1
+    s = g[:, 0, :e, :e] + g[:, 1, :e, 1:] + g[:, 2, 1:, :e] + g[:, 3, 1:, 1:]
+    return s.reshape(m, e * e) / n
 
 
 def _self_top_score(model, fields, ref):
@@ -544,6 +637,7 @@ def _self_top_score(model, fields, ref):
     top = model.levels[-1]
     f = 2.0 ** top.level
     maps, _ = _top_maps(model, fields, [(model.rect_angle, 1.0, False)], region=None)
+    model.kernels.clear()                       # this orientation is not needed again
     smap = maps[0]
     x, y = int(round(ref[0] / f)), int(round(ref[1] / f))
     y0, y1 = max(0, y - 1), min(smap.shape[0], y + 2)
@@ -559,15 +653,11 @@ def _detect_symmetry(model, fields, ref, probe_level):
                   polarity=model.polarity, rect_size=model.rect_size, rect_offset=model.rect_offset,
                   ref_in_crop=model.ref_in_crop, rect_angle=model.rect_angle)
     shift = SYM_SHIFT if min(model.rect_size) >= 50 else 1      # small patterns: 2 px would be a lot
-    rng_xy = np.arange(-shift, shift + 0.01, 1.0)
-    offs = np.array([(dx, dy) for dy in rng_xy for dx in rng_xy], np.float64)
+    turns = np.arange(-SYM_ANGLE_TOL, SYM_ANGLE_TOL + 0.01, 1.0)
 
     def best_at(delta):
-        best = 0.0
-        for d in np.arange(-SYM_ANGLE_TOL, SYM_ANGLE_TOL + 0.01, 1.0):
-            s = _level_score(probe, fields, 0, ref[0], ref[1], model.rect_angle + delta + d, 1.0, False, offs)
-            best = max(best, float(s.max()))
-        return best
+        poses = [(ref[0], ref[1], model.rect_angle + delta + d, 1.0, False) for d in turns]
+        return float(_scores(probe, fields, 0, poses, shift).max())
 
     self_score = max(1e-6, best_at(0.0))
     scores = {}
@@ -593,24 +683,45 @@ def _detect_symmetry(model, fields, ref, probe_level):
 
 # ---------------------------------------------------------------------------------------------------------------
 # top level: FFT correlation over all hypotheses
-def _splat(kernel_shape, P, values):
-    """Bilinear splat of complex-like values (n, 2) at points P (n, 2) (relative to the anchor (0, 0), wrapping
-    around: an FFT-sized array) -> (H, W, 2) float32."""
+_pool = None
+_pool_lock = threading.Lock()
+_buffers = threading.local()
+
+
+def _workers():
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = ThreadPoolExecutor(2, thread_name_prefix="match")
+        return _pool
+
+
+def _top_kernels(model, hypotheses, ph, pw):
+    """The rotated top-level model of every hypothesis, splatted bilinearly around (0, 0) of a ph x pw array (wrapping
+    around) -> [(flat indices, x values, y values)] - only the few pixels that are not 0. Remembered with the model."""
     _, np = _cv()
-    H, W = kernel_shape
-    out = np.zeros((H, W, 2), np.float32)
-    x0 = np.floor(P[:, 0])
-    y0 = np.floor(P[:, 1])
-    fx = P[:, 0] - x0
-    fy = P[:, 1] - y0
-    x0 = x0.astype(np.int64)
-    y0 = y0.astype(np.int64)
-    for dx, dy, wgt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
-        xi = (x0 + dx) % W
-        yi = (y0 + dy) % H
-        np.add.at(out[..., 0], (yi, xi), (values[:, 0] * wgt).astype(np.float32))
-        np.add.at(out[..., 1], (yi, xi), (values[:, 1] * wgt).astype(np.float32))
-    return out
+    key = (tuple(hypotheses), ph, pw)
+    got = model.kernels.get(key)
+    if got is not None:
+        return got
+    top = model.levels[-1]
+    got = []
+    for angle, scale, mirrored in hypotheses:
+        P, D = _pose_points(top, angle, scale, mirrored)
+        if model.method != EDGE:
+            D = np.stack([top.vals - top.vals.mean(), np.zeros(len(P))], axis=1)
+        x0, y0 = np.floor(P[:, 0]), np.floor(P[:, 1])
+        fx, fy = P[:, 0] - x0, P[:, 1] - y0
+        xi, yi = x0.astype(np.int64), y0.astype(np.int64)
+        idx = np.concatenate([((yi + dy) % ph) * pw + (xi + dx) % pw for dy in (0, 1) for dx in (0, 1)])
+        wgt = np.concatenate([(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy])
+        used, inv = np.unique(idx, return_inverse=True)
+        got.append((used,) + tuple(np.bincount(inv, np.tile(D[:, i], 4) * wgt, len(used)).astype(np.float32)
+                                   for i in (0, 1)))
+    if len(model.kernels) >= KERNEL_CACHE:
+        model.kernels.clear()
+    model.kernels[key] = got
+    return got
 
 
 def _top_maps(model, fields, hypotheses, region):
@@ -621,65 +732,81 @@ def _top_maps(model, fields, hypotheses, region):
     L = top.level
     img = fields.level_image(L)
     H, W = img.shape[:2]
-    rmax = int(math.ceil(top.radius * max(h[1] for h in hypotheses))) + 2
-    ph, pw = cv2.getOptimalDFTSize(H + 2 * rmax), cv2.getOptimalDFTSize(W + 2 * rmax)
+    x0, y0, x1, y1 = region if region is not None else (0, 0, W, H)
+    h, w = max(0, y1 - y0), max(0, x1 - x0)
+    r = int(math.ceil(top.radius * max(hyp[1] for hyp in hypotheses))) + 2       # a score looks r px to every side
     n = max(1, len(top.pts))
+    # the FFT correlates in a circle: whole image - r px of nothing serve both ends; region - r px of the image
+    # around it are needed on each side
+    if region is None:
+        ph, pw = cv2.getOptimalDFTSize(H + r), cv2.getOptimalDFTSize(W + r)
+        oy = ox = 0                                                 # image row / column in FFT row / column 0
+    else:
+        ph, pw = cv2.getOptimalDFTSize(h + 2 * r), cv2.getOptimalDFTSize(w + 2 * r)
+        oy, ox = y0 - r, x0 - r
+    top_y, left_x = y0 - oy, x0 - ox                                # the first wanted score
+
+    def spectrum(src, outside=0.0):
+        a = np.full((ph, pw), outside, np.float32)
+        ya, yb, xa, xb = max(0, y0 - r), min(H, y1 + r), max(0, x0 - r), min(W, x1 + r)
+        if yb > ya and xb > xa:
+            a[ya - oy:yb - oy, xa - ox:xb - ox] = src[ya:yb, xa:xb]
+        return cv2.dft(a)
 
     if model.method == EDGE:
-        key = ("Z", L, round(model.search_contrast, 3), ph, pw, rmax)
-
         def make_z():
-            f = fields.unit(L, model.search_contrast, TOP_SPREAD_SIGMA)
-            padded = np.zeros((ph, pw, 2), np.float32)
-            padded[rmax:rmax + H, rmax:rmax + W] = f
-            return cv2.dft(padded, flags=cv2.DFT_COMPLEX_OUTPUT)
-        spec = fields.spectrum(key, make_z)
-        norm = 1.0 / n
+            u = fields.unit(L, model.search_contrast, TOP_SPREAD_SIGMA)
+            return spectrum(u[..., 0]), spectrum(u[..., 1])
+        spec = fields.spectrum(("Z", L, round(model.search_contrast, 3), ph, pw, ox, oy), make_z)
+        divisor = None
     else:
-        key = ("I", L, ph, pw, rmax)
-
-        def make_i():
-            src = img.astype(np.float32)
-            padded = np.zeros((ph, pw, 2), np.float32)
-            # outside the image: its mean gray, which adds nothing to a zero-mean pattern's correlation (zeros
-            # would look like a black frame around the image)
-            padded[..., 0] = float(src.mean())
-            padded[rmax:rmax + H, rmax:rmax + W, 0] = src
-            return cv2.dft(padded, flags=cv2.DFT_COMPLEX_OUTPUT)
-        spec = fields.spectrum(key, make_i)
+        src = img.astype(np.float32)
+        # outside the image: its mean gray, which adds nothing to a zero-mean pattern's correlation (zeros would look
+        # like a black frame around the image)
+        spec = fields.spectrum(("I", L, ph, pw, ox, oy), lambda: (spectrum(src, float(src.mean())),))
         t = top.vals - top.vals.mean()
         tnorm = math.sqrt(float((t * t).sum())) or 1.0
         # local standard deviation of the image over the pattern's area (a square of the same area: the
         # rotation-independent stand-in for the rotated pattern; exact NCC follows on the lower levels)
         side = max(3, int(round(math.sqrt(n))) | 1)
-        src = img.astype(np.float32)
         mean = cv2.boxFilter(src, cv2.CV_32F, (side, side))
         sq = cv2.boxFilter(src * src, cv2.CV_32F, (side, side))
         # floor at the noise level (~2 gray levels): flat paper would otherwise divide by almost nothing
-        std = np.sqrt(np.maximum(sq - mean * mean, 4.0)) * math.sqrt(n)
-    maps = []
-    for angle, scale, mirrored in hypotheses:
-        P, D = _pose_points(top, angle, scale, mirrored)
-        if model.method == EDGE:
-            kern = _splat((ph, pw), P, D)
-        else:
-            kern = _splat((ph, pw), P, np.stack([t, np.zeros_like(t)], axis=1))
-        kspec = cv2.dft(kern, flags=cv2.DFT_COMPLEX_OUTPUT)
-        prod = cv2.mulSpectrums(spec, kspec, 0, conjB=True)
-        corr = cv2.idft(prod, flags=cv2.DFT_SCALE)[..., 0]
-        smap = corr[rmax:rmax + H, rmax:rmax + W]
-        if model.method == EDGE:
-            smap = smap * norm
-        else:
-            # the square window is only a stand-in for the rotated pattern: keep the result in NCC's range
-            smap = np.clip(smap / (tnorm * std), -1.0, 1.0)
-        if model.polarity == ANY:
-            smap = np.abs(smap)
-        if region is not None:
-            x0, y0, x1, y1 = region
-            smap = smap[y0:y1, x0:x1]
-        maps.append(np.ascontiguousarray(smap, np.float32))
-    return maps, (0, 0) if region is None else (region[0], region[1])
+        divisor = (tnorm * math.sqrt(n) * np.sqrt(np.maximum(sq - mean * mean, 4.0)))[y0:y1, x0:x1]
+
+    def correlate(kernels):
+        buf = getattr(_buffers, "arrays", None)                     # reused: fresh ones cost as much as the FFT
+        if buf is None or buf[0].shape != (ph, pw):
+            buf = _buffers.arrays = [np.zeros((ph, pw), np.float32) for _ in range(5)]
+        kern, kspec, total, part, corr = buf
+        flat = kern.reshape(-1)
+        maps = []
+        for used, *values in kernels:
+            for i, image_spec in enumerate(spec):                   # edge: x and y part, gray: one
+                flat[used] = values[i]
+                cv2.dft(kern, dst=kspec)
+                cv2.mulSpectrums(image_spec, kspec, 0, c=part if i else total, conjB=True)
+            if len(spec) > 1:
+                cv2.add(total, part, dst=total)
+            flat[used] = 0.0                                        # the buffer is empty again
+            cv2.dft(total, dst=corr, flags=cv2.DFT_INVERSE | cv2.DFT_SCALE | cv2.DFT_REAL_OUTPUT)
+            smap = corr[top_y:top_y + h, left_x:left_x + w]
+            if divisor is None:
+                smap = smap * np.float32(1.0 / n)
+            else:
+                # the square window is only a stand-in for the rotated pattern: keep the result in NCC's range
+                smap = np.clip(smap / divisor, -1.0, 1.0).astype(np.float32)
+            maps.append(np.abs(smap) if model.polarity == ANY else smap)
+        return maps
+
+    kernels = _top_kernels(model, hypotheses, ph, pw)
+    if len(kernels) > 1:
+        half = (len(kernels) + 1) // 2
+        first, second = _workers().map(correlate, (kernels[:half], kernels[half:]))
+        maps = first + second
+    else:
+        maps = correlate(kernels)
+    return maps, (x0, y0)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -774,19 +901,20 @@ def find(model, gray, params, fields=None, timings=None):
     best = None
     kept_maps = []
     keep_all = True
-    chunk = 16
+    chunk = TOP_CHUNK
     origin = (0, 0)
     for c0 in range(0, len(hyps), chunk):
         maps, origin = _top_maps(model, fields, hyps[c0:c0 + chunk], reg_top)
         for smap in maps:
-            best = smap.copy() if best is None else np.maximum(best, smap)
+            best = smap.copy() if best is None else np.maximum(best, smap, out=best)
         if keep_all:
-            kept_maps.extend(m.astype(np.float16) for m in maps)
+            # float16 (numpy's astype gives the same bits, ~20 times slower)
+            kept_maps.extend(cv2.convertFp16(m).view(np.float16) for m in maps)
             if len(kept_maps) * best.size > TOP_MAP_BUDGET:
                 keep_all, kept_maps = False, []
     ox, oy = origin
     thr = params.min_score * model.top_self * GREEDINESS
-    nms = max(3, int(min(model.rect_size) * min(scales) / f * 0.5) | 1)
+    nms = max(3, int(min(model.extent[2:4]) * min(scales) / f * 0.5) | 1)
     dil = cv2.dilate(best, cv2.getStructuringElement(cv2.MORPH_RECT, (nms, nms)))
     peaks = np.argwhere((best >= dil) & (best >= thr))
     peaks = sorted(((float(best[y, x]), int(x), int(y)) for y, x in peaks), reverse=True)
@@ -796,12 +924,14 @@ def find(model, gray, params, fields=None, timings=None):
     # scores almost the same at the wrong angle - the fine levels decide)
     hmax, wmax = best.shape
     values = np.zeros((len(peaks), len(hyps)), np.float32)
-
-    def gather(c0, maps):
-        for i, smap in enumerate(maps):
-            for k, (_, x, y) in enumerate(peaks):
-                values[k, c0 + i] = float(smap[max(0, y - 1):min(hmax, y + 2), max(0, x - 1):min(wmax, x + 2)].max())
     if peaks:
+        px, py = (np.array([p[i] for p in peaks])[:, None] for i in (1, 2))
+        around = (np.clip(py + np.repeat([-1, 0, 1], 3), 0, hmax - 1) * wmax
+                  + np.clip(px + np.tile([-1, 0, 1], 3), 0, wmax - 1))          # (peaks, 9): the 3 x 3 px at each peak
+
+        def gather(c0, maps):
+            for i, smap in enumerate(maps):
+                values[:, c0 + i] = smap.reshape(-1)[around].astype(np.float32).max(axis=1)
         if keep_all:
             gather(0, kept_maps)
         else:
@@ -825,84 +955,87 @@ def find(model, gray, params, fields=None, timings=None):
     t_top = time.monotonic()
 
     # refine down the pyramid; candidates far below the pattern's own score at a level are dropped there
-    offs = np.array([(dx, dy) for dy in (-2, -1, 0, 1, 2) for dx in (-2, -1, 0, 1, 2)], np.float64)
+    turns = np.array([-2.0, -1.0, 0.0, 1.0, 2.0]) if order != 0 else np.zeros(1)
+    sizes = np.array([-1.0, 0.0, 1.0]) if len(scales) > 1 else np.zeros(1)
+    offs = _offsets(NEAR)
+    if model.num_levels > 1:
+        plan = [(li, 2.0, turns, sizes) for li in range(model.num_levels - 2, -1, -1)]
+    else:
+        # no coarser level: one local search at level 0 around the top-level peak
+        plan = [(0, 1.0, turns / 2.0, np.zeros(1))]
 
-    def descend(px, py, angle, scale, mirrored):
-        """Top-level pose -> level-0 pose (x, y, angle, scale) and its level-0 score, or None when dropped."""
-        step = step_of[scale] if scale in step_of else step_top
+    def descend(poses):
+        """Top-level poses [(x, y, angle, scale, mirrored)] -> for each its level-0 pose (x, y, angle, scale) and the
+        level-0 score, or None when dropped. All poses of a level at once."""
+        result = [None] * len(poses)
+        if not poses:
+            return result
+        idx = np.arange(len(poses))
+        x, y, angle, scale, sign = _pose_arrays(poses)
+        step = np.array([step_of.get(p[3], step_top) if model.num_levels > 1 else step_top for p in poses])
         sc_step = sstep
-        best_s = -1.0
-        for li in range(model.num_levels - 2, -1, -1):
-            px, py = px * 2.0, py * 2.0
-            step /= 2.0
-            sc_step /= 2.0
-            best_s, best_pose = -1.0, None
-            a_list = [angle + k * step for k in (-2, -1, 0, 1, 2)] if order != 0 else [0.0]
-            s_list = [scale] if len(scales) == 1 else [scale * (1 + k * sc_step) for k in (-1, 0, 1)]
-            for a in a_list:
-                for s in s_list:
-                    sc = _level_score(model, fields, li, px, py, a, s, mirrored, offs)
-                    k = int(np.argmax(sc))
-                    if sc[k] > best_s:
-                        best_s, best_pose = float(sc[k]), (px + offs[k, 0], py + offs[k, 1], a, s)
-            px, py, angle, scale = best_pose
-            if best_s < params.min_score * model.levels[li].self_score * PRUNE_RATIO:
-                return None
-        if model.num_levels == 1:
-            # no coarser level: one local search at level 0 around the top-level peak
-            best_s, best_pose = -1.0, None
-            for k in (-1.0, -0.5, 0.0, 0.5, 1.0):
-                a = angle + k * step_top if order != 0 else 0.0
-                sc = _level_score(model, fields, 0, px, py, a, scale, mirrored, offs)
-                j = int(np.argmax(sc))
-                if sc[j] > best_s:
-                    best_s, best_pose = float(sc[j]), (px + offs[j, 0], py + offs[j, 1], a, scale)
-            px, py, angle, scale = best_pose
-            if best_s < params.min_score * model.levels[0].self_score * PRUNE_RATIO:
-                return None
-        return (px, py, angle, scale), best_s
+        score = None
+        for li, zoom, turn, size in plan:
+            x, y = x * zoom, y * zoom
+            step, sc_step = step / zoom, sc_step / zoom
+            # every pose with every turn and size around it, each at the 25 offsets
+            a = np.repeat(angle[:, None] + turn * step[:, None], len(size), axis=1) if order != 0 \
+                else np.zeros((len(x), len(size)))
+            s = np.tile(scale[:, None] * (1.0 + size * sc_step), (1, len(turn)))
+            k = a.shape[1]
+            table = np.stack([np.repeat(x, k), np.repeat(y, k), a.reshape(-1), s.reshape(-1),
+                              np.repeat(sign < 0, k)], axis=1)
+            sc = _scores(model, fields, li, table, NEAR).reshape(len(x), -1)
+            j = np.argmax(sc, axis=1)
+            row = np.arange(len(x))
+            hyp, off = j // len(offs), j % len(offs)
+            score = sc[row, j]
+            x, y, angle, scale = x + offs[off, 0], y + offs[off, 1], a[row, hyp], s[row, hyp]
+            ok = score >= params.min_score * model.levels[li].self_score * PRUNE_RATIO
+            idx, x, y, angle, scale, sign, step, score = (v[ok] for v in (idx, x, y, angle, scale, sign, step, score))
+            if not len(idx):
+                return result
+        for q, i in enumerate(idx):
+            result[i] = (float(x[q]), float(y[q]), float(angle[q]), float(scale[q])), float(score[q])
+        return result
 
     # 1. every candidate down to level 0
     alive = []
     dropped = 0
-    for score_top, x, y, hi_idx in cand:
-        angle, scale, mirrored = hyps[hi_idx]
-        got = descend(float(x + ox), float(y + oy), angle, scale, mirrored)
+    starts = [(float(x + ox), float(y + oy)) + hyps[h] for _, x, y, h in cand]
+    for (score_top, _x, _y, h), got in zip(cand, descend(starts)):
         if got is None:
             dropped += 1
             continue
-        alive.append((got[1], got[0], mirrored, score_top, (float(x + ox), float(y + oy))))
+        alive.append((got[1], got[0], hyps[h][2], score_top))
     # 2. one per place (the best at level 0) - and for a symmetric pattern also its other n-1 orientations: a real
     # part is never exactly symmetric, so the search, which covers only 360/n degrees, can reach it through a copy
     # that fits worse (a hand-drawn triangle turned 120 deg further: 4 px off, score 0.72, or not found at all).
     # Each orientation goes down the pyramid from the top level, the best refined fit wins.
     alive.sort(key=lambda a: a[0], reverse=True)
-    min_place = 0.5 * min(model.rect_size)
     places = []
     for item in alive:
-        (px, py, _a, sc) = item[1]
-        if all(math.hypot(px - q[1][0], py - q[1][1]) >= min_place * min(sc, q[1][3]) for q in places):
+        if not any(_same_place(model, item[1] + (item[2],), q[1] + (q[2],)) for q in places):
             places.append(item)
+    copies = max(0, order - 1)
+    turned = descend([(px / f, py / f, a0 + k * 360.0 / order, sc, mirrored)
+                      for _, (px, py, a0, sc), mirrored, _ in places for k in range(1, order)])
     tries = []
-    for s0, pose, mirrored, score_top, top_xy in places:
+    for i, (_, pose, mirrored, score_top) in enumerate(places):
         tries.append((pose, mirrored, score_top))
-        if order >= 2:
-            px, py, a0, sc = pose
-            for k in range(1, order):
-                got = descend(px / f, py / f, a0 + k * 360.0 / order, sc, mirrored)
-                if got is not None:
-                    tries.append((got[0], mirrored, score_top))
+        tries.extend((got[0], mirrored, score_top) for got in turned[i * copies:(i + 1) * copies] if got is not None)
     # 3. level-0 fit
     results = []
-    for (px, py, angle, scale), mirrored, score_top in tries:
+    if tries:
+        starts = [pose + (mirrored,) for pose, mirrored, _ in tries]
         if model.method == EDGE:
-            pose, detail = _refine_edge(model, fields, (px, py, angle, scale, mirrored), refine_scale=len(scales) > 1)
+            fits = _refine_edge(model, fields, starts, refine_scale=len(scales) > 1)
         else:
-            pose, detail = _refine_gray(model, fields, (px, py, angle, scale, mirrored), refine_scale=len(scales) > 1)
-        px, py, angle, scale = pose
-        final = float(_level_score(model, fields, 0, px, py, angle, scale, mirrored)[0])
-        detail["topScore"] = round(score_top / model.top_self, 3)
-        results.append(Match(px, py, angle, scale, mirrored, final, detail))
+            fits = [_refine_gray(model, fields, p, refine_scale=len(scales) > 1) for p in starts]
+        final = _scores(model, fields, 0, [pose + (p[4],) for (pose, _), p in zip(fits, starts)])[:, 0]
+        for (pose, detail), (_, mirrored, score_top), score in zip(fits, tries, final):
+            detail["topScore"] = round(score_top / model.top_self, 3)
+            results.append(Match(*pose, mirrored, float(score), detail))
     t_ref = time.monotonic()
 
     # keep the good ones, one per place
@@ -912,9 +1045,9 @@ def find(model, gray, params, fields=None, timings=None):
         results = [r for r in results if rx <= r.x <= rx + rw and ry <= r.y <= ry + rh]
     results.sort(key=lambda r: r.score, reverse=True)
     kept = []
-    min_dist = 0.5 * min(model.rect_size)
     for r in results:
-        if all(math.hypot(r.x - k.x, r.y - k.y) >= min_dist * min(r.scale, k.scale) for k in kept):
+        if not any(_same_place(model, (r.x, r.y, r.angle, r.scale, r.mirrored),
+                               (k.x, k.y, k.angle, k.scale, k.mirrored)) for k in kept):
             kept.append(r)
         if len(kept) >= params.max_count:
             break
@@ -927,74 +1060,102 @@ def find(model, gray, params, fields=None, timings=None):
     return kept
 
 
+def _same_place(model, a, b):
+    """Two poses (x, y, angle, scale, mirrored) are the same object: the reference points closer than half the
+    pattern's narrow side, or the boxes around the pattern overlap by more than half of the smaller one (a long part
+    found a second time further along itself)."""
+    cv2, _ = _cv()
+    bx, by, bw, bh, ba = model.extent
+    d = math.hypot(a[0] - b[0], a[1] - b[1])
+    small = min(a[3], b[3])
+    if d < 0.5 * min(bw, bh) * small:
+        return True
+    if d > (math.hypot(bw, bh) + 2.0 * math.hypot(bx, by)) * max(a[3], b[3]):
+        return False
+    boxes = []
+    for x, y, angle, scale, mirrored in (a, b):
+        (cx, cy), = transform_points([(bx, by)], x, y, angle, scale, mirrored)
+        boxes.append(((float(cx), float(cy)), (bw * scale, bh * scale), angle + (-ba if mirrored else ba)))
+    _, points = cv2.rotatedRectangleIntersection(*boxes)
+    return points is not None and cv2.contourArea(cv2.convexHull(points)) > 0.5 * bw * bh * small * small
+
+
 def make_fields(gray):
     """The shared pyramid/field cache of one image for find()."""
-    return _Fields(gray, None)
+    return _Fields(gray)
 
 
 # ---------------------------------------------------------------------------------------------------------------
 # level 0 refinement
-def _refine_edge(model, fields, pose, refine_scale=False):
-    """Point-to-edge least squares: each model point finds the image edge along its normal (sub-pixel), the pose
-    (angle, x, y[, scale]) minimizes the distances; Tukey weights drop clutter and missing edges."""
-    _, np = _cv()
-    x, y, angle, scale, mirrored = pose
+def _refine_edge(model, fields, poses, refine_scale=False):
+    """Point-to-edge least squares for poses [(x, y, angle, scale, mirrored)]: each model point finds the image edge
+    along its normal (sub-pixel), the pose (angle, x, y[, scale]) minimizes the distances; Tukey weights drop clutter
+    and missing edges. -> [((x, y, angle, scale), detail)]"""
+    batch = max(1, FIT_SAMPLES // (7 * len(model.levels[0].pts)))
+    out = []
+    for b in range(0, len(poses), batch):
+        out.extend(_refine_edge_batch(model, fields, poses[b:b + batch], refine_scale))
+    return out
+
+
+def _refine_edge_batch(model, fields, poses, refine_scale):
+    cv2, np = _cv()
+    x, y, angle, scale, sign = _pose_arrays(poses)
     lv = model.levels[0]
+    n = len(lv.pts)
     g2 = fields.grad2(0)
-    thr = model.search_contrast
-    taus = np.arange(-3, 4, dtype=np.float64)
-    detail = {"iterations": 0, "inliers": 0, "rms": None}
+    details = [{"iterations": 0, "inliers": 0, "rms": None} for _ in poses]
+    live = np.arange(len(poses))                                 # the poses still moving
     for it in range(ICP_ITERATIONS):
-        P, D = _pose_points(lv, angle, scale, mirrored)          # P relative to (x, y)
-        qx = x + P[:, 0]
-        qy = y + P[:, 1]
+        PX, PY, nx, ny = _turned(lv, angle[live], scale[live], sign[live])       # (m, n), P relative to (x, y)
         half = 3 if it < 2 else 2
-        t = taus[(taus >= -half) & (taus <= half)]
-        sx = qx[:, None] + D[:, 0][:, None] * t[None, :]
-        sy = qy[:, None] + D[:, 1][:, None] * t[None, :]
-        g = sample(g2, sx, sy)                                   # (n, k, 2)
-        proj = g[..., 0] * D[:, 0][:, None] + g[..., 1] * D[:, 1][:, None]
+        t = np.arange(-half, half + 1, dtype=np.float64)
+        sx = (x[live][:, None] + PX)[..., None] + nx[..., None] * t
+        sy = (y[live][:, None] + PY)[..., None] + ny[..., None] * t
+        g = cv2.remap(g2, sx.reshape(len(live), -1).astype(np.float32), sy.reshape(len(live), -1).astype(np.float32),
+                      cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0).reshape(sx.shape + (2,))
+        proj = g[..., 0] * nx[..., None] + g[..., 1] * ny[..., None]              # (m, n, k)
         if model.polarity == ANY:
             proj = np.abs(proj)
-        k = np.argmax(proj, axis=1)
-        n = len(k)
-        rows = np.arange(n)
-        peak = proj[rows, k]
-        valid = (peak >= thr) & (k > 0) & (k < len(t) - 1)
-        km = np.clip(k - 1, 0, len(t) - 1)
-        kp = np.clip(k + 1, 0, len(t) - 1)
-        fm, f0, fp = proj[rows, km], peak, proj[rows, kp]
+        k = np.argmax(proj, axis=2)[..., None]
+        f0 = np.take_along_axis(proj, k, 2)[..., 0]
+        fm = np.take_along_axis(proj, np.maximum(k - 1, 0), 2)[..., 0]
+        fp = np.take_along_axis(proj, np.minimum(k + 1, len(t) - 1), 2)[..., 0]
+        k = k[..., 0]
+        valid = (f0 >= model.search_contrast) & (k > 0) & (k < len(t) - 1)
         den = fm - 2 * f0 + fp
-        delta = np.where(np.abs(den) > 1e-9, 0.5 * (fm - fp) / np.where(np.abs(den) > 1e-9, den, 1.0), 0.0)
-        delta = np.clip(delta, -0.5, 0.5)
-        r = t[k] + delta                                         # signed distance along the normal
+        curved = np.abs(den) > 1e-9
+        delta = np.where(curved, 0.5 * (fm - fp) / np.where(curved, den, 1.0), 0.0)
+        r = t[k] + np.clip(delta, -0.5, 0.5)                     # signed distance along the normal
         c = 3.0 if it == 0 else 1.5
         w = np.where(valid & (np.abs(r) < c), (1 - (r / c) ** 2) ** 2, 0.0)
-        if np.count_nonzero(w) < max(6, 0.15 * n):
+        inliers = np.count_nonzero(w, axis=1)
+        enough = inliers >= max(6, 0.15 * n)                     # the others stay where they are
+        if not enough.any():
             break
-        nx, ny = D[:, 0], D[:, 1]
         # d q / d angle (rad) = J * P, J = [[0, -1], [1, 0]]
-        cols = [nx * (-P[:, 1]) + ny * P[:, 0], nx, ny]
+        cols = [nx * -PY + ny * PX, nx, ny]
         if refine_scale:
-            cols.append(nx * P[:, 0] + ny * P[:, 1])
-        A = np.stack(cols, axis=1)
-        Aw = A * w[:, None]
-        M = A.T @ Aw + np.eye(A.shape[1]) * 1e-6
-        b = Aw.T @ r
-        try:
-            sol = np.linalg.solve(M, b)
-        except np.linalg.LinAlgError:
-            break
-        angle += math.degrees(sol[0])
-        x += sol[1]
-        y += sol[2]
+            cols.append(nx * PX + ny * PY)
+        A = np.stack(cols, axis=2)
+        Aw = A * w[..., None]
+        M = np.matmul(A.transpose(0, 2, 1), Aw) + np.eye(A.shape[2]) * 1e-6      # positive definite: never singular
+        sol = np.linalg.solve(M, np.matmul(Aw.transpose(0, 2, 1), r[..., None]))[..., 0]
+        rms = np.sqrt((w * r * r).sum(axis=1) / np.maximum(w.sum(axis=1), 1e-9))
+        for i, count, v in zip(live[enough], inliers[enough], rms[enough]):
+            details[i] = {"iterations": it + 1, "inliers": int(count), "rms": round(float(v), 3)}
+        live, sol = live[enough], sol[enough]
+        turn = np.degrees(sol[:, 0])
+        angle[live] += turn
+        x[live] += sol[:, 1]
+        y[live] += sol[:, 2]
         if refine_scale:
-            scale *= 1.0 + sol[3]
-        detail.update(iterations=it + 1, inliers=int(np.count_nonzero(w)),
-                      rms=round(float(math.sqrt((w * r * r).sum() / max(w.sum(), 1e-9))), 3))
-        if abs(sol[1]) < 0.005 and abs(sol[2]) < 0.005 and abs(math.degrees(sol[0])) < 0.002:
+            scale[live] *= 1.0 + sol[:, 3]
+        done = (np.abs(sol[:, 1]) < 0.005) & (np.abs(sol[:, 2]) < 0.005) & (np.abs(turn) < 0.002)
+        live = live[~done]
+        if not len(live):
             break
-    return (x, y, angle, scale), detail
+    return [((float(x[i]), float(y[i]), float(angle[i]), float(scale[i])), details[i]) for i in range(len(poses))]
 
 
 def _refine_gray(model, fields, pose, refine_scale=False):

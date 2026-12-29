@@ -40,7 +40,6 @@ code { background: var(--hover); padding: 1px 4px; border-radius: 3px; }
 .tile.t-warn { border-left-color: var(--warn); } .tile.t-warn b { color: var(--warn); }
 
 /* tables: kit.css table.data; here what the hosts and ports add */
-.data td { vertical-align: top; }   /* a host's lines (name, vendor, tags) start at the top */
 .data tr.row-bad > td:first-child { box-shadow: inset 3px 0 0 var(--err); }
 .data tr.open > td { background: var(--hover); border-bottom-color: transparent; }
 .data td.detail { background: var(--hover); padding: 10px 12px 14px; }
@@ -58,7 +57,7 @@ code { background: var(--hover); padding: 1px 4px; border-radius: 3px; }
 .detail-grid dd { margin: 0; overflow-wrap: anywhere; }
 .detail-actions { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 4px; }
 table.ports { width: 100%; border-collapse: collapse; font-size: 13px; }
-.ports th, .ports td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.ports th, .ports td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
 .ports th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .ports td.details { overflow-wrap: anywhere; }
 .ports td.act { white-space: nowrap; text-align: right; }
@@ -103,9 +102,10 @@ table.ports { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 .list-table input { min-width: 140px; }
 .list-table td:last-child { width: 1%; white-space: nowrap; }
+.list-table .btn-group { justify-content: flex-end; }
 .list-table tr.invalid input { border-color: var(--err); }
 
-.btn-group { display: flex; gap: 6px; }
+.btn-group { display: flex; align-items: center; gap: 6px; }
 
 @media (max-width: 760px) {
   .panel { padding: 12px 10px 24px; }

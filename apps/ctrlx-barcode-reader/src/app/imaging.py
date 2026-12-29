@@ -51,6 +51,7 @@ class Frame:
     frame_id: int = 0
     timestamp: float = field(default_factory=time.time)   # epoch seconds when the image arrived
     grab_ms: float = 0.0
+    retries: int = 0             # incomplete images before this one (Reader._grab)
     camera_region: object = None # (x, y, w, h) in sensor pixels when the camera sent only that part
 
     @property

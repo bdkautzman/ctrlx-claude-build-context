@@ -34,10 +34,12 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   right after an install · #26 Logbook text search answers 204 · #27 package version field · #37 real CORE vs
   COREvirtual · #38 every URL shows the ctrlX UI (no proxy route) · #45 the COREvirtual from the LAN · #46 install
   polling disconnects · #65 snap runtime facts (time zone, `_gateway`) · #75 clock days off · #84 package ids
-  `snap_<name>` · #85 uninstall keeps app data · #110 "Too many sessions"
+  `snap_<name>` · #85 uninstall keeps app data · #110 "Too many sessions" · #137 COREvirtual without hardware acceleration (TCG):
+  20-40x slower; `ui_check --device` to it fails through the proxy · #140 installs on an X3 take minutes; a killed
+  install script leaves the device in SERVICE
 - **Web UI, reverse proxy, roles, widget**: #9 permission check · #35 "Set" wrote the old value back · #38 no proxy
   route · #53 widget authentication · #55 read-only users and settings · #57 widget created at install · #91 big
-  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments ·
+  uploads, drain a rejected body · #102 HTTP 502 for many parallel requests · #139 traceback in the Logbook when a page is closed · #121 opened without the menu (IXON): no token, login 400, `restricted` matching, dot segments ·
   #128 uPlot draw hook drawn dashed · #133 a prevented `cancel` doesn't keep a modal `<dialog>` open
 - **UI tests (Playwright)**: #51 no browser in the build VM · #52 headless Chromium setup · #54 second page in one tab · #136 a straight SVG line is never "visible" ·
   #56 time-out during a build · #60 page speed in the VM · #114 setup stops on a fresh VM · #125 page.route gets no
@@ -51,7 +53,7 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
 - **Data Layer**: #28 CLIENT_NOT_CONNECTED at the first start · #39 sharing = remote connection · #40 remote never comes
   up · #41 remote to the device itself · #43 read-only before type mismatch · #44 ctrlX OS 3.6 node layout · #50 rejected
   write changed the value · #65 command node that rejects a value · #77 remote after a clock change · #78 result
-  names differ per API · #79 client: JSON, metadata, bulk · #137 controls in Bosch's own pages (header extension) · #126 bulk read at a broker restart: "OK" with no value · #80 KVD restarts on `nodes.json` changes · #81 WebDAV
+  names differ per API · #79 client: JSON, metadata, bulk · #143 controls in Bosch's own pages (header extension) · #126 bulk read at a broker restart: "OK" with no value · #80 KVD restarts on `nodes.json` changes · #81 WebDAV
   ignores `If-Match` · #83 `array-of-<type>` · #86 ctrlX OS 3.6 without `system/info` · #87 empty KVD value · #88
   wildcard provider node · #90 write cost · #111 PLC types: exact node type needed · #124 PLC variables as nodes: structs, types
   · #127 every provider read leaked a native variant (`frees_request`)
@@ -60,9 +62,9 @@ An entry can be under more than one topic. Kit parts still unverified on a devic
   COREvirtual · #67 installer connects `system-observe`, `removable-media` · #74 cgroup v2 vs v1, no PSI · #76 USB
   stick, SD card · #104 network limits in the sandbox
 - **CPU, memory, performance**: #58 CORE vs COREvirtual speed · #59 RSS stays up after a load · #60 measuring page
-  speed · #66 network scan cost · #68 reading /proc · #69 `array` rings allocate at once · #71 memory growth from
-  short-lived processes · #72 what a slow leak looks like · #123 allocator keeps freed memory for minutes · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
-  #92 Python ints in big sets · #105 large images (malloc, resize) · #112 the template's 35 MB, part by part ·
+  speed · #66 network scan cost · #141 old neighbor table entries of unplugged devices · #68 reading /proc · #69 `array` rings allocate at once · #71 memory growth from
+  short-lived processes · #142 one big short-lived list raises the memory of all threads · #72 what a slow leak looks like · #123 allocator keeps freed memory for minutes · #73 apps get 2 of 4 cores · #90 Data Layer write cost ·
+  #92 Python ints in big sets · #105 large images (malloc, resize) · #138 OpenCV / numpy speed traps, results that differ in the last bit · #112 the template's 35 MB, part by part ·
   #127 native leak per Data Layer read, how to find a native leak
 - **GigE Vision cameras (Aravis)**: #93 through COREvirtual port forwarding · #100 no frame on a software trigger ·
   #101 packet loss, pacing · #103 X3 vs X7 · #104 sandbox network limits · #106 stream port cleared · #109 closing a
@@ -749,6 +751,8 @@ App `ctrlx-barcode-reader` (GigE Vision camera, Aravis + OpenCV + zxing-cpp), 20
     the history table loaded 50 thumbnails in parallel; one answered 502, nothing in the app log). Python's
     `socketserver` listens with a backlog of 5 (`request_queue_size`): extra connections of the proxy to the Unix
     socket were refused. Template 0.1.8: backlog 64; and pages should limit parallel requests (the app: 3 at a time).
+    Four apps kept the 5 until 2026-12-23: in bursts of 50 requests 39-51 % got a 502 on the X7, 27-44 % on the X3, 0 with 64. A client on a
+    Unix socket gets EAGAIN at once instead of waiting; template test `test_many_connections_at_once_are_not_refused`.
 103. **A fast UDP stream that a CORE X3 can't take is no problem on an X7** (ctrlx-barcode-reader, 2026-11-04, GigE Vision, 5 MP, UDP
     with Aravis). X7: no lost frames up to wire speed, 6 ms CPU per frame. X3: frames lost at most packet delays below 30 µs, 19-92 ms CPU per frame;
     98-99.6 % of the loss is `RcvbufErrors` (the receiving thread doesn't empty the socket), the NIC's counters stay clean; the loss is not
@@ -1085,7 +1089,61 @@ Data Layer provider leak (ctrlx-ads-connector 0.2.1; numbered after the first VM
     measures the geometry without the stroke, so a horizontal or vertical straight line has height 0 (width 0) and
     is never "visible", however thick its stroke. Fix in the scenario: `wait_for(state="attached")` for such
     elements (or check them with `count()`); a test drawing a diagonal or curved line doesn't hit it.
-137. **An app can add controls to Bosch's own pages: `uiExtensions.header`** (ctrlX OS 4.6, COREvirtual 2026-12-15, X7
+137. **COREvirtual with hardware acceleration turned off: a QEMU TCG guest, 20-40x slower - and `ui_check.py --device`
+    to it fails with `net::ERR_TUNNEL_CONNECTION_FAILED`** (2026-12-15, ctrlX WORKS COREvirtual, ctrlX OS 4.6, on the
+    same i7-11850H host as the VirtualBox build VM of #134; the X7 and X3 were not reachable). `/proc/cpuinfo` shows
+    "QEMU Virtual CPU version 2.5+" (with acceleration it showed the host i7-11850H, #98), no SSSE3/SSE4/POPCNT/AVX2.
+    Same micro-benchmarks, build VM (accelerated) → COREvirtual: `sha256sum` of 200 MB 0.27 → 9.9 s (37x), 100k
+    shell loop 0.49 → 17.1 s (35x), Python 1 M loop 0.038 → 0.78 s (20x). Idle, the 4 cores are ~90 % busy (load ~2:
+    automationcore ~53 %, deviceadmin ~13 %, Simple HMI ~20 %, System Analyzer 11.4 % of one core - 0.6 % on the
+    accelerated COREvirtual 2026-10-27). Template 0.10.0 still installs and runs (`--service` install 189 s incl. both
+    state switches, ~2 min of it the snap install itself; Data Layer provider up 3 s after the start; 0.8 % CPU idle,
+    34.4 MB RSS; one REST login ~0.8 s; with a token: app API 69 ms, Data Layer read of the app's node 89 ms median,
+    ~27 reads/s with 6 threads; `ui_check --device` OK in 19 s). Performance figures from such a COREvirtual mean
+    nothing (build-deploy-test.md §3 - they already don't count from an accelerated one); functional checks work.
+    **Proxy**: the headless Chromium of `ui_check.py` still tunnelled through the build VM's `https_proxy`
+    (`10.0.2.2:3128`) although it is launched with `--no-proxy-server`; the proxy answers 503 for `10.0.2.2:8443`
+    (the real COREs on 192.168.1.x happened to be reachable through it, so it went unnoticed). Workaround: run it with
+    `env -u https_proxy -u HTTPS_PROXY -u http_proxy -u HTTP_PROXY CTRLX_HOST=10.0.2.2:8443 python3 tools/ui_check.py
+    <app> --device` (no `[virtual]` in devices.toml needed: `--device` without a name takes `CTRLX_HOST`). Not fixed
+    in `ui_check.py` yet. curl needs `--noproxy '*'` (#21); `tools/ctrlx.py` ignores the proxy by itself.
+138. **OpenCV / numpy: the same input, another result (last bit) - and other traps found while speeding up numeric code**
+    (2026-12-23, ctrlx-shape-detector, OpenCV 4.14.0.94, numpy 2.3.5). `cv2.magnitude` rounds the last bit differently
+    depending on the arrays' memory addresses; harmless, until values are sorted or compared for equality: thousands of
+    equal gradients fell in another order at every start. Sort by something exact (`gx² + gy²` of whole multiples of
+    1/8) with `kind="stable"`. `cv2.idft(..., nonzeroRows=n)` ignores the input rows after n (wrong result), it does not
+    skip output rows; on the forward `cv2.dft` it is exact. `cv2.mulSpectrums` calls its output `c`, not `dst`.
+    `ndarray.astype(np.float16)` is ~20x slower than `cv2.convertFp16` (same bits; view the int16 result as float16).
+    Fresh big arrays in a loop cost page faults (as much as a small FFT on the X7): reuse them with `dst=`. Many small
+    numpy calls (~50 us each, 9 us of it work) → one call for all poses gave 3-5x on the X7 and the X3.
+    Benchmark with the snap's own environment: with `MALLOC_MMAP_THRESHOLD_` (#105) the same code took 138 instead of
+    121 ms on the X7, because every array from 1 MiB on is fetched from the system again (`ru_minflt` counts it).
+    How to compare two versions: the same input for both, many pictures × options, and a control that must differ.
+139. **`BrokenPipeError` / `ConnectionResetError` tracebacks in the Logbook: the browser closed the page while it loaded**
+    (2026-12-23, ctrlx-barcode-reader 0.5.2 on the X3 with 50 thumbnails, `ui_check.py --device`; the template's
+    `web_server.py` and every app made from it). Harmless, but one traceback per request still on its way. 60 clients that
+    left in the middle wrote 240 log entries, also from outside of the routes (`socketserver` prints a traceback on stderr
+    when reading the request line or answering a 401/404 fails). Catching the two exceptions around the routes (as
+    ctrlx-system-analyzer did until 0.5.2) also hides a connection the *app* lost (PLC, camera): no log entry and no answer. Fix in
+    the template and all apps: rfile / wfile are wrapped, only their errors become `ClientGone`, and the server's `handle_error` stays
+    quiet for it. Test without a browser or a race: `socket.socketpair()`, send the request, close, run the handler.
+140. **An install script that is killed leaves the device in SERVICE** (X3, 2026-12-23, seven apps in one run). Updating an app takes ~20 s on
+    the X7 and ~2 min 15 s on the X3 with 32 apps, also for a 10 MB snap; `timeout 900` ended the script after seven of eight. SIGTERM ends Python
+    without its `finally`, so the switch back to OPERATING (`ctrlx.py install --service` does it the same way) didn't run; the update
+    that was running went on and finished on the device. Plan 3 min per app on an X3, in the background and without `timeout`; after an aborted run:
+    `tools/ctrlx.py --device x3 api GET /package-manager/api/v1/tasks` (all `done`?), then `tools/ctrlx.py --device x3 state OPERATING`.
+141. **An unplugged device still has a valid-looking entry in the kernel's neighbor table** (X3, 2026-12-28, ctrlx-network-scanner 0.4.3: listed
+    as up in the next scan). STALE means "answered once", possibly long ago: below `gc_thresh1` (128 entries) the kernel doesn't clean up.
+    Only REACHABLE (15-45 s after an answer) says that a host is there. Sending to a STALE entry starts 5 s DELAY, then 3 x 1 s PROBE to the
+    *old* MAC address, then FAILED; the next packet asks for a new MAC address (3 s). So send, poll the table until the entry is REACHABLE or
+    FAILED, and after FAILED send once more. A test tool that pings from the device refreshes the table and hides the problem: check from another machine.
+142. **One big, short-lived list keeps the memory of all threads high** (X3, 2026-12-29, ctrlx-network-scanner 0.4.4: 39 -> 59 MB in 10 steps, 0.4.5:
+    37 -> 45). Checking the text `1-65535` built the list of its ports (2.6-4.6 MB) at every settings save. Freeing a block that large makes glibc raise
+    its mmap / trim thresholds for the whole process (#105), so every thread pool (malloc arena, up to 8 per core; a web server with a thread per
+    request uses many) keeps more. It looks like a leak, but only ~2 of the 20 MB were in use. Check, count and compare with ranges, don't expand
+    just to validate. Find it: `malloc_info()` (used / kept per arena), the growth logged around each function. `MALLOC_ARENA_MAX` only hides it.
+    Compare versions on the same day and network: 9 or 6 hosts found also makes a difference.
+143. **An app can add controls to Bosch's own pages: `uiExtensions.header`** (ctrlX OS 4.6, COREvirtual 2026-12-15, X7
     2026-12-23). The shell of every Bosch page (`/`, `/automationcore/...`) reads all manifests and per entry appends a
     `<script type="module" src>` to the body and an element `tag` to `#pluginContainer` in the header: no iframe, same
     origin, the user's token in `sessionStorage["idm_token"]`. So it runs with that user's rights on every page. An entry has only `order`, `src`, `tag` - no

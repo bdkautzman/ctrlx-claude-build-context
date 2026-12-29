@@ -64,6 +64,11 @@
 .library .pat-name { font-weight: 600; }
 .library .row-actions { white-space: nowrap; text-align: right; }
 .library .row-actions .btn + .btn { margin-left: 6px; }
+/* the gear of the column chooser lies on the last (empty) title, in line with the trash buttons below it */
+.library-wrap { position: relative; }
+.library th.row-actions { min-width: 38px; }
+#cols-wrap { position: absolute; top: 2px; right: 6px; z-index: 2; background: var(--card); border-radius: 4px; }
+#btn-columns[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 .library .color-cell { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 /* the column chooser (kit.css .menu: position, frame, shadow) */
@@ -84,9 +89,20 @@
 .brush-size { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .brush-size input { width: 90px; }
 #brush-size-val { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
-.area-tool { display: inline-flex; align-items: center; gap: 0; }
-.area-tool .btn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.area-tool .shape-select { width: auto; height: 28px; padding: 0 4px; font-size: 13px; border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+/* the area tool: a split button - the tool itself and, joined to it, a narrow caret for its shape */
+.area-tool { display: inline-flex; align-items: stretch; }
+.area-tool #tool-rect { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.btn-caret { display: inline-grid; place-items: center; padding: 0 3px; margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.btn-caret .ic { width: 12px; height: 12px; }
+.btn-caret[aria-expanded="true"] { background: var(--hover); }
+/* the tool is selected: both halves are highlighted (like .btn-toggle), the caret a bit more under the mouse / while open */
+#tool-rect[aria-pressed="true"] + .btn-caret { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: var(--accent); color: var(--accent); }
+#tool-rect[aria-pressed="true"] + .btn-caret:hover, #tool-rect[aria-pressed="true"] + .btn-caret[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 24%, var(--card)); }
+.shape-menu { left: 0; right: auto; min-width: 140px; }
+.shape-menu [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 4px;
+  background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; white-space: nowrap; }
+.shape-menu [role="menuitemradio"]:hover, .shape-menu [role="menuitemradio"]:focus-visible { background: var(--hover); outline: none; }
+.shape-menu [aria-checked="true"], .shape-menu [aria-checked="true"] .ic { color: var(--accent); }
 .zoom-ctl { display: inline-flex; align-items: center; gap: 6px; }
 #zoom-label { min-width: 4.5ch; text-align: right; font-variant-numeric: tabular-nums; cursor: help; }
 .teach-stage:focus { outline: none; }

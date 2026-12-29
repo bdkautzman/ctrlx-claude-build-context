@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from app import probes
 from app.pdf_writer import A4, PdfDocument, truncate, wrap
+from app.rating import COUNTS_ONLY, CURRENT_LISTS
 
 MARGIN = 40.0
 INK = (31, 35, 40)
@@ -145,7 +146,7 @@ class _Layout:
 
 
 def _rating_cell(rating):
-    return (RATING_TEXT.get(rating, rating or ""), RATING_COLORS.get(rating, MUTED), "bold" if rating == "forbidden" else "regular")
+    return (RATING_TEXT.get(rating, rating or "-"), RATING_COLORS.get(rating, MUTED), "bold" if rating == "forbidden" else "regular")
 
 
 def _host_name(h):
@@ -227,9 +228,12 @@ def build(result, app_version="dev", generated_at=None):
         ("Not listed", rating.get("unlisted", 0), MUTED),
         ("Changes", changes.get("total", 0) if changes else "-", (199, 107, 0) if changes.get("total") else MUTED),
     ])
-    lay.paragraph("Ratings use the whitelist and blacklist as of {} (findings count hosts and open ports). "
+    lay.paragraph("Ratings use the whitelist and blacklist as of {} (findings count hosts and open ports).{} "
                   "Changes compare with the previous completed scan of the same profile{}.".format(
-                      _local(generated_at.isoformat()),
+                      _local(generated_at.isoformat()) if result.get("ratedWith", CURRENT_LISTS) == CURRENT_LISTS
+                      else "the scan",
+                      " Only the counts were stored with this scan, not which hosts and ports."
+                      if result.get("ratedWith") == COUNTS_ONLY else "",
                       " ({})".format(_local(changes.get("previousFinishedAt"))) if changes else " (none found)"),
                   8)
 
@@ -248,6 +252,10 @@ def build(result, app_version="dev", generated_at=None):
     if changes and changes.get("total"):
         lay.heading("Changes since the previous scan")
         rows = []
+        for n in changes.get("networksNew", []):      # not in scans stored before 0.4.4
+            rows.append([("network new", (199, 107, 0), "bold"), n["network"], n["interface"]])
+        for n in changes.get("networksGone", []):
+            rows.append(["network gone", n["network"], "{} - not connected any more".format(n["interface"])])
         for ip in changes.get("newHosts", []):
             rows.append([("new host", (199, 107, 0), "bold"), ip, ""])
         for ip in changes.get("goneHosts", []):

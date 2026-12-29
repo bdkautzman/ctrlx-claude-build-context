@@ -4,6 +4,21 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+## 1.3.3 (2026-12-23)
+
+- Web server: up to 64 connections wait for their answer instead of 5 (`request_queue_size`, as in the template since 0.1.8,
+  gotchas #102, KNOWN-ISSUES 37): with more at once the reverse proxy could answer HTTP 502.
+
+## 1.3.2 (2026-12-23)
+
+Built, never installed: replaced by 1.3.3 on the same day.
+
+- No errors in the Logbook any more when a page is closed or reloaded while it loads (`Unhandled error for GET ...` with a
+  `BrokenPipeError` / `ConnectionResetError` traceback per request; harmless; template's `ClientGone`, gotchas #139,
+  KNOWN-ISSUES 36). A connection that the app itself loses is still logged.
+- Tutorial: after "Show me" the ring moves to what it opened, e.g. the settings drawer (`www/kit.js` of the template, 2026-12-12,
+  user's report from the Shape Detector); first build with it.
+
 ## 1.3.1 (2026-12-11)
 
 - FOSS list (`fossinfo.json`): ctrlx-fbs 2.7.0 (was 2.5.1) - the versions the snap ships.

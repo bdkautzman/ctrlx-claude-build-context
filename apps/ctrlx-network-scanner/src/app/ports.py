@@ -64,13 +64,13 @@ PRESETS_TCP = {
     "common": COMMON_TCP,
     "industrial": INDUSTRIAL_TCP,
     "web": WEB_TCP,
-    "well-known": list(range(1, 1024)),
-    "all": list(range(1, 65536)),
+    "well-known": range(1, 1024),
+    "all": range(1, 65536),
 }
 PRESETS_UDP = {
     "common": COMMON_UDP,
     "industrial": INDUSTRIAL_UDP,
-    "well-known": list(range(1, 1024)),
+    "well-known": range(1, 1024),
 }
 
 # Ports a TCP scan may connect to but never sends data to: network printers print whatever
@@ -90,13 +90,15 @@ def service_name(proto, port):
     return SERVICES.get((proto, port), "")
 
 
-def parse_spec(spec, proto):
-    """Sorted list of ports for a spec. Raises PortSpecError."""
+def parse_ranges(spec, proto):
+    """The ports of a spec as sorted (first, last) ranges without overlap. Raises PortSpecError.
+    To check, count or look up ports: stays small, while the list of 1-65535 takes megabytes (KNOWN-ISSUES 29)."""
     presets = PRESETS_TCP if proto == "tcp" else PRESETS_UDP
-    ports = set()
+    found = []
     for item in [s for s in _SPLIT.split((spec or "").strip().lower()) if s]:
         if item in presets:
-            ports.update(presets[item])
+            preset = presets[item]
+            found += [(preset[0], preset[-1])] if isinstance(preset, range) else [(p, p) for p in preset]
             continue
         m = re.fullmatch(r"(\d{1,5})(?:-(\d{1,5}))?", item)
         if not m:
@@ -106,13 +108,29 @@ def parse_spec(spec, proto):
         b = int(m.group(2)) if m.group(2) else a
         if not (1 <= a <= 65535 and 1 <= b <= 65535) or b < a:
             raise PortSpecError("{!r}: ports must be 1..65535, ranges ascending".format(item))
-        ports.update(range(a, b + 1))
-    return sorted(ports)
+        found.append((a, b))
+    merged = []
+    for a, b in sorted(found):
+        if merged and a <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(b, merged[-1][1]))
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def parse_spec(spec, proto):
+    """Sorted list of ports for a spec, for the scan itself (others: parse_ranges). Raises PortSpecError."""
+    return [p for a, b in parse_ranges(spec, proto) for p in range(a, b + 1)]
+
+
+def count_spec(spec, proto):
+    """Number of ports of a spec. Raises PortSpecError."""
+    return sum(b - a + 1 for a, b in parse_ranges(spec, proto))
 
 
 def check_spec(spec, proto):
     try:
-        parse_spec(spec, proto)
+        parse_ranges(spec, proto)
         return []
     except PortSpecError as exc:
         return [str(exc)]

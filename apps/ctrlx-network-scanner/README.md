@@ -16,7 +16,7 @@ listing (`data/oui.tsv.gz`, public listing, see `fossinfo.json`).
 | Phase | How | Option in the profile |
 |---|---|---|
 | Targets | `auto` (all networks of this device), `if:XF10`, CIDR, ranges, addresses, host names; exclusions; refused above *Max. addresses per scan* | Targets / Exclude |
-| Discovery | **neighbor table**: one empty UDP datagram per address on directly connected networks (discard port 9) makes the kernel ARP for it; the kernel's neighbor table (rtnetlink) then lists who answered, with MAC address. **TCP**: connection attempts to 10 common ports, accepted *or refused* = up. **Multicast**: mDNS, SSDP, WS-Discovery queries (+ EtherNet/IP ListIdentity broadcast with automation identification) | discovery checkboxes, *Skip discovery* |
+| Discovery | **neighbor table**: one empty UDP datagram per address on directly connected networks (discard port 9) makes the kernel ARP for it; the kernel's neighbor table (rtnetlink) then lists who answered, with MAC address (an old entry only after the kernel confirmed it, up to 13 s more). **TCP**: connection attempts to 10 common ports, accepted *or refused* = up. **Multicast**: mDNS, SSDP, WS-Discovery queries (+ EtherNet/IP ListIdentity broadcast with automation identification) | discovery checkboxes, *Skip discovery* |
 | TCP ports | connect scan, port-major order (each host gets at most one attempt per round), `concurrency` attempts at a time, at most `ratePerSecond` new attempts per second | TCP ports, load limits |
 | UDP ports | the protocol's own status/discovery request (DNS, NTP, NetBIOS, SSDP, mDNS, WS-Discovery, CoAP, EtherNet/IP, BACnet) or an empty datagram; answer = open, ICMP port unreachable = closed, nothing = "open or filtered" (listed, not counted) | UDP ports |
 | Services | banners (SSH, FTP, SMTP, Telnet, VNC, MySQL, ...), `GET /` on web ports, TLS handshake + certificate (subject, issuer, validity, self-signed) on TLS ports | Service detection |
@@ -38,7 +38,7 @@ attempts/s, 16-32 at a time); scan production networks only with the plant owner
 | Tab | |
 |---|---|
 | Overview | start/abort a scan, live progress with the hosts found so far, last scan, schedules, this device's networks |
-| Results | any scan from the history: tiles, changes since the previous scan, host table with filter (text, rating), host details with ports/services; buttons add hosts/ports to the whitelist or blacklist; PDF/CSV/JSON download |
+| Results | any scan from the history: tiles, changes since the previous scan (hosts, ports, MAC addresses, networks the device lost or got), host table with filter (text, rating), host details with ports/services; buttons add hosts/ports to the whitelist or blacklist; PDF/CSV/JSON download |
 | History | chart of hosts per scan (red dot = forbidden findings), table with open/PDF/delete |
 | Profiles | editor with live size estimate, target/port preset chips, load limits, schedule; save, save and run, duplicate, delete (configure) |
 | Whitelist / Blacklist | the rating lists (configure) |
@@ -66,9 +66,9 @@ The lists never limit what is scanned (that is what targets/exclude are for); th
 whitelist = **expected**, blacklist = **forbidden** (alarm), neither = **not listed**; the blacklist
 wins. An entry has *hosts* (IP, network, range, MAC, MAC prefix like `00:60:34` = all devices of one
 vendor, name pattern like `plc-*`; empty = all hosts) and *ports* (`502, tcp/22, udp/161,
-tcp/8000-8100`; empty = the entry rates hosts). Ratings are computed with the **current** lists when
-results are shown, so whitelisting a finding takes effect at once (also in `last/alarms`); the
-history keeps the counts as rated when the scan finished ("Forbidden" column).
+tcp/8000-8100`; empty = the entry rates hosts). The **newest** scan is rated with the current
+lists, so whitelisting a finding takes effect at once (also in `last/alarms`). **Older** scans keep the ratings of their time
+(web UI, PDF, CSV, JSON), like the "Forbidden" column of the history; of scans stored before 0.4.6 only the counts are known.
 
 ## Data Layer (`ctrlx-network-scanner/...`)
 

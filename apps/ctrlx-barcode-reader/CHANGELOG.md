@@ -4,6 +4,24 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+## 0.5.3 (2026-12-23)
+
+- No errors in the Logbook any more when a page is closed or reloaded while it loads (`Unhandled error for GET ...` with a
+  `BrokenPipeError` / `ConnectionResetError` traceback per request; harmless; template's `ClientGone`, gotchas #139,
+  KNOWN-ISSUES 37). A connection that the app itself loses is still logged.
+
+## 0.5.2 (2026-12-23)
+
+- An image that arrives incomplete (`image incomplete: ...`, packets lost on the network) is taken again at once, up to two
+  times, before a read ends with an error (KNOWN-ISSUES 26; the same as in ctrlx-shape-detector 0.3.1). The lost images
+  stay visible: they count in `camera/failures`, `imageRetries` in the result (API, `result/json`) says how many there
+  were, and `grab-ms` includes them. `result/timestamp` is the time of the image that was used: for moving parts see
+  README "Incomplete images". Other camera errors end the read as before; live images are not taken again.
+
+Tested: `tools/check.sh`; clean builds amd64 + arm64. On the **X3** (arm64) with a Basler acA640-120gc and provoked losses: 189 reads,
+39 saved by the retry, 12 ended with an error after three lost images, about 0.16 s per lost image (KNOWN-ISSUES 26);
+`ui_check --device` admin + kit-view OK. The amd64 snap is not on a device yet.
+
 ## 0.5.1 (2026-12-11)
 
 - FOSS list (`fossinfo.json`): ctrlx-fbs 2.7.0 (was 2.5.1) and libicu74 74.2-1ubuntu3.3 (was 3.1) - the versions the snap ships.

@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 
 from app import config
 from app.camera import CameraError
@@ -107,10 +108,11 @@ class FakeCamera:
     """Stands in for app.camera.Camera: frames from the simulator (or a fixed image), scripted errors."""
 
     fail_open = None           # error text -> open() raises CameraError
-    grab_errors = []           # texts popped by grab() before it returns frames again
+    grab_errors = []           # texts (or CameraErrors) popped by grab() before it returns frames again
     frame = None               # imaging.Frame returned by every grab (else simulator / blank image)
     packet_stats = {}          # added to stats(): resentPackets, missingPackets
     gate = None                # threading.Event: grab() waits for it (a slow camera)
+    grab_s = 0.0               # how long every grab() takes, also a failing one
     instances = []
     opened = 0
     grabs = 0
@@ -136,6 +138,7 @@ class FakeCamera:
         cls.frame = None
         cls.packet_stats = {}
         cls.gate = None
+        cls.grab_s = 0.0
         cls.instances = []
         cls.opened = 0
         cls.grabs = 0
@@ -161,8 +164,10 @@ class FakeCamera:
         if FakeCamera.gate is not None:
             FakeCamera.gate.wait(10)
         FakeCamera.grabs += 1
+        time.sleep(FakeCamera.grab_s)
         if FakeCamera.grab_errors:
-            raise CameraError(FakeCamera.grab_errors.pop(0))
+            error = FakeCamera.grab_errors.pop(0)
+            raise error if isinstance(error, CameraError) else CameraError(error)
         from app import imaging
         if FakeCamera.frame is not None:
             return imaging.Frame(FakeCamera.frame.data, FakeCamera.frame.pixel_format, frame_id=FakeCamera.grabs)

@@ -7,7 +7,8 @@ Phases (each optional, see the profile):
                   EtherNet/IP ListIdentity broadcast when "identify automation devices" is on)
                 * neighbor:  directly connected networks - one empty UDP datagram per address
                   (to the discard port 9) makes the kernel resolve the MAC address; the
-                  neighbor table (netinfo.py) then lists the hosts that answered ARP
+                  neighbor table (netinfo.py) then lists the hosts that answered ARP. An old
+                  entry is no answer: the kernel has to confirm it first (_confirm_neighbors)
                 * tcp:       connection attempts to a few common ports; accepted OR refused = up
                 Without raw sockets (strict snap, `network` plug only) there is no ICMP ping.
   3. tcp        TCP connect scan of the hosts that are up (port-major order: every host gets
@@ -15,6 +16,7 @@ Phases (each optional, see the profile):
   4. udp        protocol-specific requests (probes.udp_payload); answer = open, ICMP port
                 unreachable (ECONNREFUSED on a connected UDP socket) = closed, nothing = open|filtered
   5. services   identify the open TCP ports (probes.identify_tcp)
+     then        hosts known from ARP only are asked once more: gone meanwhile = not listed
   6. names      reverse DNS, NetBIOS name status, mDNS reverse lookup; MAC vendors (oui.py)
 
 Load limits: `concurrency` open attempts at a time and `ratePerSecond` new attempts per second
@@ -40,6 +42,9 @@ log = logging.getLogger("scanner")
 UNREACHABLE_ERRNOS = {errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN}
 NEIGHBOR_BATCH = 128          # addresses per ARP batch: keeps the kernel's neighbor table small
 NEIGHBOR_WAIT_S = 2.0         # the kernel tries ARP 3x at 1 s; answers come within ~1 s
+# An old (STALE) entry: 5 s DELAY, 3 x 1 s PROBE to the old MAC address, then 3 x 1 s ARP for a new one
+NEIGHBOR_CONFIRM_S = 13.0
+NEIGHBOR_POLL_S = 0.25
 MULTICAST_LISTEN_S = 3.0
 NAMES_TIMEOUT_S = 3.0
 PHASE_WEIGHTS = {"targets": 1, "discovery": 25, "tcp": 45, "udp": 15, "services": 10, "names": 4}
@@ -63,8 +68,8 @@ class Environment:
         return netinfo.interfaces()
 
     def neighbor_map(self):
-        """{ip: Neighbor} of the valid entries; raises NetinfoError/OSError if the table can't be read."""
-        return {n.ip: n for n in netinfo.neighbors() if n.valid}
+        """{ip: Neighbor}, entries in any state; raises NetinfoError/OSError if the table can't be read."""
+        return {n.ip: n for n in netinfo.neighbors()}
 
     def gateway_ips(self):
         return netinfo.gateway_ips()
@@ -300,6 +305,8 @@ class Scan:
         if tcp_ports and p.get("serviceDetection", True):
             await self._services()
         self._check()
+        await self._drop_vanished()
+        self._check()
         # 6. names, MACs, vendors -----------------------------------------------------------
         await self._names()
 
@@ -354,6 +361,7 @@ class Scan:
         arp_done = set()   # directly connected addresses whose ARP answer (or silence) we know
         if p.get("discoverNeighbors", True) and local_set:
             local = [ip for ip in self._targets if ip in local_set]
+            old = []       # answered some time ago, not confirmed yet
             for i in range(0, len(local), NEIGHBOR_BATCH):
                 batch = local[i:i + NEIGHBOR_BATCH]
                 await self._neighbor_batch(batch)
@@ -364,13 +372,23 @@ class Scan:
                     break
                 for ip in batch:
                     n = found.get(ip)
-                    if n is not None and n.valid:
-                        self._mark_alive(ip, "arp")
-                        with self._lock:
-                            self._host(ip)["mac"] = n.mac
+                    if n is not None and n.valid and not n.confirmed:
+                        old.append(ip)
+                        continue
+                    if n is not None and n.confirmed:
+                        self._arp_answer(n)
                     arp_done.add(ip)
                 self._step(len(batch))
                 self._check()
+            if old:
+                try:
+                    confirmed, silent = await self._confirm_neighbors(old)
+                except (netinfo.NetinfoError, OSError) as exc:
+                    self._notes.append("neighbor table not readable ({}) - TCP discovery used instead".format(exc))
+                else:
+                    for n in confirmed.values():
+                        self._arp_answer(n)
+                    arp_done.update(confirmed, silent)
         if p.get("discoverTcp", True):
             # an address on a directly connected network that did not answer ARP cannot answer TCP
             # either: only the others get connection attempts
@@ -395,7 +413,7 @@ class Scan:
                         h = self._hosts.get(ip)
                         if h is not None and not h["mac"]:
                             h["mac"] = n.mac
-                    if p.get("discoverNeighbors", True):
+                    if p.get("discoverNeighbors", True) and n.confirmed:
                         self._mark_alive(ip, "arp")
         with self._lock:
             self._phase_done = self._phase_total
@@ -403,10 +421,14 @@ class Scan:
     async def _neighbor_batch(self, batch):
         """One empty UDP datagram to the discard port of each address: the kernel resolves the
         MAC address first (ARP), which is all we want."""
+        await self._send_empty(batch)
+        await asyncio.sleep(NEIGHBOR_WAIT_S)
+
+    async def _send_empty(self, ips):
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.setblocking(False)
         try:
-            for ip in batch:
+            for ip in ips:
                 await self._limiter.wait()
                 with self._lock:
                     self._probes += 1
@@ -414,9 +436,61 @@ class Scan:
                     sock.sendto(b"", (ip, 9))
                 except OSError:
                     pass
-            await asyncio.sleep(NEIGHBOR_WAIT_S)
         finally:
             sock.close()
+
+    def _arp_answer(self, neighbor):
+        self._mark_alive(neighbor.ip, "arp")
+        with self._lock:
+            self._host(neighbor.ip)["mac"] = neighbor.mac
+
+    async def _confirm_neighbors(self, ips):
+        """({ip: Neighbor} that are there now, {ip} that don't answer) - neither: still undecided after
+        NEIGHBOR_CONFIRM_S. A datagram to an old entry makes the kernel ask the known MAC address; when that fails,
+        a second one makes it ask for a new MAC address (another device may have the IP address now)."""
+        pending, asked, asked_again = set(ips), False, set()
+        confirmed, silent = {}, set()
+        deadline = self._loop.time() + NEIGHBOR_CONFIRM_S
+        while True:
+            found = await asyncio.to_thread(self.env.neighbor_map)
+            retry = []
+            for ip in sorted(pending, key=_ip_key):
+                n = found.get(ip)
+                if n is not None and n.confirmed:
+                    confirmed[ip] = n
+                elif not asked:
+                    retry.append(ip)
+                elif n is not None and n.undecided:
+                    continue
+                elif ip in asked_again:
+                    silent.add(ip)
+                else:
+                    asked_again.add(ip)
+                    retry.append(ip)
+            pending -= confirmed.keys() | silent
+            await self._send_empty(retry)
+            asked = True
+            if not pending or self._loop.time() >= deadline:
+                return confirmed, silent
+            await asyncio.sleep(NEIGHBOR_POLL_S)
+            self._check()
+
+    async def _drop_vanished(self):
+        """Hosts that only ARP reported and that answered nothing since may have gone while the kernel still
+        called them reachable: ask again, and don't list those that are silent now."""
+        with self._lock:
+            quiet = [ip for ip, h in self._hosts.items()
+                     if h["alive"] and h["via"] == {"arp"} and not h["tcpClosed"]
+                     and not any(p["state"] == "open" for p in [*h["tcp"].values(), *h["udp"].values()])]
+        if not quiet:
+            return
+        try:
+            _confirmed, silent = await self._confirm_neighbors(quiet)
+        except (netinfo.NetinfoError, OSError):
+            return
+        with self._lock:
+            for ip in silent:
+                self._hosts[ip]["alive"] = False
 
     async def _tcp_ping(self, ip):
         timeout = self._timeout

@@ -43,7 +43,7 @@ Update 2026-12-10: 0.5.0 on the X7 (camera 192.168.1.18 not reachable that night
 | 23 | Long-term impact of the workarounds | analysis, 2026-11-04 | - |
 | 24 | Version 0.2.0 on the devices | measurements, 2026-11-04 | - |
 | 25 | A stream port reserved by ctrlX cut the image stream | fixed in 0.2.0 | - |
-| 26 | Camera region on the X3: about 1 image in 100 fails | **open** | check `result/ok`, read again |
+| 26 | Camera region on the X3: about 1 image in 100 fails | worked around in 0.5.2 (tested on the X3 with a Basler), cause **open** | taken again up to 2 times, see 26; check `result/ok` |
 | 27 | One HTTP 502 during a Reconnect loop | not repeated | - |
 | 28 | Save and load with ctrlX configurations | tested on the X3, 2026-11-05 | - |
 | 29 | Camera cable pull: recovers by itself, but `camera/state` lags several seconds | recovery tested on the X7, 2026-11-05; lag **open** | check `result/ok` and `camera/error` |
@@ -53,6 +53,9 @@ Update 2026-12-10: 0.5.0 on the X7 (camera 192.168.1.18 not reachable that night
 | 33 | Version 0.5.0 (kit 0.10.0) on the X7 + X3 2026-12-10; the X7's camera not reachable, no image tested | partly tested (2026-12-10) | see 33 |
 | 34 | Download enabled for about a second after picking an older read in the history (the PNG of the newest read) | fixed in 0.5.1 (2026-12-11) | - |
 | 35 | Version 0.5.1 on the X7 + X3 (2026-12-11) | smoke test OK on both | see 35 |
+| 36 | Version 0.5.2 on the X3 (2026-12-23) | smoke test OK, retry tested with provoked losses; X7 open | see 36 and 26 |
+| 37 | A page closed while it loads the history's thumbnails: a `BrokenPipeError` traceback per image in the Logbook | fixed in 0.5.3 (2026-12-23; on the X3 since then, the X7 still has 0.5.1) | see 37 |
+| 38 | Version 0.5.3 on the X3 (2026-12-23) | smoke test OK | clean snaps on the **X3** (OPERATING before and after); not on the X7 (user, 2026-12-23): `running`, heartbeat, settings kept, `ui_check --device` as admin and kit-view OK, 60 requests aborted through the reverse proxy: no error in the Logbook, the next answer complete. RSS a few minutes after the start: X3 74.6 MB |
 
 ## 1. Software trigger of the STC-MCS500POE produces no frame (open)
 
@@ -236,8 +239,13 @@ user first; candidate: extend `tools/foss_from_prime.py` with wheel license file
 
 ## 19. Not tested yet
 
-Updated 2026-11-14; results in 24, 28 and 29.
+Updated 2026-12-23; results in 24, 28 and 29.
 
+* **0.5.3** (38): configuration save / load, reboot, the test users kit-operate / kit-configure.
+* **0.5.2** (X3: 36): the amd64 snap on the X7 (built, snap check 0 errors). The retry (26) with the STC-MCS500POE and 5 MP: whether it
+  starts the next acquisition right after an incomplete one, and what a lost image costs. On a device also not seen: three reads
+  in a row that lose all their images (reopens the camera; unit test only), the automatic packet delay raised between two tries,
+  a code decoded from an image that was taken again (no label in front of the camera).
 * **The anonymous view and the user button** (template 0.8.0, 2026-11-15, in 0.4.0): unit tests (`AnonymousViewTest`)
   and `ui_check` admin + `--role reader` locally only - not through the device's reverse proxy, where `/public/v1` is
   unrestricted, and not through IXON.
@@ -481,11 +489,48 @@ The app kept the rejected stream object until a good port was found. Dropping a 
 Reproduced on the X7: two streams, the first dropped afterwards: port register 0, no frames; first dropped before the next is created: frames arrive. The reserved range is ~3.5 % of the ports the OS
 hands out, so this hit about 1 in 30 camera opens since 0.1.0, and cost 3 failed reads (9 s) until the app reopened the camera. Gotchas #106.
 
-## 26. Camera region on the X3: about 1 image in 100 fails (open, 2026-11-04)
+## 26. Camera region on the X3: about 1 image in 100 fails (2026-11-04; worked around in 0.5.2, cause open)
 
-With a camera region the X3 loses whole images: 1 of 289, 5 of 1291, 4 of 364 (0.3-1.1 %), with `image incomplete: timeout`, the packets of about one frame missing. The read ends with an error result, the next one works.
+With a camera region the X3 loses whole images: 1 of 289, 5 of 1291, 4 of 364 (0.3-1.1 %), with `image incomplete: timeout`, the packets of about one frame missing. The read ended with an error result (until 0.5.1), the next one worked.
 It doesn't depend on the read rate: the last run was at 1.5 reads/s (600 ms exposure), with 60 µs delay. On full frames the X3 lost 1 image in 8850; the X7 lost none with a region (over 580 reads) or on full frames (31395). Cause unknown. A PLC should
 check `result/ok` and read again. Open: test smaller and larger regions, 40 against 100 µs, `packet-timeout` and `frame-retention` of the Aravis stream.
+
+**Since 0.5.2 (2026-12-23, user's request) an incomplete image is taken again** within the same read, as in ctrlx-shape-detector 0.3.1
+(its KNOWN-ISSUES 18):
+
+* Up to 2 times (`IMAGE_RETRIES` in `reader.py`), not once: the shape detector's test on the X3 with a Basler lost 2 of 184 images,
+  one after the other.
+* Taken again: reads from the page, the PLC and continuous reading. Not taken again: live images (the next one comes anyway),
+  `no image within ... ms` (it already waited the whole timeout) and camera errors that last.
+* Every lost image counts in `camera/failures`; `imageRetries` in the result says how many came before the one that was used, `grab-ms`
+  includes them. A read that loses all three ends with the error, `imageRetries` 0 and no `grabMs`; it counts as one error in a
+  row, three such reads reopen the camera, as before.
+* The second loss within 20 images still raises the automatic packet delay by one step (2), so the third try already runs with it.
+* Caveat for moving parts: the image used is later than the trigger (README "Incomplete images").
+* Cost: exposure and transfer of the lost image plus Aravis' wait for its missing packets (`frame-retention`, default 100 ms, not changed by
+  the app): 0.16 s with the Basler below, not measured with the STC-MCS500POE (5 MP).
+* Not shown on the page: only the *failed* counter of the camera card goes up. The page has no warnings in a result.
+* Tested: unit tests with scripted losses (`test_reader.py`, `test_camera.py::GrabTest`); the reader with Aravis' fake camera and buffers
+  reported as `timeout`, `singleframe` and `trigger`: 0-3 losses in a row, one result per read, `failures` counted.
+
+**Real losses on the X3** (2026-12-23, 0.5.2, `singleframe`, Basler acA640-120gc at 192.168.1.18, Mono8 658 x 492, exposure 45 ms, packets 1520 B,
+camera region off unless named). A fixed `camera.packetDelayUs` that is too short provokes the losses and is not raised automatically:
+
+| Packet delay | Reads | First image good | Saved by 1 / 2 retries | Error (3 lost) | Images lost |
+|---|---|---|---|---|---|
+| automatic (40 µs) | 10 | 9 | 1 / 0 | 0 | 1 |
+| 25 µs | 20 | 19 | 1 / 0 | 0 | 1 |
+| 20 µs | 25 | 17 | 5 / 1 | 2 | 13 |
+| 15 µs | 37 | 25 | 8 / 2 | 2 | 18 |
+| 15 µs, PLC handshakes over the Data Layer (`request-id`, `trigger`) | 12 | 4 | 4 / 0 | 4 | 16 |
+| 15 µs, continuous every 100 ms | 40 | 25 | 8 / 4 | 3 | 25 |
+| 15 µs, camera region 320 x 240 | 20 | 20 | 0 / 0 | 0 | 0 |
+| 10 µs | 25 | 19 | 2 / 3 | 1 | 11 |
+| **All** | **189** | **138** | **29 / 10** | **12** | **85** |
+
+* `grab-ms` (median): 51-58 ms without a loss, 213-256 ms with one, 368-413 ms with two; an error comes 470-495 ms after the request.
+* `camera/frames` and `camera/failures` matched the results exactly in every run; every handshake ended, one result per request.
+* The small camera region lost nothing here, although a region is what loses images with the STC-MCS500POE (above): 20 reads say little.
 
 ## 27. One HTTP 502 during a Reconnect loop (not repeated, 2026-11-04)
 
@@ -596,6 +641,25 @@ before and after): state `running`, heartbeat increasing, `settings.json` in app
 `snap services` active, `ui_check.py --device` as admin and as the test user kit-view (`--role reader`) OK on both.
 RSS from the System Analyzer a few minutes after the start: X7 74.8 MB, X3 74.0 MB. X7: the camera 192.168.1.18 still not reachable ("Can't connect to device", as with 0.5.0, #33) - no real image; X3: the simulated camera (Aravis Fake) opened.
 Not done this round: configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
+
+## 36. Version 0.5.2 on the X3 (2026-12-23)
+
+Clean arm64 snap, installed with `tools/ctrlx.py install --service` (OPERATING before and after): settings unchanged by the update, Data Layer
+30 nodes, heartbeat increasing, service active, `ui_check.py --device x3` as admin and as kit-view (`--role reader`) OK. Logbook since the
+start: no errors but those of 37. RSS from the System Analyzer after the tests: 86.9 MB (simulated camera; ~50 small real images in the history).
+The retry with real losses: 26. The camera was borrowed from the shape detector; afterwards the settings were put back (`simulated`,
+192.168.1.99; the API returns them byte-identical, the file now also has the default `access.anonymousView` = false that 0.4.0
+added) and the Basler released (control register free).
+Not done: the X7 (amd64 snap), configuration save/load, reboot, writes by the test users kit-operate / kit-configure.
+
+## 37. Traceback in the Logbook when a page closes while images load (fixed in 0.5.3, 2026-12-23)
+
+Seen on the X3 with 0.5.2 during `ui_check.py --device x3`, which opens the page and closes it about a second later, with 50 reads in the
+history: `web: Unhandled error for GET .../api/v1/images/142/thumb` with a `BrokenPipeError` traceback for each image still on its way.
+The browser was gone, so nothing is lost; the app keeps running. `web_server.py` did not change in 0.5.2, and the template and the other
+apps have the same `_dispatch`. Fixed in 0.5.3 like in the template (`ClientGone`,
+gotchas #139): `test_a_closed_page_is_no_error` and two more tests in `tests/test_web_and_nodes.py`, which fail with the
+0.5.2 web server. Open: the same check on a device.
 
 ## Diagnostics (how the findings were made)
 

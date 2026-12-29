@@ -41,8 +41,8 @@ for now (see "RAM").
   counters, **Reconnect**). A click on a result row shows only that object on the picture (again, or **Show all**:
   all of them; with continuous detection the selection follows the same part). The pen next to a pattern's name
   (configure) opens it in the editor.
-* **Patterns** (the library): thumbnail, name, method, symmetry, angle range, sizes, min. score - **Columns** chooses
-  more (color, area, polarity, edge contrast, mirrored, max. objects, search region, mask strokes, edge points,
+* **Patterns** (the library): thumbnail, name, method, symmetry, angle range, sizes, min. score - the gear at
+  the right end of the title row chooses more columns (color, area, polarity, edge contrast, mirrored, max. objects, search region, mask strokes, edge points,
   changed; kept in the browser). The check boxes choose the patterns a detection looks for (none checked = all;
   setting `detection.patterns`, configure). **Download** (view) saves all patterns as one JSON file with their
   pictures; **Upload…** (configure) loads such a file: a pattern with the same name is replaced (its number stays),
@@ -51,10 +51,11 @@ for now (see "RAM").
   1. *Teach image*: **Camera** (a new picture), **Newest result**, **Upload…** (PNG/JPEG/BMP/TIFF, 8 or 16 bit).
      The mouse wheel over the picture zooms in (up to 16×); the middle mouse button or Space + drag moves the
      zoomed picture, **Fit** shows all of it.
-  2. *Area* tool, its shape from the dropdown next to it:
+  2. *Area* tool (the first button, named after its shape); the caret next to it chooses the shape:
      *Rectangle*: drag to draw it, drag inside to move, the corner / edge handles to resize, the round handle to
      turn (Shift: 5° steps) - or type X, Y, W, H, angle. *Circle*: drag from its center outwards; a point on it
-     resizes. *Polygon*: click its corners, close it with a double-click, Enter or a click on the first corner
+     resizes. *Polygon*: drag for one with five corners (a drawn rectangle or circle switched to *Polygon* gets five
+     too), or click your own corners and close it with a double-click, Enter or a click on the first corner
      (Backspace takes the last one back, Esc stops); drag a corner to move it, double-click a corner to remove it
      or a side to add one. Only the edges inside the area count. Draw it tight around the part, turned with the
      part: the area's angle becomes the part's angle, and results add the rotation found (a part taught with
@@ -70,6 +71,9 @@ for now (see "RAM").
   4. Parameters: method (edges / gray values), polarity (*same as taught*, or *any* to find inverted contrast too),
      edge contrast (0 = automatic), symmetry (automatic = detected), angle from / to, min. score (0.1-1), max.
      objects, *find mirrored parts too*, *find other sizes* (scale from / to).
+     Tips from a difficult drawing (KNOWN-ISSUES 23): **parts that vary** (hand-drawn, tolerances) - a small size range
+     (0.85-1.15), for circles that are not quite round also symmetry *none*; look-alikes outside the work area - a search
+     region; a plain straight line looks like every other straight edge - a search region and no size range.
   5. The model appears over the picture (green dots: the edges it matches) with its info (edge points, pyramid
      levels, contrast, symmetry, reference point). **Test** finds it in the teach picture, **Test on new image**
      takes a camera picture and finds it there (**Back to teach image** returns). **Save**.
@@ -85,6 +89,14 @@ for now (see "RAM").
 Roles: *View* (`ctrlx-shape-detector.web.all.r`) sees everything (results, pictures, history, patterns);
 *Operate* (`.web.operate.x`) also detects, runs continuous detection and the live picture, reconnects the camera;
 *Configure* (`.web.all.rw`) also teaches, edits, deletes and chooses patterns and changes the settings.
+
+## Incomplete pictures
+
+The camera sends a picture as many network packets; when some are lost for good, the picture is incomplete (seen on the X3,
+KNOWN-ISSUES 18). The app then takes a new picture at once, up to two times, and only then ends the detection with
+`image incomplete: ...`. Each lost picture costs about 0.17 s. **For moving parts:** the picture used is then that much later than
+the start of the detection. `result/timestamp` is its real time, and `imageRetries` in `result/json` (0 = the first picture
+was good) tells a PLC to correct or drop such a result.
 
 ## Coordinates, angles, reference point
 
@@ -126,12 +138,12 @@ Roles: *View* (`ctrlx-shape-detector.web.all.r`) sees everything (results, pictu
 | `result/pattern-id` | array-of-int32 (ARRAY OF DINT) | read | pattern number of each object |
 | `result/pattern` | array-of-string | read | pattern name of each object |
 | `result/mirrored` | array-of-bool8 | read | found mirrored |
-| `result/duration-ms`, `grab-ms`, `detect-ms` | float32 | read | request → result, image acquisition, matching |
+| `result/duration-ms`, `grab-ms`, `detect-ms` | float32 | read | request → result, image acquisition (with the pictures taken again), matching |
 | `result/timestamp` | string | read | time of the picture (ISO 8601) |
 | `result/error` | string | read | error text of the detection, else empty |
-| `result/json` | string (JSON) | read | the whole result in one consistent read: `{sequence, ok, count, objects: [{pattern, name, x, y, angle, score, scale, mirrored}], times, error}` |
+| `result/json` | string (JSON) | read | the whole result in one consistent read: `{sequence, ok, count, objects: [{pattern, name, x, y, angle, score, scale, mirrored}], times, imageRetries, error}` |
 | `camera/state`, `model`, `address`, `error` | string | read | camera state (`connected`, `connecting`, `disconnected`, `error`) |
-| `camera/frames`, `failures`, `resent-packets`, `missing-packets` | uint32 | read | camera counters |
+| `camera/frames`, `failures`, `resent-packets`, `missing-packets` | uint32 | read | camera counters; `failures` counts every lost picture, also one that was taken again |
 | `patterns/list` | string (JSON) | read | the library: `[{id, name, method, symmetry}]` |
 | `status/state`, `status/version`, `status/heartbeat` | | read | as in every app of this kit |
 | `settings/active` | string (JSON) | read (configure) | the active settings |
@@ -198,21 +210,17 @@ back-to-back detection: X7 111 MB RSS (max 121), X3 104 MB (max 115), no growth 
 
 ## Speed
 
-Accuracy came first (the user's choice); measured on the X7 with 3 patterns: 544 ms per detection - image 54 ms
-(45 ms exposure), matching 490 ms: Square with size range 0.45-1.7 391 ms, Triangle 27 ms, Blob 69 ms. A size range
-costs most; a search region, a narrower angle range and fewer chosen patterns help. More: ROADMAP "Speed".
-
-**X7 vs X3** (0.2.0, 15 min of back-to-back detection each, 3 patterns incl. a size range 0.33-2.5, 6 objects per
-picture; KNOWN-ISSUES 14):
+Matching with 3 patterns, one of them with a size range 0.33-2.5 (KNOWN-ISSUES 14, 15):
 
 | | X7 (amd64) | X3 (arm64) |
 |---|---|---|
-| time per detection (median / p95) | 611 / 624 ms | 5001 / 5470 ms |
-| detections per minute | 98 | 12 |
-| app CPU (one core) / RSS | 91 % / 111 MB | 90 % / 104 MB |
-| failed images | 0 of 1472 | 1 of 182 (GigE packets lost) |
+| matching, 0.3.0 (0.2.0), Basler, 6 objects per picture | **147 ms** (666 ms) | **2.7 s** (5.8 s) |
+| whole detection with the image (45 ms exposure) | 202 ms (721 ms) | 2.5-2.7 s, up to 9.6 s while another app is installed |
+| RSS | 105 MB | 102-113 MB |
 
-The app uses one core for matching; ctrlX OS gives apps cores 0-1 on both (2-3 are for real time).
+A size range costs most (Square 101 of 147 ms); a narrower size or angle range, a search region and fewer chosen patterns
+help. *Gray values* is much slower than *Edges*, above all with a size range (KNOWN-ISSUES 16). The coarse search runs on
+two threads, the rest on one; ctrlX OS gives apps cores 0-1 on both devices (2-3 are for real time).
 
 ## Camera and network
 

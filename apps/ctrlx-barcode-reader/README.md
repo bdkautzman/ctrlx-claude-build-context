@@ -68,13 +68,13 @@ the tutorial and **About** (name, version, author, license, AI note).
 | `result/text`, `result/format` | string | r | first code (reading order: top to bottom, left to right) |
 | `result/codes` | string | r | JSON `[{"format","text","corners":[[x,y]×4]}]` in sensor pixels |
 | `result/duration-ms` | float64 | r | from the trigger to the result (incl. waiting in the queue) |
-| `result/grab-ms`, `result/decode-ms` | float64 | r | of that: getting the complete image; decoding it |
-| `result/timestamp` | string | r | time of the image, ISO 8601 in the device's time zone |
+| `result/grab-ms`, `result/decode-ms` | float64 | r | of that: getting the complete image (with the images taken again); decoding it |
+| `result/timestamp` | string | r | time of the image that was used, ISO 8601 in the device's time zone |
 | `result/error` | string | r | e.g. `no image within 3000 ms`, `camera not connected: …` - empty when OK |
-| `result/json` | string | r | the whole result in **one** node - read this for a consistent set |
+| `result/json` | string | r | the whole result in **one** node - read this for a consistent set. Only here: `imageRetries`, see "Incomplete images" |
 | `camera/state` | string | r | `connected`, `connecting`, `disconnected`, `error` |
 | `camera/model`, `camera/address`, `camera/error` | string | r | |
-| `camera/frames`, `camera/failures` | uint64 | r | images received / failed since the app started |
+| `camera/frames`, `camera/failures` | uint64 | r | images received / failed since the app started; `failures` counts every lost image, also one that was taken again |
 | `camera/resent-packets`, `camera/missing-packets` | uint64 | r | since the camera was opened: requested again (the device is near its limit); lost for good |
 | `status/version`, `status/state`, `status/heartbeat`, `settings/active` | | r | as in every app of this kit |
 
@@ -88,6 +88,15 @@ PLC sequences:
   (or `result/ok`, `result/text`, …).
 * **Id**: write `request-id` = n (n = previous + 1, skip 0) → wait until `result/request-id` = n → read the result.
   Up to 4 requests can wait; each gets its own result in order.
+
+## Incomplete images
+
+The camera sends an image as many network packets; when some are lost for good, the image is incomplete (seen on the X3,
+KNOWN-ISSUES 26). The app then takes a new image at once, up to two times, and only then ends the read with
+`image incomplete: ...`. Each lost image costs its exposure and transfer plus about 0.1 s of waiting for the missing packets
+(0.16 s with a 0.3 MP Basler at 45 ms exposure on the X3). **For moving parts:** the image used is then that much later
+than the trigger. `result/timestamp` is its real time, and `imageRetries` in `result/json` (0 = the first image was good)
+tells a PLC to correct or drop such a result. Other camera errors, such as `no image within 3000 ms`, end the read at once.
 
 ## Settings (app data `ctrlx-barcode-reader/settings.json`)
 
@@ -144,7 +153,7 @@ In order of effect:
    auto exposure isn't reliable with one frame per read, and in a dark room it ended with a black picture (`KNOWN-ISSUES.md` 24).
 2. **Camera region** for a label that stays in one place: less to transfer and to decode. Draw the region with **Region**, tick
    *Camera sends only the region* in the settings. The picture then shows only the region; **Clear** gets the full frame back. Leave a margin:
-   a label moving out of the region is not read. On an X3 about 1 image in 100 then fails with an error (`KNOWN-ISSUES.md` 26), so a PLC should check `result/ok` and read again.
+   a label moving out of the region is not read. On an X3 about 1 image in 100 then arrives incomplete and is taken again ("Incomplete images", `KNOWN-ISSUES.md` 26); a PLC should still check `result/ok`.
 3. **Only the symbologies in use**, and rotation and downscaled search off when labels have a fixed orientation and size. These searches also make
    reading more tolerant, so check the success rate after switching them off.
 4. **Mono8** (default) needs no debayering. Choose a Bayer format only for a color picture; it costs the X3 about 40 ms more per read.

@@ -2,6 +2,53 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.4.0 (2026-12-28)
+
+Hatched and narrow parts need no special teaching any more (KNOWN-ISSUES 23-25; edge method, old and new drawing compared):
+- **Hatched or textured parts keep their score.** A pattern now has only edges that reach its edge contrast, and the search
+  goes a little below it (0.7 of it). Before, a pattern also took edges the search then ignored: a hatched bar scored 0.80 in its
+  own picture and 0.46 in a darker one, now 0.99 and 0.81 with the automatic edge contrast.
+- **Narrow parts are found fast however the rectangle is drawn.** The coarse search steps follow the size of the part itself, not
+  the rectangle's narrow side: a line in a tight rectangle 946 → 50 ms, 13 patterns 1.86 → 0.50 s (build VM).
+- Parts close together or crossing are told apart by their own outline, not by the rectangle: a second bar beside the first was left
+  out when the rectangle was drawn wide; a long part is not reported twice along itself.
+- Saved patterns, settings and results keep their format. Patterns are built anew from their saved picture when the app starts;
+  their scores change a little (mostly up).
+
+## 0.3.2 (2026-12-23)
+
+- No errors in the Logbook any more when a page is closed or reloaded while it loads (`Unhandled error for GET ...` with a
+  `BrokenPipeError` / `ConnectionResetError` traceback per request; harmless; template's `ClientGone`, gotchas #139,
+  KNOWN-ISSUES 19). A connection that the app itself loses is still logged.
+
+## 0.3.1 (2026-12-23)
+
+- A picture that arrives incomplete (`image incomplete: ...`, packets lost on the network) is taken again at once, up to two
+  times, before a detection or a teach picture ends with an error (KNOWN-ISSUES 18). The lost pictures stay visible: they
+  count in `camera/failures`, the result gets a warning and `imageRetries` (API, `result/json`), and `grab-ms` includes
+  them. `result/timestamp` is the time of the picture that was used. Other camera errors end the detection as before.
+
+## 0.3.0 (2026-12-23)
+
+Faster matching, same results (KNOWN-ISSUES 15; with the Basler on the X7 666 → 147 ms, on the X3 5.8 → 2.7 s):
+- `matcher.py` computes the same search differently: all candidates of a level are scored together instead of one call
+  per pose, the rotated patterns of the coarse search are remembered, its FFTs are real ones of the smallest exact size
+  (only around the search region, if one is set) on two threads. No setting, pattern or result format changes.
+- Compared with 0.2.0's matcher: 498 searches (all pattern options, real, turned, darkened and rendered pictures), 907
+  objects, the same ones with the same position, angle and score (differences < 1e-8 px).
+- Fixed: a *Gray values* pattern was not taught exactly the same way at every start of the app (gotchas #138). Its
+  positions can differ slightly from 0.2.0's once; edge patterns are not affected.
+
+The user's UI notes of 2026-12-23:
+- The column chooser of the pattern table is a gear at the right end of the title row, above the trash buttons (was a
+  *Columns* button over the table).
+- The area tool is one split button as high as its neighbors: it is named after its shape (Rectangle / Circle /
+  Polygon, was *Area*), and a narrow caret opens the choice (was a dropdown that repeated the name). Both halves
+  are highlighted while the tool is selected.
+- The polygon area has five corners: switching a drawn area to *Polygon* turns it into a pentagon in the same X / Y /
+  W / H (was the rectangle's four corners, which looked unchanged), and dragging with the Polygon tool draws one.
+  Clicking any number of own corners works as before.
+
 ## 0.2.0 (2026-12-12)
 
 The user's list of 2026-12-12:

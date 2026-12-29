@@ -4,6 +4,21 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+## 0.5.3 (2026-12-23)
+
+- Web server: up to 64 connections wait for their answer instead of 5 (`request_queue_size`, as in the template since 0.1.8,
+  gotchas #102, KNOWN-ISSUES 30): with more at once the reverse proxy could answer HTTP 502.
+
+## 0.5.2 (2026-12-23)
+
+Built, never installed: replaced by 0.5.3 on the same day.
+
+- No errors in the Logbook any more when a page is closed or reloaded while it loads (`Unhandled error for GET ...` with a
+  `BrokenPipeError` / `ConnectionResetError` traceback per request; harmless; template's `ClientGone`, gotchas #139,
+  KNOWN-ISSUES 29). A connection that the app itself loses is still logged.
+- Tutorial: after "Show me" the ring moves to what it opened, e.g. the settings drawer (`www/kit.js` of the template, 2026-12-12,
+  user's report from the Shape Detector); first build with it.
+
 ## 0.5.1 (2026-12-11)
 
 - `www/kit.js` from template Unreleased (gotchas #133): the connection dialog and the required login no longer close

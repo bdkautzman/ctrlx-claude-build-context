@@ -905,7 +905,7 @@
     else if (ed.drawing) parts.push(el("p", { class: "muted", text: "Polygon: " + ed.drawing.length + " corners. Click the next one; " +
       "double-click, Enter or a click on the first corner closes it, Backspace takes the last one back, Esc stops." }));
     else if (!ed.rect) parts.push(el("p", { class: "muted", text: ed.shape === "polygon"
-      ? "Click the corners of a polygon around the part on the image (Polygon tool)."
+      ? "Draw a polygon around the part: drag for one with five corners, or click your own corners (Polygon tool)."
       : ed.shape === "circle" ? "Draw a circle around the part: drag from its center outwards (Circle tool)."
       : "Draw the rectangle around the part (Rectangle tool: drag on the image)." }));
     else if (ed.previewError) parts.push(el("p", { class: "error", text: ed.previewError }));
@@ -1009,16 +1009,36 @@
   const SHAPE_TITLES = {
     rect: "Rectangle around the part: drag to draw; drag inside to move, the corners and sides to resize, the round handle to rotate",
     circle: "Circle around the part: drag from its center outwards; drag inside to move, a point on it to resize, the round handle to rotate",
-    polygon: "Polygon around the part: click its corners and close it with a double-click, Enter or a click on the first corner. " +
+    polygon: "Polygon around the part: drag to draw one with five corners, or click your own corners and close it with a " +
+      "double-click, Enter or a click on the first corner. " +
       "Drag a corner to move it, double-click a corner to remove it or a side to add one; drag inside to move, the round handle to rotate",
   };
   function updateShapeTool() {
     $("tool-rect-icon").setAttribute("href", ed.shape === "circle" ? "#i-circle" : ed.shape === "polygon" ? "#i-polygon" : "#i-rect");
+    $("tool-rect-label").textContent = SHAPE_TEXT[ed.shape];
     $("tool-rect").title = SHAPE_TITLES[ed.shape];
-    $("p-shape").value = ed.shape;
+    for (const b of shapeItems()) b.setAttribute("aria-checked", String(b.dataset.shape === ed.shape));
   }
-  // another shape keeps the area where it is: circle = the square over the rectangle's longer side, polygon = the
-  // rectangle's corners (then moved one by one)
+  const shapeItems = () => [...$("shape-menu").querySelectorAll("[data-shape]")];
+  function setShapeMenu(open) {
+    $("shape-menu").hidden = !open;
+    $("btn-shape").setAttribute("aria-expanded", String(open));
+    if (open) (shapeItems().find((b) => b.dataset.shape === ed.shape) || shapeItems()[0]).focus();
+  }
+  function onShapeMenuKey(ev) {
+    const items = shapeItems();
+    const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+    if (step) {
+      ev.preventDefault();
+      items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    } else if (ev.key === "Escape") {
+      ev.stopPropagation();
+      setShapeMenu(false);
+      $("btn-shape").focus();
+    } else if (ev.key === "Tab") setShapeMenu(false);
+  }
+  // another shape keeps the area where it is: circle = the square over the rectangle's longer side, polygon = five
+  // corners in the same rectangle (then moved one by one)
   function changeShape(shape) {
     const r = ed.rect;
     ed.drawing = null;
@@ -1026,14 +1046,16 @@
       const d = R(Math.max(r.width, r.height));
       ed.rect = Object.assign({}, r, { width: d, height: d });
     }
-    if (r && shape === "polygon" && ed.shape !== "polygon") ed.poly = cornersOf(r);
+    if (r && shape === "polygon" && ed.shape !== "polygon") ed.poly = pentagonOf(r);
     if (shape !== "polygon") ed.poly = [];
     ed.shape = shape;
     updateShapeTool();
     selectTool("rect");
     if (r) { ed.sel = { kind: "area" }; areaChanged(); } else { renderModelInfo(); drawTeachOverlay(); renderDrawingList(); }
   }
-  const cornersOf = (r) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [R(u * r.width / 2), R(v * r.height / 2)]);
+  // a regular pentagon, stretched to fill the rectangle: its box stays X, Y, W, H
+  const pentagonOf = (r) => [[0, -0.5], [0.5, -0.118], [0.309, 0.5], [-0.309, 0.5], [-0.5, -0.118]]
+    .map(([u, v]) => [R(u * r.width), R(v * r.height)]);
   // the area changed: the model again (debounced), the test result is gone
   function areaChanged() {
     ed.dirty = true;
@@ -1222,6 +1244,8 @@
         drawTeachOverlay(); renderDrawingList();
       } else if (ed.shape === "polygon") {
         if (ed.rect) { ed.sel = null; drawTeachOverlay(); renderDrawingList(); return; }   // one at a time: Delete it first
+        tov.setPointerCapture(ev.pointerId);                       // a click: the first corner; a drag: five corners at once
+        ed.drag = { kind: "new-polygon", start: p };
         ed.drawing = [[R(p[0]), R(p[1])]];
         ed.hover = p;
         ed.sel = null;
@@ -1268,6 +1292,15 @@
     if (d.kind === "new") {
       const x0 = Math.min(d.start[0], p[0]), x1 = Math.max(d.start[0], p[0]), y0 = Math.min(d.start[1], p[1]), y1 = Math.max(d.start[1], p[1]);
       if (x1 - x0 >= 2 && y1 - y0 >= 2) { ed.rect = { x: R((x0 + x1) / 2), y: R((y0 + y1) / 2), width: R(x1 - x0), height: R(y1 - y0), angle: 0 }; d.made = true; }
+    } else if (d.kind === "new-polygon") {
+      if (!d.made && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) < 6 * teachScale()) return;     // still a click
+      const w = Math.abs(p[0] - d.start[0]), h = Math.abs(p[1] - d.start[1]);
+      if (w >= 2 && h >= 2) {
+        ed.rect = { x: R((d.start[0] + p[0]) / 2), y: R((d.start[1] + p[1]) / 2), width: R(w), height: R(h), angle: 0 };
+        ed.poly = pentagonOf(ed.rect);
+        ed.drawing = ed.hover = null;
+        d.made = true;
+      }
     } else if (d.kind === "new-circle") {
       const rr = Math.hypot(p[0] - d.start[0], p[1] - d.start[1]);
       if (rr >= 1) { ed.rect = { x: R(d.start[0]), y: R(d.start[1]), width: R(2 * rr), height: R(2 * rr), angle: 0 }; d.made = true; }
@@ -1318,11 +1351,12 @@
     ed.drag = null;
     if (!d) return;
     if (d.kind === "pan") { $("teach-overlay").style.cursor = ""; return; }
-    if (d.kind === "new" || d.kind === "new-circle") {
+    if (d.kind === "new-polygon" && !d.made) return;               // a click: the first corner is set, the next one follows
+    if (d.kind === "new" || d.kind === "new-circle" || d.kind === "new-polygon") {
       if (!d.made || ed.rect.width < 8 || ed.rect.height < 8) {
-        if (d.made) ed.rect = null;
+        if (d.made) { ed.rect = null; ed.poly = []; }
         else ed.sel = null;                                       // a click beside the area: nothing selected
-        fillRectFields(); drawTeachOverlay(); renderDrawingList();
+        fillRectFields(); drawTeachOverlay(); renderDrawingList(); renderModelInfo();
         return;
       }
       ed.sel = { kind: "area" };
@@ -1417,8 +1451,8 @@
     if (v.some((x) => !isFinite(x)) || v[2] < 8 || v[3] < 8) return;
     const old = ed.rect;
     ed.rect = { x: v[0], y: v[1], width: v[2], height: v[3], angle: v[4] };
-    if (ed.shape === "polygon") {               // the corners follow the size; typed without corners: the rectangle's
-      ed.poly = old && ed.poly.length >= 3 ? ed.poly.map(([u, w]) => [R(u * v[2] / old.width), R(w * v[3] / old.height)]) : cornersOf(ed.rect);
+    if (ed.shape === "polygon") {               // the corners follow the size; typed without corners: five
+      ed.poly = old && ed.poly.length >= 3 ? ed.poly.map(([u, w]) => [R(u * v[2] / old.width), R(w * v[3] / old.height)]) : pentagonOf(ed.rect);
     }
     ed.drawing = null;
     ed.sel = { kind: "area" };
@@ -1606,7 +1640,7 @@
     { page: "patterns", title: "Patterns", target: () => $("library-h").closest(".card"),
       text: () => "The taught patterns. " + (can("configure") ? "Check the ones a detection looks for (none: all), " +
         "change one with Edit, or teach a new one. " : "Users with the configure permission teach and change them. ") +
-        "Columns chooses what the table shows; a click on a column title sorts it." },
+        "The gear at the right end of the title row chooses the columns; a click on a column title sorts the table." },
     { page: "patterns", title: "Download and upload", target: () => [$("btn-export"), $("btn-import")],
       text: () => "Download saves all patterns in one JSON file (with their images)." + (can("configure")
         ? " Upload adds the patterns of such a file - from a backup or another controller; one with the same name replaces the pattern here."
@@ -1661,7 +1695,13 @@
     if (ed.sel && ed.sel.kind === "stroke") ed.sel = null;
     areaChanged();
   };
-  $("p-shape").onchange = () => changeShape($("p-shape").value);
+  $("btn-shape").onclick = () => setShapeMenu($("shape-menu").hidden);
+  $("shape-menu").addEventListener("keydown", onShapeMenuKey);
+  for (const b of shapeItems()) b.onclick = () => {
+    setShapeMenu(false);
+    $("btn-shape").focus();
+    if (b.dataset.shape !== ed.shape) changeShape(b.dataset.shape); else { selectTool("rect"); drawTeachOverlay(); }
+  };
   $("p-color").oninput = () => { ed.dirty = true; drawTeachOverlay(); };
   $("btn-zoom-fit").onclick = resetZoom;
   for (const id of ["r-x", "r-y", "r-w", "r-h", "r-a"]) $(id).onchange = rectFromFields;
@@ -1701,6 +1741,7 @@
   });
   document.addEventListener("pointerdown", (ev) => {
     if (!$("cols-menu").hidden && !ev.target.closest("#cols-wrap")) setColumnsMenu(false);
+    if (!$("shape-menu").hidden && !ev.target.closest("#area-tool")) setShapeMenu(false);
   });
   fillSymmetryOptions(null);
 

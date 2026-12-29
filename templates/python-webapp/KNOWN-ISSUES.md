@@ -86,6 +86,9 @@ refused with `DL_TYPE_MISMATCH`, set back to 0. The old apps on the X7 (before t
   unplugged cable / VPN and an uninstalled app (the ctrlX UI's HTML, gotchas #38) were not. **Charts**: uPlot is
   vendored by hand like in the System Analyzer (no Node.js in the build VM, gotchas #70); an update means repeating
   that in the template and copying it to the apps.
+* 0.10.0 + the Unreleased kit.js fixes on the **COREvirtual without hardware acceleration** (2026-12-15, clean
+  amd64 build installed over 0.9.0 with `--service`, 189 s): state, heartbeat, version, Logbook, API, Data Layer
+  and `ui_check --device` (admin) OK; 0.8 % CPU idle, 34.4 MB RSS. The emulated device is 20-40x slower (gotchas #137).
 * Info tooltips, Styling colors, light/dark mode, switches and tabs (2026-11-09): headless Chromium only (`tools/ui_check.py`), not
   through the ctrlX reverse proxy, not on a touch panel (tap on the "i" icon) and not in Firefox/Safari.
   `color-mix()` needs Chrome 111 / Firefox 113 / Safari 16.2 or newer - older browsers show the page without colors

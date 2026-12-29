@@ -5,6 +5,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import tempfile
 import time
 import unittest
@@ -16,7 +17,8 @@ from app.datalayer_nodes import (INT_RANGES, SUPPORTED_TYPES, CommandError, Comm
 from app.datalayer_service import DataLayerService
 from app.settings_rules import RULES
 from app.settings_store import SettingsStore
-from app.web_server import (RequestBody, UploadError, WebServer, content_disposition,
+from app import web_server
+from app.web_server import (ClientGone, RequestBody, UploadError, WebServer, content_disposition,
                             receive_file)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -329,6 +331,67 @@ class WebApiTest(unittest.TestCase):
         conn.close()
         return res.status, (json.loads(raw) if raw and res.getheader("Content-Type", "").startswith("application/json") else raw)
 
+    def handle(self, request, answer=False):
+        """One request on a socket pair, handled in this thread. answer=False: the client is gone before the answer."""
+        client, server = socket.socketpair()
+        with client, server:
+            client.sendall(request.encode("latin-1"))
+            if not answer:
+                client.close()
+            self.web._server.RequestHandlerClass(server, ("local", 0), self.web._server)
+            server.close()
+            return client.makefile("rb").read() if answer else None
+
+    def request(self, method, path, token=True, length=0):
+        auth_line = "Authorization: {}\r\n".format(bearer([config.SCOPE_CONFIGURE])["Authorization"]) if token else ""
+        return "{} {} HTTP/1.0\r\n{}Content-Length: {}\r\n\r\n".format(method, path, auth_line, length)
+
+    def test_a_closed_page_is_no_error(self):
+        """The browser closes the page while its requests are on their way: nothing in the Logbook."""
+        for request in (self.request("GET", config.URL_PREFIX + "/"),                           # static file
+                        self.request("GET", config.API_PREFIX + "/status"),
+                        self.request("GET", config.API_PREFIX + "/status", token=False),        # 401: answer to an error
+                        self.request("GET", config.API_PREFIX + "/nothing"),                    # 404
+                        self.request("GET", config.URL_PREFIX),                                 # redirect
+                        self.request("PUT", config.API_PREFIX + "/settings", length=100),       # body never arrived
+                        "BREW / HTTP/1.0\r\n\r\n"):                                            # answered by http.server
+            with self.subTest(request.splitlines()[0]), self.assertNoLogs("web", level="INFO"):
+                try:
+                    self.handle(request)
+                except ClientGone:                       # outside of a route: the server's handle_error gets it
+                    self.assertTrue(request.startswith("BREW"))
+        self.assertIn(b"200 OK", self.handle(self.request("GET", config.API_PREFIX + "/status"), answer=True))
+
+    def test_a_lost_connection_of_the_app_itself_stays_an_error(self):
+        """E.g. a PLC or a camera closes its connection while a route talks to it."""
+        for error in (ConnectionResetError("PLC gone"), BrokenPipeError("PLC gone")):
+            with self.subTest(error), mock.patch.object(self.store, "get_redacted", side_effect=error), \
+                    self.assertLogs("web", "ERROR") as logs:
+                self.assertIn(b" 500 ", self.handle(self.request("GET", config.API_PREFIX + "/settings"), answer=True))
+            self.assertIn("Unhandled error for GET", logs.output[0])
+
+    def test_errors_outside_of_a_route(self):
+        server = self.web._server
+        for error, printed in ((ClientGone("reset"), False), (RuntimeError("bug"), True)):
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as err, self.assertNoLogs("web", level="INFO"):
+                try:
+                    raise error
+                except Exception:
+                    server.handle_error(None, ("local", 0))
+            self.assertEqual("Traceback" in err.getvalue(), printed)
+
+    def test_many_connections_at_once_are_not_refused(self):
+        """A page loads 50 parts at once while the server is busy: refused connections = HTTP 502 (gotchas #102)."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "web.sock")
+            server = web_server._UnixHTTPServer(path, mock.Mock())      # accepts nothing here = busy
+            self.addCleanup(server.server_close)
+            for _ in range(50):
+                client = socket.socket(socket.AF_UNIX)
+                self.addCleanup(client.close)
+                client.setblocking(False)
+                client.connect(path)                                    # BlockingIOError: the queue is full
+
     def test_static_index_without_token(self):
         status, body = self.req("GET", config.URL_PREFIX + "/", scopes=None)
         self.assertEqual(status, 200)
@@ -416,17 +479,6 @@ class WebApiTest(unittest.TestCase):
                              scopes=(config.SCOPE_OPERATE,))
         self.assertEqual(status, 400)                                   # max_items=8
 
-    def test_cancelled_request_is_not_an_error(self):
-        """The browser aborts requests (a newer search, page left): no traceback, no second answer."""
-        handler_class = self.web._server.RequestHandlerClass
-        handler = handler_class.__new__(handler_class)
-        handler.path, handler.headers, handler.command = config.API_PREFIX + "/status", {}, "GET"
-        with mock.patch.object(handler_class, "_api", side_effect=BrokenPipeError), \
-                mock.patch.object(handler_class, "_problem") as problem, self.assertNoLogs("web", "INFO"):
-            handler._dispatch("GET")
-        problem.assert_not_called()
-        self.assertTrue(handler.close_connection)
-
     def test_appdata_endpoints(self):
         status, _ = self.req("POST", config.API_PREFIX + "/appdata/save", {"phase": "save", "id": "t"})
         self.assertEqual(status, 204)
@@ -468,6 +520,12 @@ class UploadDownloadTest(unittest.TestCase):
             self.assertEqual(ctx.exception.status, status)
             self.assertFalse(os.path.exists(self.path))
             self.assertFalse(os.path.exists(self.path + ".tmp"))
+
+    def test_client_gone_during_an_upload(self):
+        raw = mock.Mock(**{"read.side_effect": [b"123", ConnectionResetError(104, "Connection reset by peer")]})
+        with self.assertRaises(ClientGone):
+            receive_file(RequestBody(web_server._ClientStream(raw), 10), self.path, 10)
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), [], "no .tmp file left")
 
     def test_drain(self):
         body = RequestBody(io.BytesIO(b"a" * 1000), 1000)

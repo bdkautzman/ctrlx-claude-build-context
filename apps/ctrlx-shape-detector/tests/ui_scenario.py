@@ -353,14 +353,42 @@ def run(ui):
     tutorial(ui)
 
 
+def choose_shape(page, name):
+    """The caret of the area tool: its menu; the tool then carries the shape's name and is active."""
+    page.click("#btn-shape")
+    page.locator("#shape-menu [role=menuitemradio]", has_text=name).click()
+    page.locator("#shape-menu").wait_for(state="hidden")
+    assert page.locator("#tool-rect").inner_text().strip() == name
+    assert page.get_attribute("#tool-rect", "aria-pressed") == "true"
+    page.mouse.move(0, 0)
+    assert area_tool_colors(page)[0] == area_tool_colors(page)[1]              # both halves highlighted
+
+
+def area_tool_colors(page):
+    """[background, border, text] of the area tool's two halves."""
+    return page.evaluate("""() => ["tool-rect", "btn-shape"].map((id) => {
+        const s = getComputedStyle(document.getElementById(id));
+        return [s.backgroundColor, s.borderTopColor, s.color];
+    })""")
+
+
 def shapes(ui):
-    """New pattern: a polygon (4 clicks + Enter), Delete removes it; a circle (drag from the center); closed unsaved."""
+    """New pattern: a polygon (4 clicks + Enter), Delete removes it; five corners from a rectangle and by dragging; a
+    circle (drag from the center); closed unsaved."""
     page = ui.page
     page.click("#btn-new-pattern")
     page.set_input_files("#teach-file", SCENE_A)
     page.locator("#teach-img:not([hidden])").wait_for()
     ov = page.locator("#teach-overlay")
-    page.select_option("#p-shape", "polygon")
+    page.click("#btn-shape")
+    ui.shot("shape-menu")
+    page.keyboard.press("Escape")
+    choose_shape(page, "Polygon")
+    selected = area_tool_colors(page)
+    page.click("#tool-ignore")                                      # another tool: neither half is highlighted
+    page.mouse.move(0, 0)
+    assert area_tool_colors(page)[0] == area_tool_colors(page)[1] != selected[1], (area_tool_colors(page), selected)
+    page.click("#tool-rect")
     for p in ((345, 85), (495, 85), (495, 235), (345, 235)):
         drag(page, ov, [p])                                        # a click: one corner each
     page.keyboard.press("Enter")
@@ -372,7 +400,23 @@ def shapes(ui):
     page.locator("#drawing-list li", has_text="polygon, 4 corners").wait_for()
     page.keyboard.press("Delete")                                  # the area is selected: Delete removes it
     page.locator("#teach-overlay .teach-rect").wait_for(state="detached")
-    page.select_option("#p-shape", "circle")
+    fields = lambda: [round(float(page.input_value(i))) for i in ("#r-x", "#r-y", "#r-w", "#r-h")]   # noqa: E731
+    choose_shape(page, "Rectangle")
+    drag(page, ov, [(345, 85), (495, 235)])
+    choose_shape(page, "Polygon")                                  # the rectangle becomes five corners in the same box
+    page.locator("#drawing-list li", has_text="polygon, 5 corners").wait_for()
+    assert len(poly.get_attribute("points").split()) == 5 and fields() == [420, 160, 150, 150], (poly.get_attribute("points"), fields())
+    page.locator("#drawing-list li.drawing-item").first.click()
+    page.keyboard.press("Delete")
+    poly.wait_for(state="detached")
+    drag(page, ov, [(345, 85), (495, 235)])                        # dragged: five corners at once
+    page.locator("#drawing-list li", has_text="polygon, 5 corners").wait_for()
+    assert fields() == [420, 160, 150, 150], fields()
+    page.locator("#model-info", has_text="3-fold").wait_for()
+    ui.shot("teach-polygon")
+    page.keyboard.press("Delete")
+    poly.wait_for(state="detached")
+    choose_shape(page, "Circle")
     drag(page, ov, [(150, 140), (210, 140)])                       # from the center: radius 60
     page.locator("#teach-overlay ellipse.teach-rect").wait_for()
     assert [round(float(page.input_value(i))) for i in ("#r-w", "#r-h")] == [120, 120]
@@ -386,7 +430,14 @@ def shapes(ui):
 def pattern_table(ui):
     """Columns: one more and back; sorted by name (A -> Z, Z -> A)."""
     page = ui.page
+    gear, title = page.locator("#btn-columns").bounding_box(), page.locator("table.library th[data-sort=name]").bounding_box()
+    trash = page.locator("#library-body .row-actions .btn-square").first.bounding_box()
+    mid = gear["y"] + gear["height"] / 2
+    assert title["y"] < mid < title["y"] + title["height"], (gear, title)      # the gear: in the title row ...
+    if page.viewport_size["width"] > 900:                                       # (narrow: the table scrolls sideways)
+        assert abs(gear["x"] - trash["x"]) < 2, (gear, trash)                   # ... above the trash buttons
     page.click("#btn-columns")
+    ui.shot("columns")
     page.locator("#cols-menu label", has_text="Color").click()
     page.locator("table.library th", has_text="Color").wait_for()
     page.locator("#library-body td", has_text="#ff00ff").wait_for()

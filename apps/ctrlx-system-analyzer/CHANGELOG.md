@@ -4,6 +4,20 @@ Versions follow semantic versioning and must match `version:` in `snap/snapcraft
 
 ## Unreleased
 
+## 0.5.4 (2026-12-23)
+
+- Web server: up to 64 connections wait for their answer instead of 5 (`request_queue_size`, as in the template since 0.1.8,
+  gotchas #102, KNOWN-ISSUES 31): with more at once the reverse proxy could answer HTTP 502.
+
+## 0.5.3 (2026-12-23)
+
+Built, never installed: replaced by 0.5.4 on the same day.
+
+- A connection that the app itself loses during a request is logged and answered with an error (500). Until 0.5.2 it was
+  dropped silently, because the web server ignored every `BrokenPipeError` / `ConnectionResetError` to keep the Logbook quiet
+  when a page is closed while it loads (KNOWN-ISSUES 30, gotchas #139). Now only the browser's own connection is ignored
+  (the template's `ClientGone`), also where it still gave a traceback: the answer to a missing login, an incomplete request.
+
 ## 0.5.2 (2026-12-12)
 
 - **Fix: the CSV export of the system level answered HTTP 500** (`IndexError` in `queries.export`: the id columns of

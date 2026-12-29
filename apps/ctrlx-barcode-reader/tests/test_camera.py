@@ -8,8 +8,8 @@ import weakref
 from unittest import mock
 
 from app import camera as camera_mod
-from app.camera import (AUTO_DELAY_STEPS_US, RESERVED_PORTS, Camera, CameraError, align_region, auto_packet_delay_us,
-                        control_holder, next_delay_us, port_reserved)
+from app.camera import (AUTO_DELAY_STEPS_US, RESERVED_PORTS, Camera, CameraError, IncompleteImageError, align_region,
+                        auto_packet_delay_us, control_holder, next_delay_us, port_reserved)
 from tests.helpers import HAVE_IMAGING, aravis_available, load_defaults
 
 HAVE_ARAVIS = HAVE_IMAGING and aravis_available()
@@ -287,6 +287,56 @@ class StreamPortTest(unittest.TestCase):
         cam.dev.set_stream_options = lambda _o: None
         with self.assertRaises(CameraError):
             cam._open_stream(FakeAravis)
+
+
+@unittest.skipUnless(HAVE_IMAGING, "OpenCV/numpy not available (README: Local development)")
+class GrabTest(unittest.TestCase):
+    """grab() against a scripted stream: which image errors are worth another try (IncompleteImageError)."""
+
+    class Aravis:
+        class BufferStatus:
+            SUCCESS = mock.Mock(value_nick="success")
+            TIMEOUT = mock.Mock(value_nick="timeout")
+
+        class GvStream:
+            pass
+
+        class Stream:
+            get_statistics = staticmethod(lambda _s: (0, 0, 0))
+
+    class Stream:
+        def __init__(self, buffers):
+            self.buffers, self.returned = list(buffers), []
+
+        def try_pop_buffer(self):
+            return None
+
+        def timeout_pop_buffer(self, _us):
+            return self.buffers.pop(0)
+
+        def push_buffer(self, buf):
+            self.returned.append(buf)
+
+    def buffer(self, status):
+        return mock.Mock(**{"get_status.return_value": status, "get_frame_id.return_value": 7,
+                            "get_data.return_value": bytes(range(64)), "get_image_width.return_value": 8,
+                            "get_image_height.return_value": 8, "get_image_pixel_format.return_value": 0x01080001})
+
+    def test_incomplete_image_then_a_good_one(self):
+        buffers = [self.buffer(self.Aravis.BufferStatus.TIMEOUT), self.buffer(self.Aravis.BufferStatus.SUCCESS), None]
+        cam = stub_camera(mock.Mock())
+        cam.stream = self.Stream(buffers)
+        with mock.patch("app.camera.load_aravis", return_value=self.Aravis):
+            with self.assertRaises(IncompleteImageError) as ctx:
+                cam.grab(100)
+            self.assertEqual(str(ctx.exception), "image incomplete: timeout")
+            self.assertEqual(cam.cam.stop_acquisition.call_count, 1, "stopped: the next acquisition can start at once")
+            frame = cam.grab(100)
+            self.assertEqual((frame.width, frame.height, frame.retries), (8, 8, 0))
+            with self.assertRaises(CameraError) as ctx:
+                cam.grab(100)
+            self.assertNotIsInstance(ctx.exception, IncompleteImageError, "no image at all: waited the whole timeout")
+        self.assertEqual(cam.stream.returned, buffers[:2], "both buffers are back in the stream")
 
 
 class ControlHolderTest(unittest.TestCase):

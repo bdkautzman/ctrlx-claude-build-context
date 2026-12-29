@@ -4,7 +4,7 @@ import threading
 import time
 import unittest
 
-from app import scanner
+from app import netinfo, scanner
 from tests.helpers import FakeEnv, TcpServer, UdpServer, closed_port, profile
 
 
@@ -126,6 +126,74 @@ class ScannerTest(unittest.TestCase):
         r = scanner.Scan("t6", p, 16, env=FakeEnv()).run()
         self.assertGreaterEqual(time.monotonic() - t0, 0.5)   # 60 attempts at 100/s
         self.assertEqual(r["probes"], 60)
+
+
+class KernelEnv(FakeEnv):
+    """A neighbor table that changes with time: {ip: [(seconds since the first read, state, mac), ...]}."""
+
+    def __init__(self, table):
+        super().__init__(iface_addr="127.0.0.1/24")
+        self.table, self.t0 = table, None
+
+    def neighbor_map(self):
+        self.t0 = self.t0 or time.monotonic()
+        now, out = time.monotonic() - self.t0, {}
+        for ip, steps in self.table.items():
+            for since, state, mac in steps:
+                if now >= since:
+                    out[ip] = netinfo.Neighbor(ip=ip, mac=mac, state=state, ifindex=2)
+        return out
+
+
+class OldNeighborEntryTest(unittest.TestCase):
+    """An unplugged device stays in the kernel's neighbor table: it must not be listed (KNOWN-ISSUES 27)."""
+    MAC, NEW_MAC = "00:60:34:00:00:01", "00:30:d6:00:00:02"
+
+    def scan(self, table, env=None, **overrides):
+        saved = {k: getattr(scanner, k) for k in ("NEIGHBOR_WAIT_S", "NEIGHBOR_CONFIRM_S", "NEIGHBOR_POLL_S")}
+        scanner.NEIGHBOR_WAIT_S, scanner.NEIGHBOR_CONFIRM_S, scanner.NEIGHBOR_POLL_S = 0.05, 1.0, 0.02
+        try:
+            p = profile(targets="127.0.0.2-3", discoverNeighbors=True, **overrides)
+            r = scanner.Scan("n1", p, 16, env=env or KernelEnv(table)).run()
+        finally:
+            for k, v in saved.items():
+                setattr(scanner, k, v)
+        self.assertEqual(r["status"], "completed", r.get("error"))
+        return {h["ip"]: h["mac"] for h in r["hosts"]}
+
+    def test_unplugged_host_is_not_listed(self):
+        hosts = self.scan({"127.0.0.2": [(0, netinfo.NUD_STALE, self.MAC), (0.1, netinfo.NUD_PROBE, self.MAC),
+                                         (0.2, netinfo.NUD_FAILED, "")],
+                           "127.0.0.3": [(0, netinfo.NUD_REACHABLE, self.NEW_MAC)]})
+        self.assertEqual(hosts, {"127.0.0.3": self.NEW_MAC})
+
+    def test_old_entry_of_a_host_that_is_there(self):
+        hosts = self.scan({"127.0.0.2": [(0, netinfo.NUD_STALE, self.MAC), (0.1, netinfo.NUD_DELAY, self.MAC),
+                                         (0.2, netinfo.NUD_REACHABLE, self.MAC)]})
+        self.assertEqual(hosts, {"127.0.0.2": self.MAC})
+
+    def test_other_device_on_the_address(self):
+        hosts = self.scan({"127.0.0.2": [(0, netinfo.NUD_STALE, self.MAC), (0.1, netinfo.NUD_FAILED, ""),
+                                         (0.12, netinfo.NUD_INCOMPLETE, ""), (0.3, netinfo.NUD_REACHABLE, self.NEW_MAC)]})
+        self.assertEqual(hosts, {"127.0.0.2": self.NEW_MAC})
+
+    def test_host_that_vanishes_during_the_scan(self):
+        # still "reachable" for the kernel at the discovery (its two reads of the table); it never answers anything
+        class Vanishes(KernelEnv):
+            def neighbor_map(self):
+                self.neighbor_reads += 1
+                if self.neighbor_reads <= 2:
+                    return {"127.0.0.2": netinfo.Neighbor("127.0.0.2", OldNeighborEntryTest.MAC, netinfo.NUD_REACHABLE, 2)}
+                return super().neighbor_map()
+
+        table = {"127.0.0.2": [(0, netinfo.NUD_PROBE, self.MAC), (0.1, netinfo.NUD_FAILED, "")]}
+        self.assertEqual(self.scan(table, env=Vanishes(table)), {})
+
+    def test_undecided_entry_gets_tcp_attempts(self):
+        # the kernel never decides: 127.0.0.2 refuses TCP connections, so it is there
+        hosts = self.scan({"127.0.0.2": [(0, netinfo.NUD_STALE, self.MAC)]})
+        self.assertEqual(hosts, {"127.0.0.2": self.MAC})
+        self.assertEqual(self.scan({"127.0.0.2": [(0, netinfo.NUD_STALE, self.MAC)]}, discoverTcp=False), {})
 
 
 if __name__ == "__main__":

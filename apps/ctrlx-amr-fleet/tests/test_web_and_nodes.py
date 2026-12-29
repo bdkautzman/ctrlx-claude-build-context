@@ -2,14 +2,17 @@
 
 import base64
 import http.client
+import io
 import json
 import os
+import socket
 import tempfile
 import time
 import unittest
+from unittest import mock
 from urllib.parse import quote
 
-from app import auth, config
+from app import auth, config, web_server
 from app.datalayer_nodes import NodeRegistry, NodeSpec, NodeWriteError, build_node_specs
 from app.amr_list import AmrList
 from app.datalayer_service import DataLayerService
@@ -18,7 +21,7 @@ from app.map_files import MapFiles
 from app.map_source import MapSource
 from app.settings_rules import RULES
 from app.settings_store import SettingsStore
-from app.web_server import WebServer
+from app.web_server import ClientGone, WebServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULTS_FILE = os.path.join(HERE, "..", "defaults", "settings.json")
@@ -206,6 +209,80 @@ class WebApiTest(unittest.TestCase):
             for name in ("hall-2.txt", "words.txt"):
                 if os.path.exists(os.path.join(self.appdata, name)):
                     os.remove(os.path.join(self.appdata, name))
+
+    def handle(self, request, answer=False):
+        """One request on a socket pair, handled in this thread. answer=False: the client is gone before the answer."""
+        client, server = socket.socketpair()
+        with client, server:
+            client.sendall(request.encode("latin-1"))
+            if not answer:
+                client.close()
+            self.web._server.RequestHandlerClass(server, ("local", 0), self.web._server)
+            server.close()
+            return client.makefile("rb").read() if answer else None
+
+    def request(self, method, path, token=True, length=0):
+        auth_line = "Authorization: {}\r\n".format(bearer([config.SCOPE_CONFIGURE])["Authorization"]) if token else ""
+        return "{} {} HTTP/1.0\r\n{}Content-Length: {}\r\n\r\n".format(method, path, auth_line, length)
+
+    def test_a_closed_page_is_no_error(self):
+        """The browser closes the page while its requests are on their way: nothing in the Logbook."""
+        for request in (self.request("GET", config.URL_PREFIX + "/"),                           # static file
+                        self.request("GET", config.API_PREFIX + "/status"),
+                        self.request("GET", config.API_PREFIX + "/status", token=False),        # 401: answer to an error
+                        self.request("GET", config.API_PREFIX + "/nothing"),                    # 404
+                        self.request("GET", config.URL_PREFIX),                                 # redirect
+                        self.request("PUT", config.API_PREFIX + "/settings", length=100),       # body never arrived
+                        "BREW / HTTP/1.0\r\n\r\n"):                                            # answered by http.server
+            with self.subTest(request.splitlines()[0]), self.assertNoLogs("web", level="INFO"):
+                try:
+                    self.handle(request)
+                except ClientGone:                       # outside of a route: the server's handle_error gets it
+                    self.assertTrue(request.startswith("BREW"))
+        self.assertIn(b"200 OK", self.handle(self.request("GET", config.API_PREFIX + "/status"), answer=True))
+
+    def test_a_lost_connection_of_the_app_itself_stays_an_error(self):
+        """E.g. a PLC or a camera closes its connection while a route talks to it."""
+        for error in (ConnectionResetError("PLC gone"), BrokenPipeError("PLC gone")):
+            with self.subTest(error), mock.patch.object(self.store, "get_redacted", side_effect=error), \
+                    self.assertLogs("web", "ERROR") as logs:
+                self.assertIn(b" 500 ", self.handle(self.request("GET", config.API_PREFIX + "/settings"), answer=True))
+            self.assertIn("Unhandled error for GET", logs.output[0])
+
+    def test_errors_outside_of_a_route(self):
+        server = self.web._server
+        for error, printed in ((ClientGone("reset"), False), (RuntimeError("bug"), True)):
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as err, self.assertNoLogs("web", level="INFO"):
+                try:
+                    raise error
+                except Exception:
+                    server.handle_error(None, ("local", 0))
+            self.assertEqual("Traceback" in err.getvalue(), printed)
+
+    def test_many_connections_at_once_are_not_refused(self):
+        """A page loads 50 parts at once while the server is busy: refused connections = HTTP 502 (gotchas #102)."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "web.sock")
+            server = web_server._UnixHTTPServer(path, mock.Mock())      # accepts nothing here = busy
+            self.addCleanup(server.server_close)
+            for _ in range(50):
+                client = socket.socket(socket.AF_UNIX)
+                self.addCleanup(client.close)
+                client.setblocking(False)
+                client.connect(path)                                    # BlockingIOError: the queue is full
+
+    def test_client_gone_during_a_map_upload(self):
+        """No error in the Logbook and nothing left in the app data; a disk error stays an error."""
+        before = sorted(os.listdir(self.appdata))
+        put = self.request("PUT", config.API_PREFIX + "/maps/gone.txt", length=1000) + "0\t0\n"
+        with self.assertNoLogs("web", level="INFO"):
+            self.handle(put)                                                    # the connection ends in the body
+            with mock.patch.object(self.map_files, "save", side_effect=ClientGone(104, "Connection reset by peer")):
+                self.assertEqual(self.handle(put, answer=True), b"")            # ... or is reset
+        self.assertEqual(sorted(os.listdir(self.appdata)), before)
+        with mock.patch.object(self.map_files, "save", side_effect=OSError(28, "No space left on device")), \
+                self.assertLogs("web", "ERROR"):
+            self.assertIn(b" 500 ", self.handle(self.request("PUT", config.API_PREFIX + "/maps/gone.txt"), answer=True))
 
     def test_static_index_without_token(self):
         status, body = self.req("GET", config.URL_PREFIX + "/", scopes=None)

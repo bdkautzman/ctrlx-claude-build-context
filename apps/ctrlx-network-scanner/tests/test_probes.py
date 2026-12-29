@@ -138,7 +138,8 @@ class AsyncProbeTest(unittest.TestCase):
                 self.assertFalse(any(modbus.received))
                 r = run(probes.identify_tcp("127.0.0.1", modbus.port, 2.0, True))
             self.assertEqual(r, {"info": {"protocol": "modbus", "exception": 1}, "service": "modbus"})
-            self.assertEqual(modbus.received[-1], probes.MODBUS_READ_DEVICE_ID)
+            # the empty read of the listen-only connection above may be recorded last (a thread per connection)
+            self.assertEqual([d for d in modbus.received if d], [probes.MODBUS_READ_DEVICE_ID], modbus.received)
         finally:
             for s in (ssh, http, modbus, silent):
                 s.close()

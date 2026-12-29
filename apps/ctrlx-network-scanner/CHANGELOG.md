@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+## 1.0.0 (2026-12-29)
+
+- First release, one `.app` for amd64 and arm64. No functional change since 0.4.7.
+- Test only: `test_probes` no longer fails now and then when the machine is busy (KNOWN-ISSUES 22).
+
+Tested: the `.app` installed on the X3 (arm64) and the X7 (amd64), see KNOWN-ISSUES 35.
+
+## 0.4.7 (2026-12-29)
+
+- An entry added with *Expected* / *Forbidden* in the results is no longer lost when the whitelist / blacklist page has unsaved
+  changes and is saved later (KNOWN-ISSUES 34).
+
+Tested: `ui_check` in all roles; in the installed page on the X3 and the X7 with *Save lists* and *Revert*.
+
+## 0.4.6 (2026-12-29)
+
+- **Open in the history always shows the scan of its row** (KNOWN-ISSUES 33): after deleting the shown scan the newest one came instead, and a
+  scan that ended replaced an older one on the *Results* page. Scans that end within 5 s appear in an open page, too.
+- **An older scan shows the ratings of the time it ran** (web UI, PDF, CSV, JSON), as in the history; before, the current lists. The
+  newest scan still uses the current lists. Scans stored by older versions have only the counts: hosts and ports show "–" there.
+- Whitelist / blacklist: entries are text, a pencil opens the fields (Enter / *Done* closes, Esc goes back). Gray trash can icons instead of the
+  red *Remove* and *Delete*; table cells are centered vertically (user's notes 2026-12-29).
+
+Tested: unit tests, `ui_check` in all roles, on the X3 and the X7 (KNOWN-ISSUES 33).
+
+## 0.4.5 (2026-12-29)
+
+- **Saving the settings no longer takes megabytes for a moment** (KNOWN-ISSUES 29): the port entries of a profile are checked,
+  counted (scan estimate in the editor) and compared (changes since the previous scan) as ranges, without the list of every
+  port. With `1-65535` that list took 4.6 MB each time, and the C library kept more memory for all threads after it.
+  Only the scan itself still builds the list, with about half the memory. Same results and same messages.
+- About 3 MB less from the start: the preset `all` is no longer kept as a list.
+
+Tested: unit tests, old against new code with 6000 random port entries, and on the X3 the same steps with the code of 0.4.4 and with 0.4.5:
+58.9 MB against 44.7 MB. On the X7 a quick check with four scans.
+
+## 0.4.4 (2026-12-28)
+
+- **An unplugged device is no longer listed as up** because of an old entry in the kernel's neighbor table (KNOWN-ISSUES 27,
+  gotchas #141): only a fresh ARP answer counts. The scan waits until the kernel has confirmed or dropped old entries,
+  at most 13 s per check (on the X3 0-5 s more per scan), and asks hosts that only ARP reported once more at the end.
+- **Changes: a network that the device lost or got** (cable unplugged, target `auto` / `if:`) is listed ("network no longer
+  connected", "new network") and its hosts count as gone / new (KNOWN-ISSUES 28), in the web UI, the PDF, `last/changes`
+  and `last/summary` (`changes.networksGone`, `changes.networksNew`). Edited targets are still no change.
+
+Tested: unit tests, the comparison with the stored scans of the X3 test of 2026-12-28, and on the X3 with devices unplugged by
+hand; on the X7 a quick check with four scans, nothing unplugged (KNOWN-ISSUES 32).
+
+## 0.4.3 (2026-12-23)
+
+- Web server: up to 64 connections wait for their answer instead of 5 (`request_queue_size`, as in the template since 0.1.8,
+  gotchas #102, KNOWN-ISSUES 25): with more at once the reverse proxy could answer HTTP 502.
+
+## 0.4.2 (2026-12-23)
+
+Built, never installed: replaced by 0.4.3 on the same day.
+
+- No errors in the Logbook any more when a page is closed or reloaded while it loads (`Unhandled error for GET ...` with a
+  `BrokenPipeError` / `ConnectionResetError` traceback per request; harmless; template's `ClientGone`, gotchas #139,
+  KNOWN-ISSUES 24). A connection that the app itself loses is still logged.
+- Tutorial: after "Show me" the ring moves to what it opened, e.g. the settings drawer (`www/kit.js` of the template, 2026-12-12,
+  user's report from the Shape Detector); first build with it.
+
 ## 0.4.1 (2026-12-11)
 
 - `www/kit.js` from template Unreleased (gotchas #133): the connection dialog and the required login no longer close
