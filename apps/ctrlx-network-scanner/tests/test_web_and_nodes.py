@@ -202,6 +202,14 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(m.last()["changes"]["previousId"], scan_id)
         self.assertEqual(reg.get("last/changes"), 0)
         self.assertEqual(reg.get("history/count"), 2)
+        # the first scan is an older one now: it keeps the ratings of its time, also after a restart
+        for manager in (m, ScanManager(self.f.store, History(self.f.history.dir), None)):
+            manager.history.load()
+            old, new = manager.rated(scan_id), manager.rated(manager.history.list()[0]["id"])
+            self.assertEqual((old["ratedWith"], old["summary"]["rating"]["forbidden"]), ("lists at the scan", 1))
+            self.assertEqual((old["hosts"][0]["ports"][0]["rating"], old["hosts"][0]["ports"][0]["ratingNote"]), ("forbidden", "test port"))
+            self.assertEqual(old["summary"]["rating"]["alarms"][0]["note"], "test port")
+            self.assertEqual((new["ratedWith"], new["summary"]["rating"]["ok"]), ("current lists", 1))
 
     def test_unknown_profile_and_abort_without_scan(self):
         with self.assertRaises(UnknownProfileError):

@@ -17,7 +17,7 @@ Routes
   GET  /<snap>/api/v1/scans          read   (history index + usage)
   GET  /<snap>/api/v1/scans/current  read   (progress; ?hosts=1 with the hosts found so far)
   POST /<snap>/api/v1/scans/current/abort  write
-  GET  /<snap>/api/v1/scans/<id>     read   (result rated with the current lists)
+  GET  /<snap>/api/v1/scans/<id>     read   (newest: rated with the current lists, older: as at the scan)
   GET  /<snap>/api/v1/scans/<id>/report.pdf | export.json | export.csv   read (downloads)
   DELETE /<snap>/api/v1/scans/<id>   write
   GET  /<snap>/api/v1/settings       read

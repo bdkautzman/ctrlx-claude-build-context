@@ -59,6 +59,20 @@ class RatingTest(unittest.TestCase):
         self.assertEqual(rating.check_entry({"hosts": "10.0.0.0/8 aa:bb:cc:dd:ee:ff plc-?", "ports": "udp/161"}), [])
         self.assertTrue(rating.check_entry({"hosts": "", "ports": ""}))
 
+    def test_ratings_of_scans_stored_before_0_4_6(self):
+        """They have only the counts: all "unlisted" is certain without a finding, otherwise nothing is made up."""
+        old = result("a", [host("192.168.1.2", ["tcp/22"])])
+        old["summary"]["ratingAtScan"] = {"forbidden": 0, "ok": 0, "unlisted": 2}
+        shown = rating.at_scan(old)
+        self.assertEqual((shown["ratedWith"], shown["hosts"][0]["ports"][0]["rating"]), ("lists at the scan", "unlisted"))
+        self.assertEqual(shown["summary"]["rating"]["unlisted"], 2)
+        old = result("b", [host("192.168.1.2", ["tcp/22"])])
+        old["summary"]["ratingAtScan"] = {"forbidden": 1, "ok": 0, "unlisted": 1}
+        shown = rating.at_scan(old)
+        self.assertEqual((shown["ratedWith"], shown["summary"]["rating"]["forbidden"], shown["summary"]["rating"]["alarms"]), ("counts only", 1, []))
+        self.assertNotIn("rating", shown["hosts"][0])
+        self.assertNotIn("rating", shown["hosts"][0]["ports"][0])
+
     def test_compare(self):
         prev = result("p", [host("192.168.1.2", ["tcp/22", "tcp/80"], mac="00:60:34:00:00:01"), host("192.168.1.3"),
                             host("192.168.1.4", ["tcp/22"])])

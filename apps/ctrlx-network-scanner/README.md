@@ -66,9 +66,9 @@ The lists never limit what is scanned (that is what targets/exclude are for); th
 whitelist = **expected**, blacklist = **forbidden** (alarm), neither = **not listed**; the blacklist
 wins. An entry has *hosts* (IP, network, range, MAC, MAC prefix like `00:60:34` = all devices of one
 vendor, name pattern like `plc-*`; empty = all hosts) and *ports* (`502, tcp/22, udp/161,
-tcp/8000-8100`; empty = the entry rates hosts). Ratings are computed with the **current** lists when
-results are shown, so whitelisting a finding takes effect at once (also in `last/alarms`); the
-history keeps the counts as rated when the scan finished ("Forbidden" column).
+tcp/8000-8100`; empty = the entry rates hosts). The **newest** scan is rated with the current
+lists, so whitelisting a finding takes effect at once (also in `last/alarms`). **Older** scans keep the ratings of their time
+(web UI, PDF, CSV, JSON), like the "Forbidden" column of the history; of scans stored before 0.4.6 only the counts are known.
 
 ## Data Layer (`ctrlx-network-scanner/...`)
 

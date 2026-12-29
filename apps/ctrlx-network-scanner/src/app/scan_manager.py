@@ -181,13 +181,17 @@ class ScanManager:
             return self._last_rated
 
     def rated(self, scan_id):
-        """A stored scan rated with the current lists, or None."""
+        """A stored scan with its ratings, or None. The newest scan is rated with the current lists (like the last/ nodes),
+        older ones keep the rating of their time (user's decision 2026-12-29). result["ratedWith"] says which."""
         result = self.history.get(scan_id)
         if result is None:
             return None
-        rated = rating.apply(result, rating.Lists.from_settings(self.store.get()))
-        rated["ratedWith"] = "current lists"
-        return rated
+        newest = self.history.list()
+        if newest and newest[0]["id"] == scan_id:
+            result = rating.apply(result, rating.Lists.from_settings(self.store.get()))
+            result["ratedWith"] = rating.CURRENT_LISTS
+            return result
+        return rating.at_scan(result)
 
     # -- scan thread -------------------------------------------------------------------
     def _run(self, scan):
@@ -209,10 +213,9 @@ class ScanManager:
             result["changes"] = rating.compare(previous, result)
         rated = rating.apply(result, lists)
         counts = rated["summary"]["rating"]
-        result["summary"]["ratingAtScan"] = {k: counts[k] for k in rating.RATINGS}
-        rated["summary"]["ratingAtScan"] = dict(result["summary"]["ratingAtScan"])
+        rated["summary"]["ratingAtScan"] = {k: counts[k] for k in rating.RATINGS}
         try:
-            self.history.add(result)
+            self.history.add(rated)
         except (OSError, ValueError) as exc:
             self.history.error = "cannot store scan {}: {}".format(result["id"], exc)
             log.error("%s", self.history.error)

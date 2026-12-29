@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.4.6 (2026-12-29)
+
+- **Open in the history always shows the scan of its row** (KNOWN-ISSUES 33): after deleting the shown scan the newest one came instead, and a
+  scan that ended replaced an older one on the *Results* page. Scans that end within 5 s appear in an open page, too.
+- **An older scan shows the ratings of the time it ran** (web UI, PDF, CSV, JSON), as in the history; before, the current lists. The
+  newest scan still uses the current lists. Scans stored by older versions have only the counts: hosts and ports show "–" there.
+- Whitelist / blacklist: entries are text, a pencil opens the fields (Enter / *Done* closes, Esc goes back). Gray trash can icons instead of the
+  red *Remove* and *Delete*; table cells are centered vertically (user's notes 2026-12-29).
+
+Tested: unit tests, `ui_check` in all roles, on the X3 and the X7 (KNOWN-ISSUES 33).
+
 ## 0.4.5 (2026-12-29)
 
 - **Saving the settings no longer takes megabytes for a moment** (KNOWN-ISSUES 29): the port entries of a profile are checked,

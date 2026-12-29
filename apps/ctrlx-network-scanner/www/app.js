@@ -34,6 +34,10 @@
   function fmtBytes(b) { return b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"; }
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const plural = (n, word) => n + " " + word + (n === 1 ? "" : (word.endsWith("s") ? "es" : "s"));
+  // a gray icon at the end of a table row (edit, delete)
+  function iconButton(name, title) {
+    return el("button", { type: "button", class: "btn btn-small btn-ghost btn-square", title, "aria-label": title }, Kit.icon(name));
+  }
   const RATING_LABEL = { forbidden: "forbidden", ok: "expected", unlisted: "not listed" };
   const TRIGGER_LABEL = { manual: "manual", schedule: "schedule", datalayer: "Data Layer" };
   // expected: the kit's green badge; forbidden: filled red (style.css, an alarm); not listed: the plain kit badge
@@ -68,8 +72,8 @@
   // ---- state ----------------------------------------------------------------------
   const S = {
     status: null, settings: null, network: null, history: [], usage: null,
-    result: null, resultId: null, filter: "all", search: "", openHosts: new Set(),
-    profileIdx: 0, profileDraft: null, profileDirty: false, listsDraft: null, listsDirty: false,
+    result: null, resultId: null, loadingId: null, startedHere: false, addedNote: "", filter: "all", search: "", openHosts: new Set(),
+    profileIdx: 0, profileDraft: null, profileDirty: false, listsDraft: null, listsDirty: false, listsEdit: new Map(),
     wasRunning: false, tab: "overview",
   };
 
@@ -96,7 +100,7 @@
     if (name === "overview") requestAnimationFrame(balanceOverview);
     if (name === "datalayer") refreshValues();
     if (name === "history") renderChart();
-    if (name === "results" && !S.result && S.history.length) loadScan(S.history[0].id);
+    if (name === "results" && !S.result && !S.loadingId && S.history.length) loadScan(S.history[0].id);   // not over an Open
   }
   const showTab = (name) => { location.hash = "#" + name; };   // kit.js shows the page (hashchange)
 
@@ -117,9 +121,13 @@
     $("st-error").textContent = errText; $("st-error").hidden = !errText;
     applyPermissions();
     const running = !!(s.scan && s.scan.running);
-    if (S.wasRunning && !running) {   // a scan just ended: show it
+    const lastId = s.last ? s.last.id : null, another = S.lastId !== undefined && lastId !== S.lastId;   // also a scan between two polls
+    S.lastId = lastId;
+    if ((S.wasRunning || another) && !running) {   // a scan just ended: show it - but don't take an older scan away that someone looks at
+      const newest = S.history.length ? S.history[0].id : null, shown = S.loadingId || S.resultId;
       await loadHistory();
-      if (s.last && (S.tab === "results" || !S.result || S.resultId === null)) await loadScan(s.last.id);
+      if (s.last && (S.startedHere || !shown || shown === newest)) await loadScan(s.last.id);
+      S.startedHere = false;
     }
     S.wasRunning = running;
     if (S.tab === "overview") balanceOverview();
@@ -264,7 +272,7 @@
   $("btn-start").onclick = async () => {
     const id = $("run-profile").value;
     $("btn-start").disabled = true;
-    try { await api("POST", "/scans", { profile: id }); S.wasRunning = true; }
+    try { await api("POST", "/scans", { profile: id }); S.wasRunning = S.startedHere = true; }
     catch (e) { alert("Scan not started: " + e.message); }
     finally { $("btn-start").disabled = false; }
     await refreshStatus();
@@ -296,7 +304,8 @@
       open.onclick = () => { loadScan(h.id); showTab("results"); };
       const pdf = el("button", { type: "button", class: "btn btn-small", text: "PDF" });
       pdf.onclick = () => download("/scans/" + h.id + "/report.pdf", h.id + ".pdf");
-      const del = el("button", { type: "button", class: "btn btn-small btn-ghost btn-danger", text: "Delete", hidden: !can("operate") });
+      const del = iconButton("trash", "Delete the scan of " + fmtTime(h.startedAt));
+      del.hidden = !can("operate");
       del.onclick = async () => {
         if (!await Kit.confirm({ title: "Delete this scan?", items: [fmtTime(h.startedAt) + " · " + h.profileName], ok: "Delete", danger: true })) return;
         try { await api("DELETE", "/scans/" + h.id); } catch (e) { alert(e.message); }
@@ -311,7 +320,7 @@
         el("td", { class: "num", text: h.openTcp + h.openUdp }),
         el("td", { class: "num" + (h.alarmsAtScan ? " bad" : ""), text: h.alarmsAtScan }),
         el("td", { class: "num", text: h.changes === null || h.changes === undefined ? "–" : h.changes }),
-        el("td", { text: h.status }), el("td", { class: "btn-group" }, open, pdf, del));
+        el("td", { text: h.status }), el("td", {}, el("div", { class: "btn-group" }, open, pdf, del)));
     });
     $("hist-body").replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: "10", class: "muted", text: "No scans yet." }))]));
     renderChart();
@@ -375,19 +384,23 @@
   $("btn-res-csv").onclick = () => S.resultId && download("/scans/" + S.resultId + "/export.csv", "scan.csv");
   $("btn-res-json").onclick = () => S.resultId && download("/scans/" + S.resultId + "/export.json", "scan.json");
 
+  let loadSeq = 0;
   async function loadScan(id) {
     if (!id) return;
+    const seq = ++loadSeq;           // the scan asked for last is shown, whatever answers last
+    S.loadingId = id;
     document.body.dataset.uiReady = "false";
     try {
       const r = await api("GET", "/scans/" + encodeURIComponent(id));
-      if (S.resultId !== id) S.openHosts = new Set();
+      if (seq !== loadSeq) return;
+      if (S.resultId !== id) { S.openHosts = new Set(); S.addedNote = ""; }
       S.result = r; S.resultId = id;
       fillScanSelect();
       renderResult();
     } catch (e) {
-      $("res-hosts").replaceChildren(el("tr", {}, el("td", { colspan: "5", class: "error", text: "Cannot load the scan: " + e.message })));
+      if (seq === loadSeq) $("res-hosts").replaceChildren(el("tr", {}, el("td", { colspan: "5", class: "error", text: "Cannot load the scan: " + e.message })));
     } finally {
-      document.body.dataset.uiReady = "true";
+      if (seq === loadSeq) { S.loadingId = null; document.body.dataset.uiReady = "true"; }
     }
   }
 
@@ -399,6 +412,17 @@
       plural(r.targets.count, "address") + " · TCP " + (p.tcpPorts || "none") + " · UDP " + (p.udpPorts || "none") + " · " +
       (TRIGGER_LABEL[r.trigger] || r.trigger) + (r.user ? " (" + r.user + ")" : "") + " · " + r.status + (r.error ? ": " + r.error : "");
     $("res-tiles").replaceChildren(...summaryTiles(r.summary, r.changes));
+    // which lists the ratings come from (rating.py at_scan): the newest scan the current ones, older scans those of their time
+    const then = (r.summary.ratingAtScan || {}).forbidden, now = (r.summary.rating || {}).forbidden || 0;
+    let rated = "";
+    if (r.ratedWith === "counts only") rated = "Ratings as when the scan ran. An older version of the app stored only these counts, not which hosts and ports they were.";
+    else if (r.ratedWith === "lists at the scan") rated = "Ratings as when the scan ran, with the whitelist / blacklist of that time.";
+    else if (then !== undefined && then !== now) {
+      rated = "The whitelist / blacklist changed since this scan: " + then + " forbidden when it ran (as in the history), " + now + " with the current lists (shown here).";
+    }
+    if (S.addedNote) rated = S.addedNote + " " + rated;
+    $("res-rated").hidden = !rated;
+    $("res-rated").textContent = rated;
     const ch = r.changes;
     const box = $("res-changes");
     box.hidden = !(ch && ch.total);
@@ -450,12 +474,13 @@
         el("td", {}, document.createTextNode(names[0] || ""), names.length > 1 ? el("span", { class: "sub", text: names.slice(1).join(", ") }) : null),
         el("td", { class: "mono" }, document.createTextNode(h.mac || ""), h.vendor ? el("span", { class: "sub", text: h.vendor }) : null),
         el("td", {}, ...(ports.length ? ports : [el("span", { class: "muted", text: "–" })])),
-        el("td", {}, badge(h.rating)));
+        el("td", {}, h.rating ? badge(h.rating) : el("span", { class: "muted", text: "–" })));
       tr.onclick = () => { if (S.openHosts.has(h.ip)) S.openHosts.delete(h.ip); else S.openHosts.add(h.ip); renderHosts(); };
       rows.push(tr);
       if (S.openHosts.has(h.ip)) rows.push(el("tr", { class: "detail-row" }, el("td", { colspan: "5", class: "detail" }, hostDetail(h))));
     }
-    if (!rows.length) rows.push(el("tr", {}, el("td", { colspan: "5", class: "muted", text: r.hosts.length ? "No host matches the filter." : "No hosts found." })));
+    if (!rows.length) rows.push(el("tr", {}, el("td", { colspan: "5", class: "muted", text: !r.hosts.length ? "No hosts found."
+      : S.filter !== "all" && r.ratedWith === "counts only" ? "Not stored with this scan: which hosts and ports were rated so." : "No host matches the filter." })));
     tbody.replaceChildren(...rows);
   }
 
@@ -471,7 +496,7 @@
     if (d.ssdp) add("UPnP/SSDP", Object.entries(d.ssdp).map(([k, v]) => k + ": " + v).join(" · "));
     if (d.wsd) add("WS-Discovery", Object.entries(d.wsd).filter(([k]) => k !== "protocol").map(([k, v]) => k + ": " + v).join(" · "));
     if (d.ethernetIp) add("EtherNet/IP", d.ethernetIp.product + " (vendor " + d.ethernetIp.vendorId + ", serial " + d.ethernetIp.serial + ")");
-    add("Rating", RATING_LABEL[h.rating] + (h.ratingNote ? " - " + h.ratingNote : ""));
+    if (h.rating) add("Rating", RATING_LABEL[h.rating] + (h.ratingNote ? " - " + h.ratingNote : ""));
     add("Not open", "TCP closed: " + h.tcpClosed + ", no answer: " + h.tcpFiltered + ((h.udpOpenFiltered || []).length ? " · UDP without answer: " + h.udpOpenFiltered.join(", ") : ""));
     const box = el("div", {}, dl);
     if (can("configure")) {          // the lists are settings
@@ -497,7 +522,7 @@
         }
         return el("tr", {}, el("td", { class: "mono", text: portLabel(p) }), el("td", { text: p.service || p.name || "" }),
           el("td", { class: "details", text: productLine(p) || "–" }),
-          el("td", {}, badge(p.rating), p.ratingNote ? el("span", { class: "sub", text: p.ratingNote }) : null), act);
+          el("td", {}, p.rating ? badge(p.rating) : el("span", { class: "muted", text: "–" }), p.ratingNote ? el("span", { class: "sub", text: p.ratingNote }) : null), act);
       });
       box.append(el("table", { class: "ports" },
         el("thead", {}, el("tr", {}, ...["Port", "Service", "Details", "Rating", ""].map((t) => el("th", { text: t })))),
@@ -534,6 +559,9 @@
       alert("Not added: " + ((e.data && e.data.errors) || [e.message]).join("; "));
       return;
     }
+    if (S.result && S.result.ratedWith !== "current lists") {      // an older scan keeps its ratings: say that it worked
+      S.addedNote = "Added to the " + kind + "; it counts for the newest scan and from now on.";
+    }
     if (S.resultId) await loadScan(S.resultId);
     refreshStatus();
   }
@@ -556,7 +584,7 @@
     renderSchedules();
     renderProfileList();
     if (!S.profileDirty) editProfile(Math.min(S.profileIdx, S.settings.profiles.length - 1), true);
-    if (!S.listsDirty) { S.listsDraft = clone(S.settings.lists); renderLists(); }
+    if (!S.listsDirty) { S.listsDraft = clone(S.settings.lists); S.listsEdit.clear(); renderLists(); }
     applyPermissions();
   }
 
@@ -704,7 +732,7 @@
       editProfile(idx);
       $("prof-state").textContent = "Saved " + new Date().toLocaleTimeString();
       if (run) {
-        try { await api("POST", "/scans", { profile: p.id }); S.wasRunning = true; showTab("overview"); }
+        try { await api("POST", "/scans", { profile: p.id }); S.wasRunning = S.startedHere = true; showTab("overview"); }
         catch (e) { alert("Scan not started: " + e.message); }
         refreshStatus();
       }
@@ -743,27 +771,55 @@
   };
 
   // ---- lists ----------------------------------------------------------------------------------------
+  // rows are text; the pen turns one into fields (S.listsEdit: entry -> its values before), Save lists stores all of them
+  function listsChanged() { S.listsDirty = true; $("lists-state").textContent = "unsaved changes"; }
   function renderLists() {
     for (const kind of ["whitelist", "blacklist"]) {
       const rows = S.listsDraft[kind].map((entry, i) => {
+        const remove = () => { S.listsDraft[kind].splice(i, 1); S.listsEdit.delete(entry); listsChanged(); renderLists(); };
+        const del = iconButton("trash", "Remove this entry");
+        del.onclick = remove;
+        const attrs = { "data-kind": kind, "data-i": i };
+        if (!S.listsEdit.has(entry)) {
+          const pen = iconButton("pencil", "Edit this entry");
+          pen.onclick = () => editEntry(kind, i);
+          const cell = (f, empty) => el("td", { class: entry[f] ? "" : "muted", text: entry[f] || empty });
+          return el("tr", attrs, cell("hosts", "all hosts"), cell("ports", "host itself"), cell("note", "–"),
+            el("td", {}, el("div", { class: "btn-group" }, pen, del)));
+        }
         const input = (f, ph) => {
           const n = el("input", { type: "text", value: entry[f], placeholder: ph, "aria-label": f, spellcheck: "false" });
-          n.oninput = () => { entry[f] = n.value; S.listsDirty = true; $("lists-state").textContent = "unsaved changes"; };
+          n.oninput = () => { entry[f] = n.value; listsChanged(); };
           return n;
         };
-        const del = el("button", { type: "button", class: "btn btn-small btn-ghost btn-danger", text: "Remove" });
-        del.onclick = () => { S.listsDraft[kind].splice(i, 1); S.listsDirty = true; $("lists-state").textContent = "unsaved changes"; renderLists(); };
-        return el("tr", { "data-kind": kind, "data-i": i },
+        const close = () => { S.listsEdit.delete(entry); renderLists(); };
+        const done = el("button", { type: "button", class: "btn btn-small", text: "Done", title: "Close the fields (Enter); Save lists stores the entry" });
+        done.onclick = close;
+        const tr = el("tr", attrs,
           el("td", {}, input("hosts", "all hosts")), el("td", {}, input("ports", "host itself")),
-          el("td", {}, input("note", "")), el("td", {}, del));
+          el("td", {}, input("note", "")), el("td", {}, el("div", { class: "btn-group" }, done, del)));
+        tr.onkeydown = (ev) => {
+          if (ev.target.tagName !== "INPUT") return;
+          if (ev.key === "Enter") { ev.preventDefault(); close(); }
+          if (ev.key === "Escape") {                       // back to the values before; a new entry goes away
+            const before = S.listsEdit.get(entry);
+            if (before) { Object.assign(entry, before); close(); } else remove();
+          }
+        };
+        return tr;
       });
       $("list-" + kind).replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: "4", class: "muted", text: "No entries." }))]));
     }
     applyPermissions();
   }
+  function editEntry(kind, i, isNew) {
+    const entry = S.listsDraft[kind][i];
+    S.listsEdit.set(entry, isNew ? null : clone(entry));
+    renderLists();
+    $("list-" + kind).rows[i].querySelector("input").focus();
+  }
   for (const b of document.querySelectorAll("[data-add]")) {
-    b.onclick = () => { S.listsDraft[b.dataset.add].push({ hosts: "", ports: "", note: "" }); S.listsDirty = true; renderLists();
-      const rows = $("list-" + b.dataset.add).querySelectorAll("tr"); const last = rows[rows.length - 1]; if (last) last.querySelector("input").focus(); };
+    b.onclick = () => { const list = S.listsDraft[b.dataset.add]; list.push({ hosts: "", ports: "", note: "" }); listsChanged(); editEntry(b.dataset.add, list.length - 1, true); };
   }
   $("btn-lists-save").onclick = async () => {
     const next = clone(S.settings);
@@ -773,7 +829,7 @@
       S.listsDirty = false;
       await saveSettings(next);
       $("lists-errors").hidden = true;
-      $("lists-state").textContent = "Saved " + new Date().toLocaleTimeString() + " - results are rated with the new lists";
+      $("lists-state").textContent = "Saved " + new Date().toLocaleTimeString() + " - the newest scan is rated with the new lists";
       if (S.resultId) loadScan(S.resultId);
       refreshStatus();
     } catch (e) {
@@ -781,13 +837,16 @@
       const errors = (e.data && e.data.errors) || [e.message];
       $("lists-errors").replaceChildren(...errors.map((m) => el("li", { text: m })));
       $("lists-errors").hidden = false;
-      for (const tr of document.querySelectorAll(".list-table tr[data-kind]")) {
-        tr.classList.toggle("invalid", errors.some((m) => m.startsWith("lists." + tr.dataset.kind + "[" + tr.dataset.i + "]")));
+      const isBad = (kind, i) => errors.some((m) => m.startsWith("lists." + kind + "[" + i + "]"));
+      for (const kind of ["whitelist", "blacklist"]) {     // refused entries open again for the correction
+        S.listsDraft[kind].forEach((entry, i) => { if (isBad(kind, i) && !S.listsEdit.has(entry)) S.listsEdit.set(entry, clone(entry)); });
       }
+      renderLists();
+      for (const tr of document.querySelectorAll(".list-table tr[data-kind]")) tr.classList.toggle("invalid", isBad(tr.dataset.kind, tr.dataset.i));
       $("lists-state").textContent = "Not saved";
     }
   };
-  $("btn-lists-revert").onclick = () => { S.listsDirty = false; S.listsDraft = clone(S.settings.lists); renderLists(); $("lists-state").textContent = ""; $("lists-errors").hidden = true; };
+  $("btn-lists-revert").onclick = () => { S.listsDirty = false; S.listsDraft = clone(S.settings.lists); S.listsEdit.clear(); renderLists(); $("lists-state").textContent = ""; $("lists-errors").hidden = true; };
 
   // ---- settings drawer (kit.js): general, scans, history, styling; profiles and lists have pages of their own ----
   const settings = Kit.setupSettings({ onSaved: async () => { await loadSettings(); refreshStatus(); } });

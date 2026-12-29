@@ -77,6 +77,18 @@ class ReportTest(unittest.TestCase):
         self.assertIn("Page 1 of {}".format(len(texts)), texts[0])
         self.assertIn("Page {} of {}".format(len(texts), len(texts)), texts[-1])
 
+    def test_report_of_an_older_scan(self):
+        r = result("x", [host("192.168.1.2", ["tcp/23"])])
+        r["summary"]["ratingAtScan"] = {"forbidden": 1, "ok": 0, "unlisted": 1}
+        text = " ".join(page_texts(report_pdf.build(rating.at_scan(r))))         # stored before 0.4.6: counts only
+        self.assertIn("blacklist as of the scan", text)
+        self.assertIn("Only the counts were stored", text)
+        self.assertNotIn("Forbidden findings", text)
+        rated = rating.apply(r, rating.Lists([], [{"hosts": "", "ports": "tcp/23", "note": "no telnet"}]))
+        text = " ".join(page_texts(report_pdf.build(rating.at_scan(rated))))
+        self.assertIn("blacklist as of the scan", text)
+        self.assertIn("no telnet", text)
+
     def test_empty_failed_scan(self):
         r = result("x", [], status="failed")
         r["error"] = "the targets cover 65534 addresses, the limit is 1024"

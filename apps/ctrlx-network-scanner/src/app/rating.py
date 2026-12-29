@@ -11,9 +11,9 @@ One list entry = {"hosts": "...", "ports": "...", "note": "..."}:
          rates HOSTS ("this device is expected / must not be on the network")
 An entry with ports rates the OPEN PORTS of the matching hosts.
 
-Ratings are computed when results are shown (web UI, PDF, Data Layer) with the current lists, so
-adding a finding to the whitelist takes effect at once; the scan file keeps the counts as rated
-when the scan finished (`summary.ratingAtScan`).
+The newest scan is rated with the current lists whenever it is shown (web UI, PDF, Data Layer), so
+adding a finding to the whitelist takes effect at once. The scan file keeps the ratings as they were
+when the scan finished (hosts, ports, `summary.rating`, `summary.ratingAtScan`): older scans show those.
 """
 
 import copy
@@ -161,6 +161,25 @@ def apply(result, lists):
                                "note": note})
     summary = result.setdefault("summary", {})
     summary["rating"] = dict(counts, alarms=alarms)
+    return result
+
+
+# result["ratedWith"]: which lists the ratings of a shown scan come from
+CURRENT_LISTS, LISTS_AT_SCAN, COUNTS_ONLY = "current lists", "lists at the scan", "counts only"
+
+
+def at_scan(result):
+    """A stored scan with the ratings of its time. Scans stored before 0.4.6 have only the counts: if nothing was on a list
+    then, all is "unlisted"; otherwise it stays unknown which hosts and ports were (no "rating" on them)."""
+    summary = result.setdefault("summary", {})
+    if "rating" not in summary:
+        counts = summary.get("ratingAtScan") or {}
+        if counts.get("forbidden") or counts.get("ok"):
+            summary["rating"] = dict({r: 0 for r in RATINGS}, **counts, alarms=[])
+            result["ratedWith"] = COUNTS_ONLY
+            return result
+        result = apply(result, Lists([], []))
+    result["ratedWith"] = LISTS_AT_SCAN
     return result
 
 

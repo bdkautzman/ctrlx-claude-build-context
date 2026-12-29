@@ -11,7 +11,7 @@
 Locally the scans only target 127.0.0.1 (the build VM itself): a profile "local" with the app's own dev
 port, which the blacklist forbids - so a scan has an alarm to show.
 Screenshots: start, overview-scanned, results-detail, results-forbidden, history, profiles, profile-error,
-lists, datalayer, settings, dark, about, tutorial (local admin); <role>-* ; device: overview, results, history,
+lists, lists-edit, results-older, results-lists-changed, datalayer, settings, dark, about, tutorial (local admin); <role>-* ; device: overview, results, history,
 datalayer, about.
 """
 
@@ -110,6 +110,7 @@ def run(ui):
     page_tab(ui, "history")
     page.locator("#hist-chart svg").wait_for()
     ui.shot("history")
+    open_older_scan(ui)
 
     # profiles: an invalid target is rejected with a field error, then reverted
     page_tab(ui, "profiles")
@@ -124,10 +125,7 @@ def run(ui):
     ui.shot("profile-error")
     page.click("#btn-prof-revert")
 
-    # lists
-    page_tab(ui, "lists")
-    page.locator("#list-blacklist input").first.wait_for()
-    ui.shot("lists")
+    edit_lists(ui)
 
     # Data Layer node table (its own page now)
     page_tab(ui, "datalayer")
@@ -154,6 +152,78 @@ def run(ui):
     page.locator("html[data-theme=light]").wait_for(state="attached")
     about(ui)
     tutorial(ui)
+
+
+def open_older_scan(ui):
+    """Open shows the scan of its row (2026-12-29: after deleting the shown scan the newest one came instead), and a
+    scan that ends meanwhile does not take it away."""
+    page = ui.page
+    ui.api("POST", "/scans", {"profile": "local"})          # a third scan, not started on this page
+    _wait_idle(ui)
+    page.wait_for_function("document.querySelectorAll('#hist-body tr').length === 3", timeout=30000)
+    ids = [s["id"] for s in ui.api("GET", "/scans")["scans"]]
+    row = page.locator("#hist-body tr")
+    row.nth(0).get_by_role("button", name="Open").click()
+    page.wait_for_function("(id) => document.getElementById('res-scan').value === id", arg=ids[0])
+    page_tab(ui, "history")
+    row.nth(0).get_by_role("button", name="Delete the scan").click()
+    page.locator("dialog[open]").get_by_role("button", name="Delete").click()
+    page.wait_for_function("document.querySelectorAll('#hist-body tr').length === 2")
+    row.nth(1).get_by_role("button", name="Open").click()
+    page.wait_for_timeout(1500)
+    assert page.input_value("#res-scan") == ids[2], "Open must show the scan of its row"
+    ui.api("POST", "/scans", {"profile": "local"})
+    _wait_idle(ui)
+    page.wait_for_function("document.querySelectorAll('#res-scan option').length === 3", timeout=30000)
+    page.wait_for_timeout(1000)
+    assert page.input_value("#res-scan") == ids[2], "a finished scan must not replace an older one that is shown"
+
+
+def edit_lists(ui):
+    """Entries are text; the pen opens the fields (user's note 2026-12-29), Esc = back, Enter / Done = close, Save lists."""
+    page = ui.page
+    page_tab(ui, "lists")
+    row = page.locator("#list-blacklist tr").first
+    row.get_by_role("button", name="Edit this entry").wait_for()
+    assert page.locator("#tab-lists tbody input").count() == 0, "no fields before the pen"
+    ui.shot("lists")
+    row.get_by_role("button", name="Edit this entry").click()
+    note = row.get_by_label("note")
+    note.fill("changed")
+    note.press("Escape")
+    assert "dev server port" in row.inner_text() and row.locator("input").count() == 0
+    row.get_by_role("button", name="Edit this entry").click()
+    note.fill("only the dev server")
+    ui.shot("lists-edit")
+    note.press("Enter")
+    assert "only the dev server" in row.inner_text() and row.locator("input").count() == 0
+    page.click('[data-add="blacklist"]')                    # an entry the app refuses opens again, marked
+    page.locator("#list-blacklist tr").nth(1).get_by_label("hosts").fill("x$y")
+    page.keyboard.press("Enter")
+    ui.allow_http(400)
+    page.click("#btn-lists-save")
+    page.locator("#list-blacklist tr.invalid input").first.wait_for()
+    page.locator("#list-blacklist tr").nth(1).get_by_role("button", name="Remove").click()
+    page.click("#btn-lists-save")
+    page.wait_for_function("document.getElementById('lists-state').textContent.startsWith('Saved')")
+    assert [e["note"] for e in ui.api("GET", "/settings")["lists"]["blacklist"]] == ["only the dev server"]
+    # without the entry the newest scan differs from the history (the page says so), an older one keeps its rating
+    row.get_by_role("button", name="Remove this entry").click()
+    page.click("#btn-lists-save")
+    page.locator("#list-blacklist", has_text="No entries").wait_for()
+    page.wait_for_function("document.getElementById('lists-state').textContent.startsWith('Saved')")
+    assert ui.api("GET", "/settings")["lists"]["blacklist"] == []
+    page_tab(ui, "results")
+    older = page.input_value("#res-scan")
+    ids = [s["id"] for s in ui.api("GET", "/scans")["scans"]]
+    assert older != ids[0], "open_older_scan left an older scan open"
+    page.locator("#res-hosts .port.forbidden").first.wait_for()       # an older scan: rated as when it ran
+    assert "with the whitelist / blacklist of that time" in page.inner_text("#res-rated")
+    ui.shot("results-older")
+    page.select_option("#res-scan", ids[0])                          # the newest: the current lists
+    page.wait_for_function("document.getElementById('res-rated').textContent.includes('1 forbidden when it ran')")
+    assert page.locator("#res-hosts .port.forbidden").count() == 0
+    ui.shot("results-lists-changed")
 
 
 def reader(ui):

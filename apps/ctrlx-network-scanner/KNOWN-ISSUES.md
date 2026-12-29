@@ -63,6 +63,8 @@ rate-limited). **Ask before scanning other networks.**
 | 30 | A device that gets another IP address is reported as "new host" + "gone host", not as moved (same MAC) | possible improvement (2026-12-28) | compare the MAC addresses |
 | 31 | 4-hour test of 0.4.3 on the X3 (2026-12-28) | done | see 31 |
 | 32 | Version 0.4.4 on the X3 + X7 (2026-12-28) | X3: unplug test OK; X7: quick check OK | see 32 |
+| 33 | **Opening an old scan could show the newest one**; its forbidden count differs from the history's (user's report 2026-12-29) | fixed in 0.4.6; older scans keep their ratings (user's decision, 0.4.6) | see 33 |
+| 34 | *Expected* / *Forbidden* in the results while the lists page has unsaved changes: a later *Save lists* stores its own copy, without the new entry | open (seen in the code 2026-12-29, not tried) | save or revert the lists first |
 
 ## Details
 
@@ -143,9 +145,9 @@ A new top-level folder of an app is not in the snap unless it is in the `stage:`
 ### 11-12. The lists (the user's decision, 2026-10-25)
 
 The lists only rate findings: whitelist = expected, blacklist = forbidden (alarm), neither = not listed, the blacklist
-wins. They never limit what is scanned; targets and exclude do that. Ratings are computed with the **current** lists when
-results are shown (also in `last/alarms`), while the history keeps the counts as rated when the scan finished
-("Forbidden" column), so the two can differ.
+wins. They never limit what is scanned; targets and exclude do that. The **newest** scan is rated with the **current** lists
+(also in `last/alarms`), older scans keep the ratings of their time like the history's "Forbidden" column (since 2026-12-29, see 33;
+before, every scan was rated with the current lists).
 
 The kit `README.md` lists the semantics and the three default profiles (Quick inventory, Automation devices, Deep) as
 first versions, to adjust after real use.
@@ -337,6 +339,25 @@ warning or error in the Logbook, `ui_check --device` as admin and kit-view OK. T
 508 addresses, 23.9 s each) and one *Automation devices* (35.9 s): the same 7 hosts each time, 0 changes; before the last one
 the entries of .7 and .10 were STALE and both stayed listed. CPU at most 2.0 % of one core, RSS 41 -> 50 MB over the four scans.
 No device was unplugged for the X7. Not done there: *Deep*, configuration save / load, reboot.
+
+### 33. Opening a scan from the history (2026-12-29)
+
+User's report: *Open* shows the right scan in the list, but the results don't match, as if always the newest one. Checked with 30 scans copied from
+the X3, every one opened: hosts, ports and changes are right, 5 scans have another *Forbidden* count: the history keeps the count of the scan time, the
+results were rated with the current lists. **User's decision (2026-12-29): an older scan shows the ratings of its time.** The scan file now keeps the
+ratings of hosts and ports (30 files: 56 -> 59 KB); web UI, PDF, CSV and JSON use them (`rating.at_scan`, `ratedWith`: "lists at the scan"). The
+*newest* scan is still rated with the current lists, so *Expected* / *Forbidden* take effect at once, as in `last/alarms`; the page says when
+its count differs from the history. Scans stored before 0.4.6 have only the counts: shown as such, "–" for hosts and ports ("counts only"); if
+nothing was on a list then, all is "not listed" for certain.
+On the devices (0.4.6, 2026-12-29, installed with `--service`, settings kept): all older scans match the history (X3: 89, 9 of them "counts only"; X7: 34).
+Two scans with a temporary blacklist entry tcp/443, then the entry removed: the older one kept its findings (X3 6, X7 5; PDF and CSV too), the
+newest followed the lists (1 and 0). `ui_check --device` OK on both as admin and kit-view.
+Three faults in `www/app.js`, found on the way, fixed:
+* After deleting the scan that is shown, *Open* on another one also loaded the newest, which then replaced it. The scan asked for last is shown now.
+* On *Results*, any scan that ended (also a scheduled one) replaced the older scan someone looked at. Now only if the newest was shown or the scan
+  was started on this page.
+* A scan shorter than the 5 s between two status polls did not appear in the open page.
+Test: `open_older_scan` and `edit_lists` in `tests/ui_scenario.py`.
 
 * After the X3 test of 2026-12-28 (31) these points below are done: anonymous view through the reverse proxy, *Automation devices* and
   *Deep* on a real CORE, Data Layer start / abort, fixed-time schedules, target forms, reboot. Still open: a real PLC
