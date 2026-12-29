@@ -3,6 +3,7 @@
 import ipaddress
 import socket
 import struct
+import tracemalloc
 import unittest
 
 from app import netinfo, ports, targets
@@ -130,6 +131,28 @@ class PortSpecTest(unittest.TestCase):
             proto = "udp" if bad == "web" else "tcp"
             with self.assertRaises(ports.PortSpecError, msg=bad):
                 ports.parse_spec(bad, proto)
+
+    def test_ranges_and_count(self):
+        self.assertEqual(ports.parse_ranges("80-82, 22 81-90;91, 22", "tcp"), [(22, 22), (80, 91)])
+        self.assertEqual(ports.parse_ranges("all common", "tcp"), [(1, 65535)])
+        self.assertEqual(ports.parse_ranges("", "tcp"), [])
+        for spec in ("common", "web, 80-8100", "well-known 1000-2000", "all", "9, 7, 8, 7", ""):
+            self.assertEqual(ports.count_spec(spec, "tcp"), len(set(ports.parse_spec(spec, "tcp"))), spec)
+        self.assertEqual(ports.check_spec("1-65535, common", "tcp"), [])
+        self.assertIn("ranges ascending", ports.check_spec("90-80", "tcp")[0])
+        self.assertIn("expected a port", ports.check_spec("web", "udp")[0])
+
+    def test_check_and_count_build_no_port_list(self):
+        """The list of 1-65535 takes 4.6 MB for a moment; the C library keeps more memory after that (KNOWN-ISSUES 29)."""
+        for call in (ports.check_spec, ports.count_spec, ports.parse_ranges):
+            for spec in ("1-65535", "all", "1-40000, 30000-65535 common"):
+                tracemalloc.start()
+                try:
+                    call(spec, "tcp")
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                self.assertLess(peak, 100000, "{} {}".format(call.__name__, spec))
 
     def test_rating_ports(self):
         self.assertEqual(ports.parse_rating_ports("502, tcp/22 udp/161;tcp/8000-8100"),

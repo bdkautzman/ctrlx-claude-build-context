@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 from app import rating, scheduler
 from app.history import History
@@ -71,6 +72,18 @@ class RatingTest(unittest.TestCase):
         self.assertEqual(ch["closedPorts"], [{"ip": "192.168.1.2", "proto": "tcp", "port": 80}])
         self.assertEqual(ch["macChanged"][0]["new"], "00:60:34:00:00:02")
         self.assertEqual(ch["total"], 5)
+
+    def test_compare_with_port_ranges(self):
+        """Ports at the edges of the ranges of both scans, and no full port list for it (KNOWN-ISSUES 29)."""
+        prev = result("p", [host("192.168.1.2", ["tcp/100", "tcp/201"])], tcp="100-200, 300")
+        cur = result("c", [host("192.168.1.2", ["tcp/99", "tcp/200", "tcp/300", "tcp/301"])], tcp="1-65535")
+        with mock.patch.object(rating.portlib, "parse_spec", side_effect=AssertionError("full port list")):
+            ch = rating.compare(prev, cur)
+            back = rating.compare(cur, prev)
+        self.assertEqual([p["port"] for p in ch["openedPorts"]], [200, 300])
+        self.assertEqual([p["port"] for p in ch["closedPorts"]], [100, 201])
+        self.assertEqual([p["port"] for p in back["openedPorts"]], [100, 201])
+        self.assertEqual([p["port"] for p in back["closedPorts"]], [200, 300])
 
     def test_compare_respects_targets(self):
         prev = result("p", [host("192.168.1.2")], ranges=[["192.168.1.1", "192.168.1.10"]])

@@ -209,7 +209,7 @@ def estimate(body, local_networks):
         result["excluded"] = targetlib.count(exc, []) if exc.strip() else 0
     for proto in ("tcp", "udp"):
         try:
-            result[proto + "Ports"] = len(portlib.parse_spec(str(body.get(proto + "Ports", "")), proto))
+            result[proto + "Ports"] = portlib.count_spec(str(body.get(proto + "Ports", "")), proto)
         except portlib.PortSpecError as e:
             errors.append("{}Ports: {}".format(proto, e))
     result["errors"] = errors

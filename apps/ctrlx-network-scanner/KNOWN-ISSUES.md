@@ -59,10 +59,10 @@ rate-limited). **Ask before scanning other networks.**
 | 26 | Version 0.4.3 on the X7 + X3 (2026-12-23) | smoke test OK on both | clean snaps on the **X7** and the **X3** (both OPERATING before and after): `running`, heartbeat, settings kept, `ui_check --device` as admin and kit-view OK, 60 requests aborted through the reverse proxy: no error in the Logbook, the next answer complete. RSS a few minutes after the start: X7 42.4 MB, X3 36.5 MB |
 | 27 | **An unplugged device stays listed as up in the next scan(s)**: an old (STALE) entry of the kernel's neighbor table counts as an ARP answer | fixed in 0.4.4 (2026-12-28; found on the X3 with 0.4.3, fix tested there the same day) | up to 0.4.3: the scan after that is right; see 27 |
 | 28 | **A whole network that disappears or comes back is not in the changes** (target `auto` / `if:`): its hosts are neither "gone" nor "new", and there is no note | fixed in 0.4.4 (2026-12-28; found on the X3 with 0.4.3, fix tested there the same day) | up to 0.4.3: compare the host lists; see 28 |
-| 29 | Memory goes above the 75 MB target under continuous scanning (peak 78 MB), slow growth not explained | **open** (2026-12-28, X3, 0.4.3) | see 29 |
+| 29 | Memory goes above the 75 MB target under continuous scanning (peak 78 MB), cause: the settings check built the full port list (up to 4.6 MB each time) | **fixed in 0.4.5**, proven on the X3 (2026-12-29) | see 29 |
 | 30 | A device that gets another IP address is reported as "new host" + "gone host", not as moved (same MAC) | possible improvement (2026-12-28) | compare the MAC addresses |
 | 31 | 4-hour test of 0.4.3 on the X3 (2026-12-28) | done | see 31 |
-| 32 | Version 0.4.4 on the X3 (2026-12-28) | unplug test OK; not on the X7 yet | see 32 |
+| 32 | Version 0.4.4 on the X3 + X7 (2026-12-28) | X3: unplug test OK; X7: quick check OK | see 32 |
 
 ## Details
 
@@ -257,12 +257,45 @@ Fix: with unchanged targets and exclusions, networks that only one of the scans 
 `networksNew`), their hosts too. Tests: `test_compare_lost_and_returned_network`, `..._edited_targets_...`. The
 stored scans of the X3 test compared again: the network shows up in the 6 scans that missed it, all others are unchanged.
 
-### 29. Memory under continuous scanning (open, 2026-12-28)
+### 29. Memory under continuous scanning (port list check; fixed in 0.4.5, 2026-12-29)
 
 X3, 0.4.3, a scan about every minute plus API load, `VmRSS` once a minute (MB = kB / 1024): 51 at the start, 67 after 30 min, 71-76
 from 12:30 to 13:45, 78 at 14:18 (peak `VmHWM` 78). After the reboot: 39, 63 after 20 min, 72 after 55 min. Cutting the
-history from ~200 to 30 scans did not lower it, so the history size is not the cause. Steps came near the list and
+history from ~200 to 30 scans did not lower it. Steps came near the list and
 export tests. Whether it keeps growing or levels off is not known; far more scans than in normal use.
+
+**Cause (found 2026-12-28 on the X3 with 0.4.4):** no leak; `ports.check_spec` builds the whole port list only to validate the text, for
+every profile at every settings save (also refused ones). `1-65535` needs 4.6 MB for a moment, the preset `all` 2.6 MB (`common`: 3 KB), and the
+4-hour test had a profile with `all`. Freeing a block that large also makes glibc raise its mmap / trim thresholds for the whole process, so every
+thread pool (malloc arena, up to 8 per core) keeps more after each scan and request.
+Not affected in the same way: the default profiles (X7: 27 scans, 2800 reads, 100 PDFs: RSS levelled off at 54-56 MB).
+
+| X3, the same steps (scans, settings saves, exports, refused settings), RSS / kept by the pools | start | after 10 steps |
+|---|---|---|
+| 0.4.4 as shipped | 39.3 / 1.6 MB | 60.7 / 21.4 MB (~2 MB of it in use) |
+| only `check_spec` replaced by a check without the list | 39.3 / 1.6 MB | 48.3 / 8.9 MB |
+
+With the replaced check a burst of 400 requests, 40 at a time, then opened 31 pools (+5 MB); after it level at 53-55 MB over 4 more steps.
+Local, simulated /22, kept by the pools after 4 rounds: no all-ports profile 2.4 MB, with it 12.3, with it and the replaced check 4.3,
+with it and fixed glibc thresholds 2.1. Wrong earlier conclusions: "history size is not the cause" was no proof (kept memory does not
+drop when the history is cut; measured now: 200 scans in the history add 1-2 MB); a `MALLOC_ARENA_MAX` cap would only hide this.
+
+**Fix (0.4.5):** `ports.parse_ranges` returns the entries as merged (first, last) ranges; `check_spec`, `web_server.estimate` (`count_spec`) and
+`rating.compare` use it, only the scan itself still builds its list. The presets `all` / `well-known` are `range` objects (the list
+took 2.9 MB for good). Old and new code give the same ports and messages for 6000 random entries; the check needs 1.4 KB. Tests:
+`test_check_and_count_build_no_port_list`, `test_ranges_and_count`, `test_compare_with_port_ranges`, `test_estimate_and_network`.
+
+| X3, 2026-12-29, the same 10 steps, the same network (6 hosts), RSS / kept by the pools | start | after 10 steps | from settings saves |
+|---|---|---|---|
+| code of 0.4.4 (`ports`, `rating`, `web_server` put in front of the installed ones) | 39.4 / 1.6 MB | 58.9 / 19.4 MB | 8.3 MB |
+| 0.4.5 | 36.8 / 1.6 MB | 44.7 / 7.8 MB | nothing |
+
+0.4.5 afterwards: 400 requests during a scan 50.2 MB, 4 more steps 52.4, a scan of all 65535 TCP ports 54.2 (+1.8), 3 more steps 55.5; peak 57 MB in 13 min.
+X7, 0.4.5 (same day): installed with `--service`, settings kept, Data Layer connected, three *Quick inventory* (22.1 s) and one *Automation devices*
+(34.9 s), estimate of `1-65535` right, `ui_check --device` as admin and kit-view OK, no warning in the Logbook, RSS 48 MB. No memory comparison there.
+The rest is working memory of up to 31 pools; it still rose slowly at the end (~1 MB per 2-3 scans). Not repeated: the 4-hour test.
+How it was measured (for the next app): gotcha #112/#127 method, plus `malloc_info()` (kept / used per arena) and
+`sys._debugmallocstats()` through a signal, and the growth of the arenas logged around each function.
 
 ### 31. 4-hour test on the X3 (2026-12-28, 11:49-15:49)
 
@@ -283,9 +316,9 @@ Found on real devices: Rockwell, Beckhoff, Basler camera, a drive (MSC MAC), X7,
 Identified: EtherNet/IP over TCP and UDP (Rockwell 5069-L320ER/A, revision 35.11), OPC UA *Hello* (4 devices on 8 addresses). Not on this
 network: Modbus, ISO-on-TCP, BACnet.
 
-### 32. Version 0.4.4 on the X3 (2026-12-28)
+### 32. Version 0.4.4 on the X3 and the X7 (2026-12-28)
 
-Clean arm64 snap, installed with `--service` (OPERATING before and after), settings and the 31 stored scans kept, no error
+**X3**: clean arm64 snap, installed with `--service` (OPERATING before and after), settings and the 31 stored scans kept, no error
 in the Logbook. *Quick inventory* scans, the neighbor table read over SSH right before each one, devices (un)plugged by hand:
 
 | Time | Change | First scan after it |
@@ -296,7 +329,14 @@ in the Logbook. *Quick inventory* scans, the neighbor table read over SSH right 
 | 16:23 | XF51 and Basler plugged in | "network new", 3 hosts new |
 
 The X7 (.5), also STALE at the scan start, stayed listed; at 16:26 four such hosts (also the Basler), no change reported. Scan times: 762 addresses 34-40 s (0.4.3: 33-36 s), 508 addresses
-24-29 s (0.4.3: 27-28 s). Not done: X7 / amd64 build, the other profiles, configuration save / load, `ui_check --device`.
+24-29 s (0.4.3: 27-28 s). Not done on the X3: the other profiles, configuration
+save / load, `ui_check --device`.
+
+**X7**: clean amd64 snap, installed with `--service` (OPERATING before and after), settings kept, Data Layer connected, no
+warning or error in the Logbook, `ui_check --device` as admin and kit-view OK. Three *Quick inventory* scans (API and Data Layer,
+508 addresses, 23.9 s each) and one *Automation devices* (35.9 s): the same 7 hosts each time, 0 changes; before the last one
+the entries of .7 and .10 were STALE and both stayed listed. CPU at most 2.0 % of one core, RSS 41 -> 50 MB over the four scans.
+No device was unplugged for the X7. Not done there: *Deep*, configuration save / load, reboot.
 
 * After the X3 test of 2026-12-28 (31) these points below are done: anonymous view through the reverse proxy, *Automation devices* and
   *Deep* on a real CORE, Data Layer start / abort, fixed-time schedules, target forms, reboot. Still open: a real PLC

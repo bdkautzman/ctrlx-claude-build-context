@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.4.5 (2026-12-29)
+
+- **Saving the settings no longer takes megabytes for a moment** (KNOWN-ISSUES 29): the port entries of a profile are checked,
+  counted (scan estimate in the editor) and compared (changes since the previous scan) as ranges, without the list of every
+  port. With `1-65535` that list took 4.6 MB each time, and the C library kept more memory for all threads after it.
+  Only the scan itself still builds the list, with about half the memory. Same results and same messages.
+- About 3 MB less from the start: the preset `all` is no longer kept as a list.
+
+Tested: unit tests, old against new code with 6000 random port entries, and on the X3 the same steps with the code of 0.4.4 and with 0.4.5:
+58.9 MB against 44.7 MB. On the X7 a quick check with four scans.
+
 ## 0.4.4 (2026-12-28)
 
 - **An unplugged device is no longer listed as up** because of an old entry in the kernel's neighbor table (KNOWN-ISSUES 27,
@@ -12,7 +23,7 @@
   and `last/summary` (`changes.networksGone`, `changes.networksNew`). Edited targets are still no change.
 
 Tested: unit tests, the comparison with the stored scans of the X3 test of 2026-12-28, and on the X3 with devices unplugged by
-hand (KNOWN-ISSUES 32). Not on the X7 yet.
+hand; on the X7 a quick check with four scans, nothing unplugged (KNOWN-ISSUES 32).
 
 ## 0.4.3 (2026-12-23)
 

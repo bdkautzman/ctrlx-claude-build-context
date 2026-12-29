@@ -386,6 +386,10 @@ class WebApiTest(unittest.TestCase):
         self.assertEqual(body["addresses"], 255)
         self.assertGreater(body["tcpPorts"], 50)
         self.assertTrue(any(e.startswith("udpPorts") for e in body["errors"]))
+        with mock.patch("app.ports.parse_spec", side_effect=AssertionError("full port list")):   # KNOWN-ISSUES 29
+            status, body, _ = self.req("POST", config.API_PREFIX + "/estimate",
+                                       {"targets": "10.0.0.1", "exclude": "", "tcpPorts": "1-65535, common", "udpPorts": ""})
+        self.assertEqual((status, body["tcpPorts"], body["udpPorts"], body["errors"]), (200, 65535, 0, []))
         status, body, _ = self.req("GET", config.API_PREFIX + "/network", scopes=(config.SCOPE_VIEW,))
         self.assertIn("interfaces", body)
 

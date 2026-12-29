@@ -223,14 +223,19 @@ def _in_networks(ip, networks):
 
 
 def _covered_ports(result):
+    """{proto: [(first, last)]} of the ports that a scan's profile covers."""
     profile = result.get("profile", {})
     covered = {}
     for proto in ("tcp", "udp"):
         try:
-            covered[proto] = set(portlib.parse_spec(profile.get(proto + "Ports", ""), proto))
+            covered[proto] = portlib.parse_ranges(profile.get(proto + "Ports", ""), proto)
         except portlib.PortSpecError:
-            covered[proto] = set()
+            covered[proto] = []
     return covered
+
+
+def _covers(covered, proto, port):
+    return any(first <= port <= last for first, last in covered.get(proto, ()))
 
 
 def compare(previous, current):
@@ -253,10 +258,10 @@ def compare(previous, current):
         before = {(p["proto"], p["port"]) for p in prev_hosts[ip].get("ports", [])}
         after = {(p["proto"], p["port"]) for p in cur_hosts[ip].get("ports", [])}
         for proto, port in sorted(after - before):
-            if port in prev_ports.get(proto, ()):
+            if _covers(prev_ports, proto, port):
                 opened.append({"ip": ip, "proto": proto, "port": port})
         for proto, port in sorted(before - after):
-            if port in cur_ports.get(proto, ()):
+            if _covers(cur_ports, proto, port):
                 closed.append({"ip": ip, "proto": proto, "port": port})
         old_mac, new_mac = prev_hosts[ip].get("mac", ""), cur_hosts[ip].get("mac", "")
         if old_mac and new_mac and old_mac != new_mac:
