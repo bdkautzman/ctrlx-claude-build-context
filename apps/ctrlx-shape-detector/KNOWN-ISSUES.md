@@ -52,7 +52,12 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 28 | 0.4.0: a narrow pattern in a tight rectangle can miss even its own teach picture | fixed in 0.5.0 (2026-12-29) | at least 20 edge points on the coarsest level, see 28 |
 | 29 | Several examples and views of one pattern (0.5.0): what it finds, how specific it is | tested on the X7 and the X3 with two real pictures of one scene (31) | see 29 |
 | 30 | *Gray values*: long narrow parts missed, even in their own picture; outline symmetric but the label not | fixed in 0.5.0 (2026-12-29; only tested on the build VM) | see 30 |
-| 31 | Version 0.5.0 on the X7 + X3 (2026-12-29) | OK with stored pictures; not yet with the live camera (off the network during the test) | see 31 |
+| 31 | Version 0.5.0 on the X7 + X3 (2026-12-29) | OK; live camera tested 2026-12-30 (34) | see 31 |
+| 32 | 0.5.0: a stick taught with two examples missed at some angles although it would score 0.95-0.99 | fixed in 0.5.1 (2026-12-30) | each direction starts from its own best position, see 32 |
+| 33 | 0.5.0 / 0.5.1: combined patterns whose ends look alike (batteries): angle turned by 180 deg by chance, X/Y up to 20 px off, now and then a touching part missed | fixed in 0.5.2 (2026-12-30) | true center + 2-fold symmetry, see 33 |
+| 34 | Version 0.5.2 with the live camera on the X7, smoke test on the X3 (2026-12-30) | OK | see 34 |
+| 35 | The camera picture on the X7 drifts after switching the camera on: 15 px upwards in 28 min, slowing down | open, not the app: camera or mount | see 35 |
+| 36 | A nearly square pattern with *Find mirrored parts* finds a poor mirrored fit (0.79) instead of the good one (0.96) in half of the pictures (0.4.0 - 0.5.2, the user's Cardboard_Test) | open, setting | *Find mirrored parts* off: 60 of 60 good, see 36 |
 
 ## Details
 
@@ -520,10 +525,65 @@ and 2 of 4 found. The warning on the page is to be taken seriously: draw the are
 **Camera**: the Basler (192.168.1.18) worked at 17:07 with 0.4.0 and was off the network after the update at 17:10: no answer to ping / ARP from the X7,
 not in *Discover* - not the app (it had closed the camera properly). Nothing was taught or detected with 0.5.0 and the live camera.
 
+### 32. Parts that look similar turned by 180 deg: missed at some angles (0.5.0, found 2026-12-30)
+
+Found with the live test on the X7 (34): sticks 1 + 2 combined, picture turned in 2 deg steps: stick 1 missed in 13 of 180 pictures of
+`camera-x7-parts.png`, in a second picture 4 of 270 sticks. The six turn angles of 29 had not hit one. On the coarsest level (22 points)
+the stick turned the wrong way round scores more (0.67) than the right way (0.55), 2 px (16 px of the picture) beside the right place; both
+directions were started from that place, and the right one was too far off to recover. Now (`matcher.HYP_REACH`) each direction starts from its own
+best position near the peak: 0 of 180 and 0 of 270. Other patterns unchanged: bench of 24/25 the same 102 / 603 / 581 objects, same time.
+Test: `test_views.ViewsTest.test_a_part_that_looks_similar_turned_by_180_degrees` (fails with 0.5.0).
+
+### 33. Combined patterns with two ends alike (0.5.0 / 0.5.1, found 2026-12-30)
+
+The batteries' + end is only a small nub: turned by 180 deg the combined pattern scores 87-99 % of the right way (sticks: 26-64 %). Three faults followed:
+* the reported point was the center of the shared *edges*, up to 8 px beside the middle of the part: X/Y jumped by twice that when the other end
+  fitted better (up to 20.8 px in 18 turned copies of a live picture);
+* the automatic symmetry turns the pattern about that point, so it did not see the likeness (4 of 7 example sets "none"): up to 18 of 72 angles
+  were turned by 180 deg;
+* with 2-fold symmetry only one direction was searched; beside a touching battery it settled 22 px further along (score 0.79 instead of 0.97).
+
+0.5.2, only for patterns with more than one example: `views._find_center` measures the true center on the examples (`Model.center`) and sets the
+symmetry when one of them matches >= 85 % turned round; both directions are searched. Same 16 cases: X/Y within 0.5 px (one 2.9 px: a battery that is not an
+example, score 0.71-0.75), nothing above the min. score missed. Search 30-50 % longer, sticks and patterns with one example unchanged.
+**The + end of such a battery can't be reported**: angles are -90..90 deg. *Symmetry: None* reports the end that fits better - by chance.
+Patterns with one example keep the old point (positions in PLC programs stay valid): with a symmetry their X/Y can still jump a little.
+
+### 34. Version 0.5.2 live on the X7 and on the X3 (2026-12-30)
+
+New scene on the X7 (Basler): one battery moved, its label rolled to another side, touching another battery; both cardboards moved; 10 pictures each, min. score 0.6:
+
+| Pattern | taught in the picture of 2026-12-29 | taught live |
+|---|---|---|
+| sticks 1 + 2, view 2 = 3 | 30 of 30, >= 0.94 | 27 of 27, >= 0.94 |
+| batteries 4 + 5 + 6 + 7 | 40 of 40, >= 0.84 | 36 of 36, >= 0.84 |
+| three batteries (4 choices) | 40 of 40 each, >= 0.87 | 36 of 36 each, >= 0.70 |
+| one battery | 30 of 40, >= 0.67 | 27 of 36, >= 0.65 |
+
+No wrong find with the sticks and with four batteries; with three up to 0.74. sigma <= 0.015 px / 0.03 deg. Combining 0.3-0.8 s, search 66-93 ms.
+Done with `teach/preview` + `teach/test` (nothing saved); the user's three patterns ran through *Detect* (250 ms), their results are the same in 0.4.0 - 0.5.2.
+0.5.1 was installed on both devices for about 20 minutes before 0.5.2. `ui_check --device` OK on both, RSS X7 117 MB, X3 102 MB.
+
+X3 (simulated camera, stored pictures of 31): the same finds and scores as the X7; combining 2 sticks + 1 takes 3.9 s, 4 batteries 10.7 s, search 0.8-3.2 s. PLC start with a
+temporary pattern of two views as in 31: OK. Motion of the X3 was in "Configuration" before the update (no EtherCAT drive at its last start); it is "Running" since.
+
+### 35. The camera picture on the X7 drifts (2026-12-29 / 30)
+
+Same parts, same places on the table: 9.6 px further up between two pictures on 2026-12-29. On 2026-12-30 (camera connected at about 08:04), against 08:06: 11.1 px at 08:18,
+15.4 px at 08:34 - 0.9, then 0.3, at 08:38 still 0.2 px per minute. All parts of the picture move alike, X hardly (1.3 px): the camera or its mount moves, not a part and not
+the detection. That it slows down fits warming up; not proven, a sagging joint is possible too. A PLC gets positions that are off by the drift. To do: check the mount,
+measure again after an hour or two; a fixed mark in the picture taught as a pattern would show (and could correct) it.
+
+### 36. Mirrored fits of a nearly square pattern (found 2026-12-30, present since at least 0.4.0)
+
+Cardboard_Test (user's pattern: hand-cut square, mirrored on, size 0.8-1.2): in 31 of 60 slightly shifted pictures the same cardboard is reported mirrored, 5-7 px off,
+with 0.78-0.8 instead of 0.96. Eight look-alike directions (4 turns x mirrored) compete for three places per part on the coarse level (`HYPS_PER_PEAK`).
+Mirrored off: 60 of 60 good; size range off as well: also no false find on the stick (0.70), 33 instead of 157 ms. Open: more places for such patterns.
+
 ## Not tested yet
 
-* **0.5.0** (28-31): with the live camera; other scenes than the sticks and batteries of 29 (both pictures show the same parts in the same places);
-  top and bottom of a part in real use; gray-value patterns and a reference point set by hand on a device; `result/view` read by a real PLC program.
+* **0.5.2** (28-34): a saved pattern with several views through *Detect* with the live camera (only with the simulated camera, X3); top and bottom of other
+  parts; gray-value patterns and a reference point set by hand on a device; `result/view` read by a real PLC program.
 * **0.4.0** (27): two real parts close together (only rendered, 26).
 * **0.3.2** (22): configuration save / load, reboot, the test users kit-operate / kit-configure.
 * On the X7 (2026-12-11, 8): teach, detect, continuous, Data Layer, PlcCommand, roles view and configure. Not yet on

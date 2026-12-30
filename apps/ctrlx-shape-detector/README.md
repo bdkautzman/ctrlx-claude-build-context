@@ -109,9 +109,11 @@ pictures of their own (**Camera** / **Upload…** replace the picture of the hig
 
 Tips: 3-4 examples that show the **real variation** are better than many equal ones. A combined pattern knows little more than the
 outline, so other things of the same outline match too: look at the score of wrong places in a test picture and set *min. score* between
-them and the parts. Parts of different **size** are no examples of each other: use *Find other sizes*. When top and bottom are views,
+them and the parts. Parts of different **size** are no examples of each other: use *Find other sizes*.
+**Both ends alike** (a battery): when the examples can't tell the ends apart, *Symmetry: Automatic* becomes 2-fold - the angle is -90..90°, X and Y are the
+middle of the part. *None* reports the end that fits better, which can change from picture to picture. When top and bottom are views,
 *Find mirrored parts* is not needed. Every view costs its own search time. At most 16 examples and 6 views. On an
-X3 combining takes 2-8 s after every change (X7: below 1 s): teach on an X7 if you can, then **Download** / **Upload…**.
+X3 combining takes 2-11 s after every change (X7: below 1 s): teach on an X7 if you can, then **Download** / **Upload…**.
 
 Roles: *View* (`ctrlx-shape-detector.web.all.r`) sees everything (results, pictures, history, patterns);
 *Operate* (`.web.operate.x`) also detects, runs continuous detection and the live picture, reconnects the camera;

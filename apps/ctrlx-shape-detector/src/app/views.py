@@ -54,6 +54,8 @@ WEAK_SCORE = 0.7           # an example below matches so badly that a detection 
 MIN_COVER = 0.75           # the shared edges should go this far around the part (_cover)
 DROPPED_PX = 2.5           # an example's edge further than this from the kept ones is shown as left out
 MIN_SHARED = 12            # edge points the examples must share
+TURNED_ALIKE = 0.85        # an example that matches this well turned by 360/n too: its direction can't be told reliably
+TURNED_ORDERS = (4, 3, 2)
 KEEP_DRAWN = 0.05          # the drawn direction stays unless another one is this much better
 
 
@@ -95,8 +97,10 @@ class View:
             return x, y, matcher.wrap_symmetric(angle, order)
         d = -d if mirrored else d
         a = matcher.wrap_symmetric(angle + d, order)
-        # a symmetric part looks the same in n directions: the point belongs to the one that is reported
-        (px, py), = matcher.transform_points([(ox, oy)], x, y, a - d, scale, mirrored)
+        # a symmetric part looks the same in n directions, turned about its center: the point belongs to the one reported
+        cx, cy = self.model.center
+        (mx, my), = matcher.transform_points([(cx, cy)], x, y, angle, scale, mirrored)
+        (px, py), = matcher.transform_points([(ox - cx, oy - cy)], mx, my, a - d, scale, mirrored)
         return float(px), float(py), a
 
 
@@ -453,10 +457,49 @@ def _own_report(view, examples):
     return point, 0.0
 
 
+def _find_center(view, examples):
+    """A part that looks (almost) the same turned by 360/n: sets the model's center, the point it is turned about, and its
+    symmetry. The center of the edges the examples share can lie some px beside it - then the automatic symmetry
+    of build_model, which turns the pattern about that point, doesn't see it, and the reported point would jump whenever
+    the other direction happens to fit better."""
+    np = matcher._cv()[1]
+    model = view.model
+    if model.symmetry_auto == 0:
+        return
+    reach = 0.5 * min(model.rect_size) + 6.0
+    placed = [(ex, matcher.make_fields(ex.crop), pose) for ex, pose in zip(examples, view.poses) if pose is not None]
+    placed.sort(key=lambda p: p[0] is not examples[view.master])         # the master first: most parts end there
+
+    def fit(ex, fields, pose, angle):
+        x, y = pose[:2]
+        got = matcher.find(model, ex.crop, matcher.SearchParams(
+            angle_min=angle - 15.0, angle_max=angle + 15.0, min_score=MIN_ALIGN, max_count=1,
+            region=(x - reach, y - reach, 2 * reach, 2 * reach)), fields=fields)
+        return got[0] if got else None
+
+    for n in (model.symmetry_auto,) if model.symmetry_auto > 1 else TURNED_ORDERS:
+        ratios, centers = [], []
+        for ex, fields, pose in placed:
+            right, turned = (fit(ex, fields, pose, pose[2] + a) for a in (0.0, 360.0 / n))
+            if right is not None and turned is not None:
+                ratios.append(turned.score / right.score)
+                centers.append(np.linalg.solve(matcher.rot(right.angle) - matcher.rot(turned.angle),
+                                               np.array([turned.x - right.x, turned.y - right.y])))
+            elif not ratios:
+                break
+        if ratios and (max(ratios) >= TURNED_ALIKE or n == model.symmetry_auto):
+            model.symmetry_auto = n
+            model.symmetry_scores[n] = max(ratios)
+            model.center = tuple(float(c) for c in np.mean(centers, axis=0))
+            return
+
+
 def _link(first, first_examples, view, examples, align):
     """Report of a later view: the same point and direction of the part as view 1 reports."""
     np = matcher._cv()[1]
     point, drawn_dir = _own_report(view, examples)
+    if point is None and view.model.center != (0.0, 0.0) and first.report[:2] == first.model.center:
+        point = view.model.center                     # both sides are symmetric: the same point is the middle of each
     ex = examples[view.master]
     ox, oy, d1 = first.report
     if align == AUTO:
@@ -503,6 +546,7 @@ def teach(groups, method=EDGE, contrast=None, polarity=matcher.SAME, agreement=B
     """groups: per view its [Example] -> Taught. aligns: per view auto | drawn. In messages the examples are counted per
     view, as on the page. ValueError when a view can't be taught."""
     out = []
+    several = sum(len(examples) for examples in groups) > 1         # one example: the reported point stays as it always was
     for i, examples in enumerate(groups):
         try:
             view = combine(examples, method, contrast, polarity, agreement)
@@ -510,10 +554,12 @@ def teach(groups, method=EDGE, contrast=None, polarity=matcher.SAME, agreement=B
             if len(groups) > 1:
                 raise ValueError("{}: {}".format((names[i] if names else "") or "View {}".format(i + 1), exc))
             raise
+        if several:
+            _find_center(view, examples)
         if i == 0:
             point, direction = _own_report(view, examples)
-            if len(examples) > 1 or point is not None:
-                view.report = (point or (0.0, 0.0)) + (direction,)
+            if several or point is not None:
+                view.report = (point or view.model.center) + (direction,)
         else:
             align = aligns[i] if aligns else AUTO
             view.report, view.linked = _link(out[0], groups[0], view, examples, align)
@@ -560,12 +606,13 @@ def find_all(taught, gray, params, fields=None, timings=None):
             else:
                 p.angle_min, p.angle_max = params.angle_min - d, params.angle_max - d
         if params.region and (ox or oy):                # and the region the reported point
-            r = math.hypot(ox, oy) * params.scale_max + 1.0
+            cx, cy = view.model.center
+            r = (math.hypot(cx, cy) + math.hypot(ox - cx, oy - cy)) * params.scale_max + 1.0
             x, y, w, h = params.region
             p.region = (x - r, y - r, w + 2 * r, h + 2 * r)
         t = {}
         for m in matcher.find(view.model, gray, p, fields=fields, timings=t):
-            pose = (m.x, m.y, m.angle, m.scale, m.mirrored)
+            pose = (m.x, m.y, m.found_angle, m.scale, m.mirrored)
             m.x, m.y, m.angle = view.reported_pose(*pose, order=order)
             m.view = number
             if params.region:

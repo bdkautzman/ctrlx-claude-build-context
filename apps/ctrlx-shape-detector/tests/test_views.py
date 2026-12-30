@@ -183,6 +183,48 @@ class ViewsTest(unittest.TestCase):
             self.assertLess(math.hypot(px + box[0] - want[0], py + box[1] - want[1]), 1.5, mirror)
         self.assertLess(math.hypot(center[2].x - 527, center[2].y - 223), 15)
 
+    def test_a_part_that_looks_similar_turned_by_180_degrees(self):
+        # on the coarsest level the stick turned the wrong way round fits as well as the right one, 2 px beside it: 0.5.0
+        # started both from the same place and lost stick 1 (KNOWN-ISSUES 32)
+        for angle in (8, 30, 84, 98, 188, 290):
+            gray, move = turned(self.gray, angle)
+            matches = search(self.taught, self.params, gray)
+            self.assertEqual(len(matches), 3, angle)
+            for i in STICKS:
+                x, y = move(*PART_BOXES[i][:2])
+                self.assertTrue([m for m in matches if math.hypot(m.x - x, m.y - y) < 25], (angle, i))
+
+    def test_a_part_with_two_ends_alike_reports_its_middle(self):
+        # the batteries' ends can't be told apart: 2-fold, and the point is the middle whichever end fits better
+        # (0.5.1: X/Y up to 20 px off, KNOWN-ISSUES 33)
+        for groups in (((4, 5), (6, 7)), ((4, 5, 7),)):
+            params = params_of(parts_doc(groups))
+            taught = taught_of(self.gray, params)
+            at = {which_part(m.x, m.y): m for m in search(taught, params, self.gray)}
+            for angle in (100, 140, 160, 200, 260, 320):
+                gray, move = turned(self.gray, angle)
+                matches = search(taught, params, gray)
+                for i in BATTERIES:
+                    x, y = move(at[i].x, at[i].y)
+                    m = min(matches, key=lambda m: math.hypot(m.x - x, m.y - y))
+                    self.assertLess(math.hypot(m.x - x, m.y - y), 1.0, (groups, angle, i))
+                    self.assertLess(abs((m.angle - at[i].angle - angle + 90) % 180 - 90), 1.0, (groups, angle, i))
+                    self.assertTrue(-90 < m.angle <= 90)
+            self.assertEqual(taught.symmetry_auto, 2, groups)
+        self.assertEqual(self.taught.symmetry_auto, 1)          # the sticks' ends can be told apart
+
+    def test_equal_poses_of_a_symmetric_part_are_reported_alike(self):
+        model = matcher.Model(method=matcher.EDGE, levels=[], contrast=1, search_contrast=1, polarity=matcher.SAME,
+                              rect_size=(80, 30), rect_offset=(0, 0), ref_in_crop=(0, 0), rect_angle=0, center=(-7.0, 2.0))
+        for report in ((-7.0, 2.0, 12.0), (30.0, 5.0, 12.0)):
+            view = views.View(model, 0, [], [], report=report)
+            for mirrored in (False, True):
+                x, y, angle = 100.0, 50.0, 33.0
+                a, b = (matcher.transform_points([model.center], x, y, angle + t, 1.0, mirrored)[0] for t in (0, 180))
+                one = view.reported_pose(x, y, angle, 1.0, mirrored, order=2)
+                other = view.reported_pose(x + a[0] - b[0], y + a[1] - b[1], angle + 180, 1.0, mirrored, order=2)
+                np.testing.assert_allclose(one, other, atol=1e-6)
+
     def test_moved_reference_point(self):
         gray = self.gray
         params = params_of({"name": "n", "rect": part_rect(5), "ref": [330, 200]})

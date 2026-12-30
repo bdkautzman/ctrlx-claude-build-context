@@ -75,6 +75,7 @@ GRAY_CANDIDATES = 40       # ... candidates that are searched further
 TOP_PEAKS_MIN = 20         # places taken from the top level: at least this many,
 TOP_PEAKS_PER_RESULT = 6   # or this many per wanted result
 HYPS_PER_PEAK = 3          # distinct angles (scales, mirror) refined per place
+HYP_REACH = 4              # px (top level): how far from the place's peak each of them may have its own best position
 HYP_RATIO = 0.8            # ... each scoring at least this share of the place's best
 TOP_MAP_BUDGET = 32_000_000  # top-level scores kept in RAM (float16: 64 MB); more: computed twice
 SYMMETRY_RATIO = 0.5       # a rotated copy scoring this share of the self score is the same shape (hand-drawn
@@ -244,6 +245,7 @@ class Model:
     rect_angle: float                 # the teach rectangle's angle = the taught part's angle
     symmetry_auto: int = 1            # detected: 1 none, n-fold, 0 round
     symmetry_scores: dict = field(default_factory=dict)
+    center: tuple = (0.0, 0.0)        # what a symmetric pattern is turned about, in its own frame (views._find_center)
     top_self: float = 1.0             # score of the pattern on itself at the top level (normalizes the threshold)
     extent: tuple = (0.0, 0.0, 1.0, 1.0, 0.0)   # smallest box around the edges, pattern frame: x, y, w, h, angle
     outline: object = None            # (k, 2) level-0 points for drawing
@@ -885,6 +887,7 @@ class Match:
     score: float
     detail: dict = field(default_factory=dict)
     view: int = 1               # number of the pattern's view it was found with (views.py)
+    found_angle: float = 0.0    # the angle before wrap_symmetric(): x, y belong to the pattern turned like this
 
 
 def _angles(lo, hi, step):
@@ -937,7 +940,10 @@ def find(model, gray, params, fields=None, timings=None):
     # the angle step shrinks with the radius: a larger scale needs finer steps
     step_of = {s: math.degrees(ANGLE_STEP_FACTOR / max(top.radius * s, 1.0)) for s in scales}
     step_top = step_of[scales[-1]]
-    hyps = [(a, s, m) for m in mirrors for s in scales
+    # a pattern that is only almost symmetric (views._find_center): each direction is searched on its own, because the worse
+    # one can end up beside the part when another part touches it
+    around = order if order > 1 and model.center != (0.0, 0.0) else 1
+    hyps = [(a + k * 360.0 / around, s, m) for m in mirrors for s in scales for k in range(around)
             for a in (_angles(lo, hi, step_of[s]) if order != 0 else [0.0])]
 
     # top level region of interest for the reference point
@@ -974,17 +980,24 @@ def find(model, gray, params, fields=None, timings=None):
                   * (GRAY_PEAKS_FACTOR if model.method == GRAY else 1)]
 
     # pass 2: per place, the few best distinct hypotheses (a shape that is nearly symmetric at the coarse level
-    # scores almost the same at the wrong angle - the fine levels decide)
+    # scores almost the same at the wrong angle - the fine levels decide). Each one starts from its own best position in the
+    # area the peak speaks for: turned the wrong way round, a part fits best up to a few px beside its right position
     hmax, wmax = best.shape
     values = np.zeros((len(peaks), len(hyps)), np.float32)
+    where = np.zeros((len(peaks), len(hyps)), np.uint8)           # index in the window around the peak
     if peaks:
         px, py = (np.array([p[i] for p in peaks])[:, None] for i in (1, 2))
-        around = (np.clip(py + np.repeat([-1, 0, 1], 3), 0, hmax - 1) * wmax
-                  + np.clip(px + np.tile([-1, 0, 1], 3), 0, wmax - 1))          # (peaks, 9): the 3 x 3 px at each peak
+        reach = np.arange(-min(nms // 2, HYP_REACH), min(nms // 2, HYP_REACH) + 1)
+        near_y = np.clip(py + np.repeat(reach, len(reach)), 0, hmax - 1)
+        near_x = np.clip(px + np.tile(reach, len(reach)), 0, wmax - 1)
+        window_at = near_y * wmax + near_x                         # (peaks, window)
+        rows = np.arange(len(peaks))
 
         def gather(c0, maps):
             for i, smap in enumerate(maps):
-                values[:, c0 + i] = smap.reshape(-1)[around].astype(np.float32).max(axis=1)
+                window = smap.reshape(-1)[window_at].astype(np.float32)
+                where[:, c0 + i] = j = window.argmax(axis=1)
+                values[:, c0 + i] = window[rows, j]
         if keep_all:
             gather(0, kept_maps)
         else:
@@ -993,7 +1006,7 @@ def find(model, gray, params, fields=None, timings=None):
     kept_maps = None
     cand = []
     sep = 2.0 * step_top
-    for k, (score_top, x, y) in enumerate(peaks):
+    for k, (score_top, _x, _y) in enumerate(peaks):
         chosen = []
         for h in np.argsort(-values[k]):
             v = float(values[k, h])
@@ -1004,7 +1017,7 @@ def find(model, gray, params, fields=None, timings=None):
                    abs(wrap180(a - hyps[c][0])) < sep for c in chosen):
                 continue
             chosen.append(int(h))
-        cand.extend((float(values[k, h]), x, y, h) for h in chosen)
+        cand.extend((float(values[k, h]), int(near_x[k, where[k, h]]), int(near_y[k, where[k, h]]), h) for h in chosen)
     if model.method == GRAY and cand:
         # the top level's gray score is an estimate (_gray_divisors): the exact correlation chooses
         exact = _scores(model, fields, model.num_levels - 1,
@@ -1077,8 +1090,14 @@ def find(model, gray, params, fields=None, timings=None):
         if not any(_same_place(model, item[1] + (item[2],), q[1] + (q[2],)) for q in places):
             places.append(item)
     copies = max(0, order - 1)
-    turned = descend([(px / f, py / f, a0 + k * 360.0 / order, sc, mirrored)
-                      for _, (px, py, a0, sc), mirrored, _ in places for k in range(1, order)])
+    def turn(px, py, a0, sc, mirrored, by):
+        """A pose turned about the pattern's center on the picture."""
+        if model.center != (0.0, 0.0):
+            (ax, ay), = transform_points([model.center], px, py, a0, sc, mirrored)
+            (bx, by_), = transform_points([model.center], px, py, a0 + by, sc, mirrored)
+            px, py = px + float(ax - bx), py + float(ay - by_)
+        return px / f, py / f, a0 + by, sc, mirrored
+    turned = descend([turn(*pose, mirrored, k * 360.0 / order) for _, pose, mirrored, _ in places for k in range(1, order)])
     tries = []
     for i, (_, pose, mirrored, score_top) in enumerate(places):
         tries.append((pose, mirrored, score_top))
@@ -1111,6 +1130,7 @@ def find(model, gray, params, fields=None, timings=None):
         if len(kept) >= params.max_count:
             break
     for r in kept:
+        r.found_angle = r.angle
         r.angle = wrap_symmetric(r.angle, order)
     if timings is not None:
         timings.update(topMs=round((t_top - t0) * 1000, 1), refineMs=round((t_ref - t_top) * 1000, 1),

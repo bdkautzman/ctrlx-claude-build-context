@@ -63,8 +63,8 @@ Verified on ctrlX OS 4.6 - a ctrlX COREvirtual (amd64) and a real ctrlX CORE (ar
   queue, #102) - built clean for amd64 + arm64 and installed on the
   X7 and the X3 the same evening (Barcode Reader only on the X3; the X7 keeps 0.5.1, user's choice): state, heartbeat, settings, Logbook and
   `ui_check --device` (admin + kit-view) OK. Before it a 6-hour continuous test of the Shape Detector 0.3.1 on both: no error (its KNOWN-ISSUES 20).
-  2026-12-28/29: Shape Detector **0.4.0** (hatched and narrow parts, its KNOWN-ISSUES 23-27), then **0.5.0** on the X7 and the X3 (several examples
-  and views per pattern, its KNOWN-ISSUES 28-31; not yet tested with the live camera)
+  2026-12-28/29: Shape Detector **0.4.0** (hatched and narrow parts, its KNOWN-ISSUES 23-27), then **0.5.0**, 2026-12-30 **0.5.2** on the X7 and the X3
+  (several examples and views per pattern, tested with the live camera on the X7, its KNOWN-ISSUES 28-36)
 * template: build, install (`tools/ctrlx.py install --service`), Data Layer, reverse proxy + scopes,
   app data save/load with configurations, restart and reboot (`docs/ctrlx/gotchas.md` #21–#38)
 * one `.app` with both architectures installs on both devices (#49)

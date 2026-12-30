@@ -2,6 +2,21 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.5.2 (2026-12-30)
+
+Patterns with several examples or views whose two ends look almost the same (batteries; KNOWN-ISSUES 33). Patterns with one example
+are not affected.
+- X and Y are the middle of the part. They could jump by up to 20 px, whenever the other end happened to fit better.
+- *Symmetry: Automatic* sees such a part as symmetric (2-fold: angle -90..90°) when the examples can't tell its ends apart. Before,
+  the angle of some parts was turned by 180° by chance. *None* reports the end that fits better, as before.
+- A part that touches another one is not missed or reported beside its place any more. The search of such patterns takes about
+  30-50 % longer.
+
+## 0.5.1 (2026-12-30)
+
+- Fixed: a part whose outline looks almost the same turned by 180° (a USB stick) could be missed at some angles although it would
+  score 0.95 and more, seen with two examples combined (KNOWN-ISSUES 32). Other patterns: same results, same speed.
+
 ## 0.5.0 (2026-12-29)
 
 Parts that don't always look the same (KNOWN-ISSUES 29, README "Examples and views"):
