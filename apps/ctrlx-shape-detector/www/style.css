@@ -8,7 +8,7 @@
 .page { padding: 16px 20px 32px; }
 
 /* ---- detector: layout -------------------------------------------------------- */
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 16px; align-items: start; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, clamp(400px, 34vw, 460px)); gap: 16px; align-items: start; }
 .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 @media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 
@@ -20,6 +20,14 @@
 .viewing-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -2px 0 8px;
   padding: 5px 10px; border-radius: 4px; background: color-mix(in srgb, var(--warn) 8%, var(--card));
   border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--card)); color: var(--text); font-size: 13px; }
+/* what is drawn on the image: the pattern filter (highlighted while it hides something) */
+.btn-filter .ic-caret { width: 12px; height: 12px; margin: 0 -3px 0 -2px; }
+.btn-filter[aria-expanded="true"] { background: var(--hover); }
+.btn-filter.on { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: var(--accent); color: var(--accent); }
+.filter-label, .pick-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#filter-menu { left: 0; right: auto; max-height: 60vh; overflow-y: auto; }   /* narrow: the button is at the left edge */
+#filter-menu .swatch { margin-right: 0; flex: none; }
+#filter-menu .pick-count { margin-left: auto; padding-left: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* no image yet: as large as the camera's image will be (--img-ratio from the camera, app.js) */
 .stage.empty::before { content: ""; width: 100%; aspect-ratio: var(--img-ratio, 4 / 3); max-height: 70vh; }
 .stage { position: relative; background: var(--stage); border-radius: 4px; min-height: 240px; display: grid; place-items: center;
@@ -44,6 +52,7 @@
 .objects td.num, .objects th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
 .objects .pat-cell { white-space: nowrap; }
+.objects .view-cell { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* the whole name: its title */
 /* the edit pen next to a pattern's name (configure role): opens it in the editor */
 .objects .pen { width: 22px; height: 22px; border-radius: 4px; margin: -4px 0 -4px 4px; vertical-align: middle; color: var(--muted); }
 .objects .pen .ic { width: 14px; height: 14px; }
@@ -99,10 +108,32 @@
 #tool-rect[aria-pressed="true"] + .btn-caret { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: var(--accent); color: var(--accent); }
 #tool-rect[aria-pressed="true"] + .btn-caret:hover, #tool-rect[aria-pressed="true"] + .btn-caret[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 24%, var(--card)); }
 .shape-menu { left: 0; right: auto; min-width: 140px; }
-.shape-menu [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 4px;
+/* a menu with one choice (shape of the area, pattern shown on the image) */
+.pick-menu [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 4px;
   background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; white-space: nowrap; }
-.shape-menu [role="menuitemradio"]:hover, .shape-menu [role="menuitemradio"]:focus-visible { background: var(--hover); outline: none; }
-.shape-menu [aria-checked="true"], .shape-menu [aria-checked="true"] .ic { color: var(--accent); }
+.pick-menu [role="menuitemradio"]:hover, .pick-menu [role="menuitemradio"]:focus-visible { background: var(--hover); outline: none; }
+.pick-menu [aria-checked="true"], .pick-menu [aria-checked="true"] .ic { color: var(--accent); }
+/* the examples of a pattern: a row per view, its examples as numbered chips */
+.examples { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
+#example-rows { display: flex; flex-direction: column; gap: 6px; }
+.example-row, .examples-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.examples-label { min-width: 62px; }
+.examples .view-name { width: 130px; height: 28px; font-size: 13px; }
+.examples .view-align { width: auto; height: 28px; font-size: 12px; padding: 0 4px; margin-left: auto; }
+.chips { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.chip { min-width: 28px; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text);
+  font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.chip:hover { background: var(--hover); }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chip.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); color: var(--accent); font-weight: 600; }
+.chip-new { border-style: dashed; }
+.chip-weak { box-shadow: inset 0 0 0 1px var(--warn); }
+.chip-bad { box-shadow: inset 0 0 0 1px var(--err); color: var(--err); }
+.chip-del { width: 26px; height: 26px; border-radius: 4px; color: var(--muted); }
+.chip-del:hover { color: var(--err); }
+.chip-del .ic { width: 15px; height: 15px; }
+.teach-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; }
+.teach-legend .swatch-dropped { background: #ff3b30; }
 .zoom-ctl { display: inline-flex; align-items: center; gap: 6px; }
 #zoom-label { min-width: 4.5ch; text-align: right; font-variant-numeric: tabular-nums; cursor: help; }
 .teach-stage:focus { outline: none; }
@@ -120,6 +151,15 @@
 .overlay .handle { fill: #fff; stroke: #1f2328; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .overlay .handle-rot { fill: #ffcc00; }
 .overlay .teach-edges { fill: none; stroke: #3ddc84; stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.overlay .teach-dropped { fill: none; stroke: #ff3b30; stroke-width: 2; stroke-linecap: round; opacity: .75; vector-effect: non-scaling-stroke; }
+.overlay .teach-other { fill: transparent; stroke: #ffcc00; stroke-width: 1.25; opacity: .8; vector-effect: non-scaling-stroke; }
+.overlay .teach-arrow { fill: none; }
+.overlay .teach-tag rect { fill: rgb(0 0 0 / .65); }
+.overlay .teach-tag text { fill: #ffcc00; }
+.overlay .teach-tag.active rect { fill: #ffcc00; }
+.overlay .teach-tag.active text { fill: #1f2328; }
+.overlay .teach-tag.bad rect { fill: #ff3b30; }
+.overlay .teach-tag.bad text { fill: #fff; }
 .overlay .teach-ref { stroke: #ff8a65; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
 .overlay .stroke { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: .45; }   /* width: the brush (image pixels) */
 .overlay .stroke-ignore { stroke: #ff3b30; }
@@ -155,6 +195,7 @@
 .region-dot { background: #4fc3f7; }
 .stroke-dot-ignore { background: #ff3b30; }
 .stroke-dot-keep { background: #34c759; }
+.ref-dot { background: #ff8a65; }
 .drawing-hint { margin: 6px 0 0; }
 .editor-side .field input, .editor-side .field select { width: 100%; }
 .editor-side fieldset { padding: 8px 10px 10px; }

@@ -21,6 +21,32 @@ SCENE_B = os.path.join(DATA, "scene-b.png")
 SQUARE_RECT = {"x": 150, "y": 140, "width": 120, "height": 120, "angle": 10}       # in scene-a.png
 TRIANGLE_RECT = {"x": 420, "y": 160, "width": 140, "height": 140, "angle": -20}    # in scene-a.png
 SCENE_B_SQUARES = [(150.0, 140.0, 22.0), (480.0, 300.0, -33.0)]
+PARTS = os.path.join(DATA, "camera-x7-parts.png")
+# the parts in camera-x7-parts.png: x, y, width, height, angle of a rectangle around each. 1-3: the same USB stick type
+# (3 lies on its other side), 4-7: the same battery type, turned about its length (the label looks different)
+PART_BOXES = {1: (319, 54, 184, 74, 9.5), 2: (316, 296, 184, 74, -20.5), 3: (527, 223, 184, 74, -71),
+              4: (163, 214, 134, 42, 21), 5: (294, 181, 134, 42, 38.5), 6: (460, 100, 134, 42, -35),
+              7: (185, 391, 134, 42, 42)}
+STICKS, BATTERIES = (1, 2, 3), (4, 5, 6, 7)
+
+
+def part_rect(i):
+    return dict(zip(("x", "y", "width", "height", "angle"), PART_BOXES[i]))
+
+
+def parts_doc(groups, **params):
+    """Pattern parameters with an example per part: groups = per view its parts, e.g. ((1, 2), (3,))."""
+    listed = [{"view": v, "rect": part_rect(i)} for v, group in enumerate(groups, 1) for i in group]
+    return dict({"name": "Part", "rect": listed[0]["rect"], "examples": listed[1:],
+                 "views": [{"name": ""} for _ in groups]}, **params)
+
+
+def which_part(x, y):
+    """The part of camera-x7-parts.png at a point, None = no part there."""
+    i = min(PART_BOXES, key=lambda k: (PART_BOXES[k][0] - x) ** 2 + (PART_BOXES[k][1] - y) ** 2)
+    return i if (PART_BOXES[i][0] - x) ** 2 + (PART_BOXES[i][1] - y) ** 2 < 25 ** 2 else None
+
+
 SCENE_B_TRIANGLE = (180.0, 330.0, -45.0)            # turned 75 deg from the taught one: -45 within the 3-fold range
 
 

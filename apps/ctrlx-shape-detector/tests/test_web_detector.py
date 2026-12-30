@@ -15,7 +15,8 @@ from app.datalayer_nodes import Commands
 from app.datalayer_service import DataLayerService
 from app.settings_rules import RULES, validate_settings
 from app.settings_store import SettingsStore
-from tests.helpers import HAVE_IMAGING, DEFAULTS_FILE, SCENE_A, SQUARE_RECT, TRIANGLE_RECT, FakeCamera
+from tests.helpers import (DEFAULTS_FILE, HAVE_IMAGING, PARTS, SCENE_A, SQUARE_RECT, TRIANGLE_RECT, FakeCamera,
+                           parts_doc, which_part)
 
 if HAVE_IMAGING:
     from app.detector import Detector
@@ -118,6 +119,38 @@ class DetectorRoutesTest(unittest.TestCase):
         self.assertEqual((status, jpeg[:2]), (200, b"\xff\xd8"))
         status, lst = self.req("GET", "/patterns", scope=VIEW)
         self.assertEqual(([p["name"] for p in lst["patterns"]], lst["selected"]), (["Square"], []))
+
+    def test_several_examples_and_views(self):
+        """Examples from two pictures: preview per example, test, save, edit with the teach images it returns."""
+        first, other = self.upload(PARTS), self.upload(PARTS)
+        body = parts_doc(((1, 2), (3,)), views=[{"name": "Front"}, {"name": "Back"}], teachId=first)
+        body["examples"][1]["teachId"] = other              # the one without a teachId is on the first picture
+        status, pre = self.req("POST", "/teach/preview", body)
+        self.assertEqual(status, 200, pre)
+        self.assertEqual([e["view"] for e in pre["examples"]], [1, 1, 2])
+        for part, e in zip((1, 2, 3), pre["examples"]):
+            self.assertEqual(which_part(*e["ref"]), part)
+            self.assertGreater(len(e["edges"]), 100)
+        self.assertGreater(len(pre["examples"][0]["dropped"]), 20)
+        self.assertEqual([v["name"] for v in pre["taught"]["views"]], ["Front", "Back"])
+        status, test = self.req("POST", "/teach/test", body)
+        self.assertEqual(sorted(o["viewName"] for o in test["objects"]), ["Back", "Front", "Front"], test)
+        status, saved = self.req("POST", "/patterns", body)
+        self.assertEqual((status, len(saved["examples"])), (201, 2), saved)
+        self.assertTrue(os.path.exists(os.path.join(self.lib.get(1).folder, "teach-2.jpg")))
+        status, one = self.req("GET", "/patterns/1", scope=VIEW)
+        self.assertEqual([e["mask"] for e in one["examples"]], [[], []])
+        status, teach = self.req("POST", "/teach/pattern/1")
+        self.assertEqual((status, len(teach["examples"])), (201, 2))
+        self.assertEqual(teach["examples"][0]["teachId"], teach["teachId"])         # the same picture
+        self.assertNotEqual(teach["examples"][1]["teachId"], teach["teachId"])
+        # only the first example drawn again: the others keep their pictures
+        rect = dict(body["rect"], width=180)
+        status, saved = self.req("PUT", "/patterns/1", {"teachId": teach["teachId"], "rect": rect})
+        self.assertEqual((status, saved["rect"]["width"], len(saved["examples"])), (200, 180, 2), saved)
+        self.assertTrue(os.path.exists(os.path.join(self.lib.get(1).folder, "teach-2.jpg")))
+        status, bad = self.req("POST", "/teach/preview", dict(body, examples=[dict(body["examples"][0], view=5)]))
+        self.assertEqual(status, 400, bad)
 
     def test_teach_errors(self):
         status, body = self.req("POST", "/teach/upload", raw=b"not an image", ctype="image/png")

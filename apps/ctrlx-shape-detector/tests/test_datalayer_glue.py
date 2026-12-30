@@ -94,7 +94,7 @@ class GlueTest(unittest.TestCase):
         self.assertEqual(meta.meta["type_path"], "types/datalayer/bool8")
         for name, vtype in (("result/x", "array-of-float32"), ("result/angle", "array-of-float32"),
                             ("result/pattern-id", "array-of-int32"), ("result/pattern", "array-of-string"),
-                            ("result/mirrored", "array-of-bool8"), ("result/count", "uint32"),
+                            ("result/mirrored", "array-of-bool8"), ("result/view", "array-of-int32"), ("result/count", "uint32"),
                             ("result/sequence", "uint32"), ("commands/detect/execute", "bool8"),
                             ("commands/detect/patterns", "string")):
             result, meta = self.provider.metadata(self.root + "/" + name)

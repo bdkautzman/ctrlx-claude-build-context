@@ -62,9 +62,13 @@
   // draw found objects into an overlay: area (box, circle or polygon), edge dots, cross, 0-degree arrow, label.
   // items: [{o, n}] (n = the object's number in its result); pat(o) -> its pattern listing (color, taught)
   const numbered = (objects) => objects.map((o, i) => ({ o, n: i + 1 }));
-  function drawObjects(ov, items, pat, scale, withNumbers) {
+  // a pattern with several views: the outline and box of the view an object was found with
+  const taughtOf = (taught, view) => (taught && taught.views && taught.views[(view || 1) - 1]) || taught;
+  // withNumbers: "1 Name" (a result), else "Name 0.98" (a test); withNames false: only the number
+  function drawObjects(ov, items, pat, scale, withNumbers, withNames = true) {
     items.forEach(({ o, n }) => {
-      const p = pat(o);
+      const found = pat(o);
+      const p = found && Object.assign({}, found, { taught: taughtOf(found.taught, o.view) });
       const color = (p && p.color) || colorOf(o.pattern);
       const T = poseFn(o);
       const g = svg("g", { class: "obj", style: "--c:" + color });
@@ -83,7 +87,8 @@
       const back = (da) => [tip[0] - hs * Math.cos(a + da), tip[1] - hs * Math.sin(a + da)];
       const [b1, b2] = [back(0.5), back(-0.5)];
       g.append(svg("path", { class: "obj-arrow", d: `M${o.x} ${o.y}L${tip[0]} ${tip[1]}M${b1[0]} ${b1[1]}L${tip[0]} ${tip[1]}L${b2[0]} ${b2[1]}` }));
-      const label = (withNumbers ? n + " " : "") + (o.name || (p && p.name) || "") + (withNumbers ? "" : " " + fix(o.score, 3));
+      const name = [o.name || (p && p.name), o.viewName].filter(Boolean).join(" · ");
+      const label = !withNumbers ? name + " " + fix(o.score, 3) : withNames ? n + " " + name : String(n);
       const fs = 12 * scale, pad = 3 * scale;
       const tw = label.length * fs * 0.6 + 2 * pad;
       const tx = o.x + 8 * scale, ty = o.y + 8 * scale;
@@ -143,8 +148,8 @@
     $("patterns-tab-count").textContent = String(lib.patterns.length);
     $("patterns-tab-count").hidden = !lib.patterns.length;
     renderLibrary();
+    renderObjects();                                 // colors, edit buttons, the pattern filter
     drawOverlay();
-    if (curResult) renderObjects();                  // colors, edit buttons
   }
   const selectedIds = () => (library.selected && library.selected.length ? library.selected : library.patterns.map((p) => p.id));
 
@@ -183,6 +188,8 @@
     { key: "name", title: "Name", fixed: true, sort: true, text: true, value: (p) => p.name,
       cell: (p) => {
         const box = el("span", {}, el("span", { class: "pat-name", text: p.name }));
+        const n = 1 + (p.examples || []).length, v = (p.views || []).length;
+        if (n > 1) box.append(el("div", { class: "muted small", text: (v > 1 ? v + " views · " : "") + n + " examples" }));
         if (p.error) box.append(el("div", { class: "error small", text: p.error }));
         return box;
       } },
@@ -444,7 +451,79 @@
     const scale = shown.width / Math.max(1, $("img").clientWidth);      // image pixels per screen pixel
     let items = numbered(shown.result.objects);
     if (objSel && objSel.sequence === shown.result.sequence) items = items.filter((it) => it.n === objSel.n);
-    drawObjects(ov, items, (o) => byId.get(o.pattern), scale, true);
+    else if (onlyPattern !== null) items = items.filter((it) => it.o.pattern === onlyPattern);
+    drawObjects(ov, items, (o) => byId.get(o.pattern), scale, true, namesOn);
+  }
+
+  // ---- what is shown: the names on the image (kept in this browser), the matches of one pattern (image and table,
+  // until the page is loaded again). Only the page: detections and the Data Layer always have every object ----------
+  const NAMES_KEY = location.pathname.split("/").filter(Boolean)[0] + ".imageNames";
+  let namesOn = true;
+  try { namesOn = localStorage.getItem(NAMES_KEY) !== "off"; } catch (e) { /* storage blocked */ }
+  function showNames(on) {
+    namesOn = on;
+    setPressed($("btn-names"), on);
+    $("btn-names").title = (on ? "Hide" : "Show") + " the pattern names on the image (the numbers stay)";
+    drawOverlay();
+  }
+  function toggleNames() {
+    showNames(!namesOn);
+    try { localStorage.setItem(NAMES_KEY, namesOn ? "on" : "off"); } catch (e) { /* storage blocked */ }
+  }
+
+  let onlyPattern = null;         // number of the pattern whose matches are shown, null = all
+  // the patterns to choose from: those the shown result was searched for (no result yet: the next one's)
+  function filterOptions() {
+    const r = curResult;
+    const nameOf = (id) => (byId.has(id) ? byId.get(id).name : "Pattern " + id);
+    const opts = r && r.patterns && r.patterns.length ? r.patterns.map((p) => ({ id: p.pattern, name: p.name || nameOf(p.pattern) }))
+      : selectedIds().filter((id) => byId.has(id)).map((id) => ({ id, name: nameOf(id) }));
+    if (onlyPattern !== null && !opts.some((o) => o.id === onlyPattern)) {
+      if (byId.has(onlyPattern)) opts.push({ id: onlyPattern, name: nameOf(onlyPattern) });
+      else onlyPattern = null;                       // deleted meanwhile
+    }
+    for (const o of opts) o.count = r ? r.objects.filter((q) => q.pattern === o.id).length : null;
+    return opts;
+  }
+  const filterItems = () => [...$("filter-menu").querySelectorAll("[role=menuitemradio]")];
+  function renderFilter() {
+    const opts = filterOptions();
+    const chosen = opts.find((o) => o.id === onlyPattern);
+    $("filter-label").textContent = chosen ? chosen.name : "All patterns";
+    $("btn-filter").classList.toggle("on", Boolean(chosen));
+    $("btn-filter").disabled = !opts.length;
+    if (!opts.length) setFilterMenu(false);
+    const all = [{ id: null, name: "All patterns", count: curResult ? curResult.objects.length : null }, ...opts];
+    const items = filterItems();
+    const key = JSON.stringify(all.map((o) => [o.id, o.name, o.id === null ? "" : colorOf(o.id)]));
+    const same = $("filter-menu").dataset.key === key;    // only new counts: keep the buttons (open menu, continuous detection)
+    const buttons = same ? items : all.map((o) => {
+      const b = el("button", { type: "button", role: "menuitemradio" },
+        ...(o.id === null ? [] : [el("span", { class: "swatch", style: "background:" + colorOf(o.id) })]),
+        el("span", { class: "pick-name", text: o.name }), el("span", { class: "pick-count" }));
+      b.onclick = () => { setFilterMenu(false); $("btn-filter").focus(); showOnly(o.id); };
+      return b;
+    });
+    all.forEach((o, i) => {
+      buttons[i].setAttribute("aria-checked", String(o.id === onlyPattern));
+      buttons[i].querySelector(".pick-count").textContent = o.count === null ? "" : String(o.count);
+    });
+    if (same) return;
+    const at = items.indexOf(document.activeElement);
+    $("filter-menu").replaceChildren(...buttons);
+    $("filter-menu").dataset.key = key;
+    if (at >= 0) buttons[Math.min(at, buttons.length - 1)].focus();
+  }
+  function setFilterMenu(open) {
+    $("filter-menu").hidden = !open;
+    $("btn-filter").setAttribute("aria-expanded", String(open));
+    if (open) (filterItems().find((b) => b.getAttribute("aria-checked") === "true") || filterItems()[0]).focus();
+  }
+  function showOnly(id) {
+    onlyPattern = id;
+    objSel = null;
+    renderObjects();
+    drawOverlay();
   }
 
   // ---- the result table: sorted by a click on a column title, a click on a row shows only that object ----------
@@ -477,19 +556,34 @@
     if (tabs) tabs.show("patterns"); else location.hash = "#patterns";
     openEditor(pid);
   }
+  // the View column: only while a pattern with several views is searched for (and not filtered out) - not depending on
+  // what was found, so the columns stay as they are from result to result
+  function hasViews(r, listed) {
+    const several = (id) => { const p = byId.get(id); return Boolean(p && p.views && p.views.length > 1); };
+    return listed.some((o) => o.viewName) || Boolean(r && (r.patterns || []).some((p) =>
+      (onlyPattern === null || p.pattern === onlyPattern) && several(p.pattern)));
+  }
   function renderObjects() {
     const r = curResult;
     const body = $("objects-body");
     const sel = objSel && r && objSel.sequence === r.sequence ? objSel.n : 0;
-    $("sel-note").hidden = !sel;
+    renderFilter();
+    const only = onlyPattern !== null;
+    const listed = (r ? r.objects : []).map((o, i) => Object.assign({}, o, { i: i + 1 })).filter((o) => !only || o.pattern === onlyPattern);
+    $("sel-note").hidden = !sel && !(only && r && r.objects.length);
     if (sel) $("sel-text").textContent = "Only object " + sel + " (" + r.objects[sel - 1].name + ") on the image.";
-    if (!r || !r.objects.length) {
+    else if (only && r) $("sel-text").textContent = "Only " + $("filter-label").textContent + ": " + listed.length + " of " + r.objects.length + " objects.";
+    const views = hasViews(r, listed);
+    $("th-view").hidden = !views;
+    if (!views && resSort.key === "viewName") resSort.key = null;
+    if (!listed.length) {
       resTable.show();
-      body.replaceChildren(el("tr", {}, el("td", { colspan: "6", class: "muted", text: !r ? "No result yet." : r.error ? "No detection." : "No object found." })));
+      body.replaceChildren(el("tr", {}, el("td", { colspan: views ? "7" : "6", class: "muted", text: !r ? "No result yet." : r.error ? "No detection."
+        : only && r.objects.length ? "None of this pattern found." : "No object found." })));
       return;
     }
     const conf = can("configure");
-    const rows = resTable.rows(r.objects.map((o, i) => Object.assign({}, o, { i: i + 1 })), (a, b) => a.i - b.i);
+    const rows = resTable.rows(listed, (a, b) => a.i - b.i);
     body.replaceChildren(...rows.map((o) => {
       const name = el("td", { class: "pat-cell" }, el("span", { class: "swatch", style: "background:" + colorOf(o.pattern) }),
         document.createTextNode(o.name + (o.mirrored ? " (mirrored)" : "") + (o.scale && Math.abs(o.scale - 1) > 1e-6 ? " ×" + fix(o.scale, 3) : "")));
@@ -501,8 +595,9 @@
         name.append(pen);
       }
       const tr = el("tr", { tabindex: "0", class: "clickable" + (o.i === sel ? " selected" : ""), "aria-selected": String(o.i === sel),
-        title: o.i === sel ? "Click again to show all objects" : "Show only this object on the image" },
+        title: o.i !== sel ? "Show only this object on the image" : only ? "Click again to show all of this pattern" : "Click again to show all objects" },
         el("td", { class: "num", text: String(o.i) }), name,
+        ...(views ? [el("td", { class: "view-cell", text: o.viewName || "–", ...(o.viewName ? { title: o.viewName } : {}) })] : []),
         el("td", { class: "num", text: fix(o.x, 2) }), el("td", { class: "num", text: fix(o.y, 2) }),
         el("td", { class: "num", text: fix(o.angle, 2) + "°" }), el("td", { class: "num", text: fix(o.score, 3) }));
       tr.onclick = () => selectObject(o.i);
@@ -700,15 +795,26 @@
   // ed.teach: the image the pattern is drawn on; ed.test: another image the pattern was tested on (shown instead).
   // The area around the part: ed.rect (center, size, angle) and ed.shape - rect, circle (the ellipse inside ed.rect) or
   // polygon (ed.poly: its corners in the rect's frame, center 0, 0, along its angle). ed.sel: the selected item
-  // ({kind: "area" | "region" | "stroke", i}) - Delete removes it. ed.drawing: the polygon being clicked (image points).
-  const ed = { open: false, pid: null, teach: null, test: null, showing: "teach", rect: null, shape: "rect", poly: [],
-               mask: [], region: null, tool: "rect", preview: null, testResult: null, drag: null, dirty: false,
+  // ({kind: "area" | "region" | "ref" | "stroke", i}) - Delete removes it. ed.drawing: the polygon being clicked (image
+  // points).
+  // A pattern has one or more examples (ed.items: teach image, area, strokes, reference point set by hand) in one or more
+  // views (ed.views; item.view = its index). The tools work on the active one: ed.teach, rect, shape, poly, mask and ref
+  // are those of ed.items[ed.cur]. ed.items is always ordered by view. item.info: what the last preview said about it.
+  const EXAMPLE_KEYS = ["teach", "rect", "shape", "poly", "mask", "ref"];
+  const newItem = (view, more) => Object.assign({ view, teach: null, rect: null, shape: "rect", poly: [], mask: [], ref: null, info: null }, more);
+  const ed = { open: false, pid: null, items: [newItem(0)], cur: 0, views: [{ name: "", align: "auto" }], test: null, showing: "teach",
+               region: null, tool: "rect", preview: null, testResult: null, drag: null, dirty: false,
                previewSeq: 0, taughtSym: null, sel: null, drawing: null, hover: null, finishedAt: 0 };
+  for (const k of EXAMPLE_KEYS) Object.defineProperty(ed, k, { get: () => ed.items[ed.cur][k], set: (v) => { ed.items[ed.cur][k] = v; } });
+  const viewName = (v) => ed.views[v].name || "View " + (v + 1);
+  const inView = (v) => ed.items.filter((it) => it.view === v);
+  const exampleNo = (it) => inView(it.view).indexOf(it) + 1;          // counted per view, as in the server's messages
+  const exampleName = (it) => (ed.views.length > 1 ? viewName(it.view) + ", example " : "example ") + exampleNo(it);
   const teachUrl = { url: null };
   const R = (v) => Math.round(v * 10) / 10;
   const PARAM_DEFAULTS = { name: "", method: "edge", polarity: "same", contrast: 0, angleMin: -180, angleMax: 180,
     mirror: false, scale: { enabled: false, min: 0.8, max: 1.2 }, minScore: 0.7, maxCount: 10, symmetry: -1,
-    shape: "rect", polygon: [], color: "" };
+    shape: "rect", polygon: [], color: "", agreement: "auto" };
   const nextId = () => { let i = 1; while (byId.has(i)) i++; return i; };   // the number a new pattern will get
 
   const mirrorSwitch = Kit.switchInput(false, { id: "p-mirror", labels: ["No", "Yes"], onChange: () => { ed.dirty = true; } });
@@ -732,6 +838,7 @@
     $("p-color").value = p.color || autoColor(p.id || nextId());
     $("p-method").value = p.method;
     $("p-polarity").value = p.polarity;
+    $("p-agreement").value = p.agreement;
     $("p-contrast").value = p.contrast;
     fillSymmetryOptions(p.taught ? p.taught.symmetryDetected : null);
     $("p-symmetry").value = String(p.symmetry);
@@ -752,9 +859,20 @@
       contrast: num("p-contrast") || 0, symmetry: Number($("p-symmetry").value),
       angleMin: num("p-amin"), angleMax: num("p-amax"), minScore: num("p-minscore"), maxCount: num("p-maxcount"),
       mirror: mirrorSwitch.value, scale: { enabled: scaleSwitch.value, min: num("p-smin"), max: num("p-smax") },
-      rect: ed.rect, mask: ed.mask, searchRegion: ed.region,
-      shape: ed.shape, polygon: ed.shape === "polygon" ? ed.poly : [], color: $("p-color").value,
+      searchRegion: ed.region, color: $("p-color").value, agreement: $("p-agreement").value,
     };
+  }
+  // the drawn examples as the server wants them: the first one as the pattern's own area, the others in "examples";
+  // views without a drawn example yet are left out (a preview while drawing)
+  const drawnItems = () => ed.items.filter((it) => it.teach && it.rect);
+  function readBody(items) {
+    const used = [...new Set(items.map((it) => it.view))];
+    const one = (it) => ({ teachId: it.teach.teachId, rect: it.rect, mask: it.mask, shape: it.shape,
+                           polygon: it.shape === "polygon" ? it.poly : [], ref: it.ref });
+    return Object.assign(readParams(), one(items[0]), {
+      examples: items.slice(1).map((it) => Object.assign(one(it), { view: used.indexOf(it.view) + 1 })),
+      views: used.map((v) => ({ name: ed.views[v].name, align: ed.views[v].align })),
+    });
   }
   function fillRectFields() {
     const r = ed.rect;
@@ -765,9 +883,9 @@
 
   async function openEditor(pid) {
     if (ed.open && ed.dirty && !(await Kit.confirm({ title: "Discard the changes?", text: "The pattern being edited is not saved.", ok: "Discard", danger: true }))) return;
-    Object.assign(ed, { open: true, pid, teach: null, test: null, showing: "teach", rect: null, shape: "rect", poly: [],
-                        mask: [], region: null, preview: null, testResult: null, drag: null, dirty: false, sel: null,
-                        drawing: null, hover: null });
+    Object.assign(ed, { open: true, pid, items: [newItem(0)], cur: 0, views: [{ name: "", align: "auto" }], test: null,
+                        showing: "teach", region: null, preview: null, previewError: null, testResult: null, drag: null,
+                        dirty: false, sel: null, drawing: null, hover: null });
     resetZoom();
     $("editor").hidden = false;
     $("editor-h").textContent = pid ? "Edit pattern " + pid : "New pattern";
@@ -783,18 +901,25 @@
     $("teach-overlay").replaceChildren();
     updateShapeTool();
     fillRectFields();
+    renderExamples();
     renderModelInfo();
     renderDrawingList();
     if (pid) {
       try {
         const p = await api("GET", "/patterns/" + pid);
         fillForm(Object.assign({}, PARAM_DEFAULTS, p));
-        ed.rect = p.rect; ed.mask = p.mask || []; ed.region = p.searchRegion;
-        ed.shape = p.shape || "rect"; ed.poly = (p.polygon || []).map((q) => q.slice());
+        const item = (e, view) => newItem(view, { rect: e.rect, mask: e.mask || [], shape: e.shape || "rect",
+          poly: (e.polygon || []).map((q) => q.slice()), ref: e.ref || null });
+        const all = [item(p, 0), ...(p.examples || []).map((e) => item(e, e.view - 1))];
+        ed.region = p.searchRegion;
+        ed.views = (p.views || [{ name: "", align: "auto" }]).map((v) => Object.assign({}, v));
+        ed.items = all.slice().sort((a, b) => a.view - b.view);
+        ed.cur = 0;
         updateShapeTool();
         fillRectFields();
         ed.taughtSym = p.taught ? p.taught.symmetryDetected : null;
         const t = await api("POST", "/teach/pattern/" + pid);
+        [t, ...(t.examples || [])].forEach((one, i) => { all[i].teach = one; });
         await useTeachImage(t);
       } catch (e) { showBanner("Pattern not loaded: " + errText(e)); }
     } else {
@@ -803,6 +928,7 @@
     }
     updateShapeTool();
     fillRectFields();
+    renderExamples();
     renderModelInfo();
     renderDrawingList();
     selectTool("rect");
@@ -821,9 +947,15 @@
     if (asTest) { ed.test = t; ed.showing = "test"; } else { ed.teach = t; ed.test = null; ed.showing = "teach"; ed.testResult = null; }
     resetZoom();
     await setImageOn($("teach-img"), $("teach-placeholder"), $("teach-stage"), blob, teachUrl, placeTeachOverlay);
-    $("teach-source").textContent = asTest ? "" : "Teach image: " + t.width + " × " + t.height + " · " + t.source;
+    showTeachSource(asTest);
     updateTeachNote();
+    renderExamples();
     if (!asTest) schedulePreview(0);
+  }
+  function showTeachSource(asTest) {
+    const t = ed.teach;
+    $("teach-source").textContent = asTest || !t ? "" : (ed.items.length > 1 ? "Image of " + exampleName(ed.items[ed.cur]) : "Teach image") +
+      ": " + t.width + " × " + t.height + " · " + t.source;
   }
   async function showTeachImage() {
     if (!ed.teach) return;
@@ -832,6 +964,7 @@
     const { blob } = await apiBlob("/teach/" + ed.teach.teachId + ".jpg");
     resetZoom();
     await setImageOn($("teach-img"), $("teach-placeholder"), $("teach-stage"), blob, teachUrl, placeTeachOverlay);
+    showTeachSource(false);
     updateTeachNote();
     renderModelInfo();
   }
@@ -858,7 +991,7 @@
         $("pattern-state").textContent = "";
       }
       const sizeChanged = ed.teach && (ed.teach.width !== t.width || ed.teach.height !== t.height);
-      if (sizeChanged) { ed.rect = null; ed.poly = []; ed.mask = []; ed.region = null; ed.sel = null; ed.drawing = null; fillRectFields(); }
+      if (sizeChanged) { ed.rect = null; ed.poly = []; ed.mask = []; ed.ref = null; if (ed.items.length === 1) ed.region = null; ed.sel = null; ed.drawing = null; fillRectFields(); }
       ed.dirty = ed.dirty || Boolean(ed.pid);
       await useTeachImage(t);
       renderDrawingList();
@@ -875,16 +1008,20 @@
   function schedulePreview(delay) {
     clearTimeout(previewTimer);
     ed.preview = null;
+    for (const it of ed.items) it.info = null;
     previewTimer = setTimeout(runPreview, delay === undefined ? 350 : delay);
   }
   async function runPreview() {
-    if (!ed.teach || !ed.rect) { renderModelInfo(); drawTeachOverlay(); return; }
-    const seq = ++ed.previewSeq;
+    if (ed.drag && ed.drag.kind !== "pan") { previewTimer = setTimeout(runPreview, 150); return; }   // not of a half-drawn area
+    const items = drawnItems();
+    const seq = ++ed.previewSeq;                                    // an answer still on its way is out of date
+    if (!items.length) { ed.previewError = null; $("pattern-state").textContent = ""; renderExamples(); renderModelInfo(); drawTeachOverlay(); return; }
     $("pattern-state").textContent = "Teaching…";
     try {
-      const p = await api("POST", "/teach/preview", Object.assign(readParams(), { teachId: ed.teach.teachId, name: "preview" }));
+      const p = await api("POST", "/teach/preview", Object.assign(readBody(items), { name: "preview" }));
       if (seq !== ed.previewSeq) return;
       ed.preview = p;
+      items.forEach((it, i) => { it.info = p.examples[i]; });
       ed.previewError = null;
       ed.taughtSym = p.taught.symmetryDetected;
       fillSymmetryOptions(ed.taughtSym);
@@ -894,6 +1031,7 @@
       ed.previewError = errText(e);
     }
     $("pattern-state").textContent = "";
+    renderExamples();
     renderModelInfo();
     drawTeachOverlay();
   }
@@ -908,38 +1046,47 @@
       ? "Draw a polygon around the part: drag for one with five corners, or click your own corners (Polygon tool)."
       : ed.shape === "circle" ? "Draw a circle around the part: drag from its center outwards (Circle tool)."
       : "Draw the rectangle around the part (Rectangle tool: drag on the image)." }));
-    else if (ed.previewError) parts.push(el("p", { class: "error", text: ed.previewError }));
+    else if (ed.previewError && !ed.preview) parts.push(el("p", { class: "error", text: ed.previewError }));
     else if (ed.preview) {
-      const t = ed.preview.taught;
+      const it = ed.items[ed.cur], all = ed.preview.taught;
+      const t = (it.info && all.views && all.views[it.info.view - 1]) || all;
+      const several = inView(it.view).filter((x) => x.info).length > 1;
       const scores = Object.entries(t.symmetryScores || {}).filter(([k]) => k !== "baseline").map(([k, v]) => k + ": " + v).join(", ");
       parts.push(el("dl", { class: "kv" },
+        ...(ed.views.length > 1 ? [el("dt", { text: "View" }), el("dd", { text: viewName(it.view) +
+          (t.linked === "drawn" && it.view ? " · lined up as drawn" : it.view ? " · lined up by its outline" : "") })] : []),
         el("dt", { text: "Edges" }), el("dd", { text: t.points[0] + " points · " + t.levels + " pyramid levels" }),
+        ...(several ? [el("dt", { text: "Example" }), el("dd", { text: it.info && it.info.ref ? "matches the combined pattern " + fix(it.info.score, 2) : "left out: does not match the others" })] : []),
         el("dt", { text: "Contrast" }), el("dd", { text: t.contrast + (Number($("p-contrast").value) ? "" : " (automatic)") }),
-        el("dt", { text: "Symmetry" }), el("dd", { title: "self-match at the n-fold angles: " + scores, text: "detected: " + SYMMETRY_TEXT(t.symmetryDetected) +
-          (ed.preview.symmetryUsed !== t.symmetryDetected ? " · used: " + SYMMETRY_TEXT(ed.preview.symmetryUsed) : "") }),
-        el("dt", { text: "Reference" }), el("dd", { text: "x " + fix(t.ref[0], 2) + ", y " + fix(t.ref[1], 2) + " · angle " + fix(t.rectAngle, 2) + "°" })));
-      if (t.warnings && t.warnings.length) parts.push(el("ul", { class: "warn-list" }, ...t.warnings.map((w) => el("li", { text: w }))));
+        el("dt", { text: "Symmetry" }), el("dd", { title: "self-match at the n-fold angles: " + scores, text: "detected: " + SYMMETRY_TEXT(all.symmetryDetected) +
+          (ed.preview.symmetryUsed !== all.symmetryDetected ? " · used: " + SYMMETRY_TEXT(ed.preview.symmetryUsed) : "") }),
+        el("dt", { text: "Reference" }), el("dd", { text: it.info && it.info.ref
+          ? "x " + fix(it.info.ref[0], 2) + ", y " + fix(it.info.ref[1], 2) + " · angle " + fix(it.info.angle, 2) + "°" + (it.ref ? " · set by hand" : "") : "–" })));
+      if (all.warnings && all.warnings.length) parts.push(el("ul", { class: "warn-list" }, ...all.warnings.map((w) => el("li", { text: w }))));
     } else parts.push(el("p", { class: "muted", text: "Teaching…" }));
     if (ed.testResult) {
       const r = ed.testResult;
       parts.push(el("p", { class: "test-line" }, el("strong", { text: "Test: " }),
         document.createTextNode(r.objects.length + " found in " + fmtMs(r.detectMs) + (r.objects.length ? ":" : " - lower the min. score or check the angle range."))));
       if (r.objects.length) {
+        const views = r.objects.some((o) => o.viewName);
         parts.push(el("table", { class: "data test-table" },
-          el("thead", {}, el("tr", {}, ...["#", "X", "Y", "Angle", "Score"].map((h) => el("th", { class: "num", text: h })))),
+          el("thead", {}, el("tr", {}, ...["#", "X", "Y", "Angle", "Score"].map((h) => el("th", { class: "num", text: h })), ...(views ? [el("th", { text: "View" })] : []))),
           el("tbody", {}, ...r.objects.map((o, i) => el("tr", {}, el("td", { class: "num", text: String(i + 1) }),
             el("td", { class: "num", text: fix(o.x, 2) }), el("td", { class: "num", text: fix(o.y, 2) }),
-            el("td", { class: "num", text: fix(o.angle, 2) + "°" }), el("td", { class: "num", text: fix(o.score, 3) }))))));
+            el("td", { class: "num", text: fix(o.angle, 2) + "°" }), el("td", { class: "num", text: fix(o.score, 3) }),
+            ...(views ? [el("td", { text: o.viewName })] : []))))));
       }
     }
     box.replaceChildren(...parts);
   }
 
   async function runTest(onNewImage) {
-    if (!ed.teach || !ed.rect) { showBanner("Take a teach image and draw the area around the part first."); return; }
+    const items = drawnItems();
+    if (!items.length) { showBanner("Take a teach image and draw the area around the part first."); return; }
     $("btn-pattern-test").disabled = $("btn-pattern-test-cam").disabled = true;
     try {
-      let imageId = ed.showing === "test" && ed.test ? ed.test.teachId : ed.teach.teachId;
+      let imageId = ed.showing === "test" && ed.test ? ed.test.teachId : (ed.teach || items[0].teach).teachId;
       if (onNewImage) {
         $("pattern-state").textContent = "Taking an image…";
         const t = await api("POST", "/teach/camera");
@@ -947,9 +1094,10 @@
         imageId = t.teachId;
       }
       $("pattern-state").textContent = "Testing…";
-      const r = await api("POST", "/teach/test", Object.assign(readParams(), { teachId: ed.teach.teachId, imageId, name: "test" }));
+      const r = await api("POST", "/teach/test", Object.assign(readBody(items), { imageId, name: "test" }));
       ed.testResult = r;
-      if (!ed.preview) ed.preview = { taught: r.taught, symmetryUsed: r.symmetryUsed, edges: [] };
+      if (!ed.preview) ed.preview = r;
+      items.forEach((it, i) => { it.info = r.examples[i]; });
     } catch (e) {
       showBanner("Test failed: " + errText(e));
     } finally {
@@ -963,10 +1111,14 @@
   async function savePattern(ev) {
     ev.preventDefault();
     const errors = [];
-    const p = readParams();
-    if (!ed.teach) errors.push("Take a teach image first.");
-    if (!p.rect) errors.push("Draw the area around the part.");
-    else if (p.shape === "polygon" && p.polygon.length < 3) errors.push("The polygon needs at least 3 corners.");
+    const items = drawnItems();
+    const p = items.length ? readBody(items) : readParams();
+    for (const it of ed.items) {
+      const what = ed.items.length > 1 ? " (" + exampleName(it) + ")" : "";
+      if (!it.teach) errors.push("Take a teach image first" + what + ".");
+      else if (!it.rect) errors.push("Draw the area around the part" + what + (what ? ", or remove the example." : "."));
+      else if (it.shape === "polygon" && it.poly.length < 3) errors.push("The polygon needs at least 3 corners" + what + ".");
+    }
     if (!p.name) errors.push("Give the pattern a name.");
     for (const [k, label] of [["angleMin", "Angle from"], ["angleMax", "Angle to"], ["minScore", "Min. score"], ["maxCount", "Max. objects"]]) {
       if (!isFinite(p[k])) errors.push(label + ": a number is needed.");
@@ -977,8 +1129,7 @@
     $("btn-pattern-save").disabled = true;
     $("pattern-state").textContent = "Saving…";
     try {
-      const body = Object.assign(p, { teachId: ed.teach.teachId });
-      const saved = ed.pid ? await api("PUT", "/patterns/" + ed.pid, body) : await api("POST", "/patterns", body);
+      const saved = ed.pid ? await api("PUT", "/patterns/" + ed.pid, p) : await api("POST", "/patterns", p);
       ed.dirty = false;
       await closeEditor(true);
       await refreshLibrary();
@@ -1025,17 +1176,17 @@
     $("btn-shape").setAttribute("aria-expanded", String(open));
     if (open) (shapeItems().find((b) => b.dataset.shape === ed.shape) || shapeItems()[0]).focus();
   }
-  function onShapeMenuKey(ev) {
-    const items = shapeItems();
+  // keys of a menu with one choice: arrows, Esc back to its button, Tab closes it
+  function menuKeys(ev, items, setOpen, btn) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
     if (step) {
       ev.preventDefault();
       items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
     } else if (ev.key === "Escape") {
       ev.stopPropagation();
-      setShapeMenu(false);
-      $("btn-shape").focus();
-    } else if (ev.key === "Tab") setShapeMenu(false);
+      setOpen(false);
+      btn.focus();
+    } else if (ev.key === "Tab") setOpen(false);
   }
   // another shape keeps the area where it is: circle = the square over the rectangle's longer side, polygon = five
   // corners in the same rectangle (then moved one by one)
@@ -1061,6 +1212,7 @@
     ed.dirty = true;
     ed.testResult = null;
     fillRectFields();
+    renderExamples();
     drawTeachOverlay();
     renderDrawingList();
     schedulePreview();
@@ -1100,10 +1252,10 @@
     const t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
     return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
   }
-  function insideArea(r, p) {
-    const f = toFrame(r, p);
-    if (ed.shape === "circle") return (f[0] / (r.width / 2)) ** 2 + (f[1] / (r.height / 2)) ** 2 <= 1;
-    if (ed.shape === "polygon") return pointInPoly(f, ed.poly);
+  function insideArea(r, p, it) {
+    const f = toFrame(r, p), shape = (it || ed).shape;
+    if (shape === "circle") return (f[0] / (r.width / 2)) ** 2 + (f[1] / (r.height / 2)) ** 2 <= 1;
+    if (shape === "polygon") return pointInPoly(f, (it || ed).poly);
     return Math.abs(f[0]) <= r.width / 2 && Math.abs(f[1]) <= r.height / 2;
   }
   // polygon corners (in the frame of r0) -> {rect, poly}: the rectangle around them along r0's angle, the corners
@@ -1142,18 +1294,17 @@
       if (sel.kind === "stroke" && sel.i === i) ov.append(svg("path", { class: "stroke-halo", d, "stroke-width": st.size + 5 * scale }));
       ov.append(svg("path", { class: "stroke stroke-" + st.mode + (sel.kind === "stroke" && sel.i === i ? " sel" : ""), d, "stroke-width": st.size }));
     });
-    if (ed.preview && ed.preview.edges) ov.append(svg("path", { class: "teach-edges", d: dotsPath(ed.preview.edges), style: "stroke:" + color }));
+    const here = ed.items.filter((it) => it.rect && it.teach && ed.teach && it.teach.teachId === ed.teach.teachId);
+    for (const it of here) {                                       // the edges left out, then the ones the pattern keeps
+      if (it.info && it.info.dropped.length) ov.append(svg("path", { class: "teach-dropped", d: dotsPath(it.info.dropped) }));
+      if (it.info) ov.append(svg("path", { class: "teach-edges", d: dotsPath(it.info.edges), style: "stroke:" + color }));
+    }
+    for (const it of here) if (it !== ed.items[ed.cur]) ov.append(areaNode(it, "teach-other"));
     if (ed.testResult) drawObjects(ov, numbered(ed.testResult.objects), () => ({ taught: ed.preview && ed.preview.taught, name: "", color }), scale, false);
     const r = ed.rect;
     if (r) {
       const cls = "teach-rect" + (sel.kind === "area" ? " sel" : "");
-      if (ed.shape === "circle") {
-        ov.append(svg("ellipse", { class: cls, cx: r.x, cy: r.y, rx: r.width / 2, ry: r.height / 2, transform: `rotate(${r.angle} ${r.x} ${r.y})` }));
-      } else if (ed.shape === "polygon") {
-        ov.append(svg("polygon", { class: cls, points: pointsAttr(ed.poly.map((q) => fromFrame(r, q))) }));
-      } else {
-        ov.append(svg("polygon", { class: cls, points: pointsAttr(rectCorners(r)) }));
-      }
+      ov.append(areaNode(ed.items[ed.cur], cls));
       if (ed.shape !== "rect" && ed.tool === "rect") ov.append(svg("polygon", { class: "teach-frame", points: pointsAttr(rectCorners(r)) }));
       const top = fromFrame(r, [0, -r.height / 2]), rot = fromFrame(r, [0, -r.height / 2 - rotateDist(scale)]);
       ov.append(svg("line", { class: "teach-rect-line", x1: top[0], y1: top[1], x2: rot[0], y2: rot[1] }));
@@ -1168,11 +1319,23 @@
         }
         ov.append(svg("circle", { class: "handle handle-rot", cx: rot[0], cy: rot[1], r: 5.5 * scale }));
       }
-      if (ed.preview && ed.preview.taught) {
-        const [rx, ry] = ed.preview.taught.ref, k = 6 * scale;
-        ov.append(svg("path", { class: "teach-ref", d: `M${rx - k} ${ry - k}L${rx + k} ${ry + k}M${rx - k} ${ry + k}L${rx + k} ${ry - k}` }));
+    }
+    for (const it of here) {                                       // the point (and direction) a found part would report
+      const [rx, ry] = it.ref || (it.info && it.info.ref) || [null, null], k = 6 * scale;
+      if (rx === null) continue;
+      ov.append(svg("path", { class: "teach-ref", d: `M${rx - k} ${ry - k}L${rx + k} ${ry + k}M${rx - k} ${ry + k}L${rx + k} ${ry - k}` }));
+      if (ed.items.length > 1 && it.info && it.info.ref) {
+        const a = it.info.angle * Math.PI / 180, len = 0.3 * Math.max(it.rect.width, 60 * scale), h = 7 * scale;
+        const tip = [rx + len * Math.cos(a), ry + len * Math.sin(a)];
+        const back = (da) => `${tip[0] - h * Math.cos(a + da)} ${tip[1] - h * Math.sin(a + da)}`;
+        ov.append(svg("path", { class: "teach-ref teach-arrow", d: `M${rx} ${ry}L${tip[0]} ${tip[1]}M${back(0.5)}L${tip[0]} ${tip[1]}L${back(-0.5)}` }));
       }
     }
+    if (ed.items.length > 1) for (const it of here) exampleTag(ov, it, scale);
+    const dropped = here.some((it) => it.info && it.info.dropped.length);
+    $("teach-info").replaceChildren(...(dropped ? [
+      el("span", {}, el("span", { class: "swatch", style: "background:" + color }), document.createTextNode("edges the pattern uses")),
+      el("span", {}, el("span", { class: "swatch swatch-dropped" }), document.createTextNode("edges left out: not on enough examples"))] : []));
     if (ed.drawing) {                     // the polygon being clicked: its corners, a line to the mouse
       const pts = ed.drawing.concat(ed.hover ? [ed.hover] : []);
       ov.append(svg("polyline", { class: "teach-drawing", points: pointsAttr(pts) }));
@@ -1182,6 +1345,124 @@
       const b = ed.drag.box;
       ov.append(svg("rect", { class: "region", x: b.x, y: b.y, width: b.width, height: b.height }));
     }
+  }
+
+  // the area of an example as an SVG node; the small number at its corner (with several examples)
+  function areaNode(it, cls) {
+    const r = it.rect;
+    if (it.shape === "circle") return svg("ellipse", { class: cls, cx: r.x, cy: r.y, rx: r.width / 2, ry: r.height / 2, transform: `rotate(${r.angle} ${r.x} ${r.y})` });
+    return svg("polygon", { class: cls, points: pointsAttr(it.shape === "polygon" ? it.poly.map((q) => fromFrame(r, q)) : rectCorners(r)) });
+  }
+  function exampleTag(ov, it, scale) {
+    const label = (ed.views.length > 1 ? viewName(it.view) + " " : "") + exampleNo(it);
+    const [W, H] = teachSize(), fs = 12 * scale, pad = 3 * scale, tw = label.length * fs * 0.6 + 2 * pad, th = fs + 2 * pad;
+    const c = rectCorners(it.rect).reduce((a, b) => (b[0] + b[1] < a[0] + a[1] ? b : a));          // the top left corner
+    const x = Math.max(0, Math.min(W - tw, c[0] - tw)), y = Math.max(0, Math.min(H - th, c[1] - th));
+    const g = svg("g", { class: "teach-tag" + (it === ed.items[ed.cur] ? " active" : "") + (it.info && !it.info.ref ? " bad" : "") });
+    g.append(svg("rect", { x, y, width: tw, height: th, rx: 3 * scale }), svg("text", { x: x + pad, y: y + pad + fs * 0.85, "font-size": fs }, label));
+    ov.append(g);
+  }
+
+  // -- the examples and views of the pattern: a row per view with its examples; the active one is drawn on ----------
+  function renderExamples() {
+    const rows = ed.views.map((v, vi) => {
+      const many = ed.views.length > 1;
+      const row = el("div", { class: "example-row", role: "group", "aria-label": many ? viewName(vi) : "Examples" });
+      if (many) {
+        const name = el("input", { type: "text", maxlength: "32", class: "view-name", value: v.name, placeholder: "View " + (vi + 1),
+          "aria-label": "Name of view " + (vi + 1), title: "The name of this view, e.g. Top or Bottom (shown with the results)" });
+        name.oninput = () => { v.name = name.value.replace(/[,;]/g, "").trimStart(); ed.dirty = true; drawTeachOverlay(); };
+        name.onchange = () => { v.name = v.name.trim(); renderExamples(); renderModelInfo(); showTeachSource(ed.showing === "test"); };
+        row.append(name);
+      } else row.append(el("span", { class: "examples-label muted small", text: "Examples" }));
+      const chips = el("span", { class: "chips" });
+      for (const it of inView(vi)) {
+        const on = it === ed.items[ed.cur], n = exampleNo(it);
+        const state = !it.rect ? "new" : it.info && !it.info.ref ? "bad" : it.info && it.info.score < 0.7 ? "weak" : "";
+        const chip = el("button", { type: "button", class: "chip" + (on ? " active" : "") + (state ? " chip-" + state : ""), "aria-pressed": String(on),
+          "aria-label": "Example " + n, text: String(n), title: "Example " + n + (state === "new" ? ": draw the area around the part"
+            : state === "bad" ? ": does not match the others, it is left out" : it.info && ed.items.length > 1 ? " · matches the pattern " + fix(it.info.score, 2) : "") });
+        chip.onclick = () => selectExample(it);
+        chips.append(chip);
+        if (on && ed.items.length > 1) {
+          const del = el("button", { type: "button", class: "tool chip-del", title: "Remove this example", "aria-label": "Remove example " + n }, icon("i-trash"));
+          del.onclick = () => removeExample(it);
+          chips.append(del);
+        }
+      }
+      const add = el("button", { type: "button", class: "btn btn-small btn-with-icon", title: "Another example of the same view: the edges all of them share are kept (the rest, like a label, is left out)" },
+        icon("i-plus"), document.createTextNode("Example"));
+      add.dataset.addExample = String(vi);
+      add.disabled = !inView(vi).some((it) => it.rect) || ed.items.length >= 16;
+      add.onclick = () => addExample(vi);
+      row.append(chips, add);
+      if (vi > 0) {
+        const align = el("select", { class: "view-align", "aria-label": "How " + viewName(vi) + " is lined up with " + viewName(0),
+          title: "Both views report the same point and direction of the part. By outline: the outline is laid over the first view's (also mirrored). As drawn: the rectangles are taken as drawn - turn this one so that its arrow points to the same end of the part" },
+          el("option", { value: "auto", text: "Lined up by outline" }), el("option", { value: "drawn", text: "Lined up as drawn" }));
+        align.value = v.align;
+        align.onchange = () => { v.align = align.value; ed.dirty = true; ed.testResult = null; schedulePreview(0); };
+        row.append(align);
+      }
+      return row;
+    });
+    $("example-rows").replaceChildren(...rows);
+    $("btn-add-view").disabled = !ed.items.some((it) => it.rect) || ed.views.length >= 6 || ed.items.length >= 16;
+    $("examples-hint").textContent = !drawnItems().length ? "" : ed.items.length === 1
+      ? "Parts that look different? Add examples of the same view to combine them, or another view (e.g. the bottom)."
+      : "All examples and views together are one pattern. The tools work on the highlighted example.";
+    $("agreement-field").hidden = $("p-method").value !== "edge" || !ed.views.some((_, v) => inView(v).length > 1);
+    $("area-legend").textContent = ed.items.length > 1 ? "Area of " + exampleName(ed.items[ed.cur]) : "Area";
+  }
+  async function selectExample(it) {
+    const i = ed.items.indexOf(it);
+    if (i < 0 || (i === ed.cur && ed.showing === "teach")) return;
+    const before = ed.showing === "teach" && ed.teach ? ed.teach.teachId : null;
+    ed.cur = i;
+    ed.drawing = ed.hover = ed.drag = null;
+    ed.sel = it.rect ? { kind: "area" } : null;
+    if (ed.tool !== "rect" && !it.rect) selectTool("rect");
+    exampleChanged();
+    if (it.teach && it.teach.teachId !== before) await showTeachImage();
+  }
+  // the page after another example became the active one
+  function exampleChanged() {
+    updateShapeTool(); fillRectFields(); renderExamples(); renderModelInfo(); renderDrawingList();
+    showTeachSource(ed.showing === "test");
+    drawTeachOverlay();
+  }
+  async function insertExample(it) {
+    const at = ed.items.findIndex((x) => x.view > it.view);
+    ed.items.splice(at < 0 ? ed.items.length : at, 0, it);
+    ed.dirty = true;
+    ed.testResult = null;
+    ed.cur = ed.items.indexOf(it);
+    ed.sel = null;
+    ed.drawing = ed.hover = ed.drag = null;
+    selectTool("rect");
+    exampleChanged();
+    if (ed.showing === "test") await showTeachImage();
+  }
+  // on the same image as the active one: the next part in it is drawn, or a new image is taken for this example
+  const addExample = (view) => insertExample(newItem(view, { teach: ed.teach, shape: ed.shape }));
+  const addView = () => { ed.views.push({ name: "", align: "auto" }); return insertExample(newItem(ed.views.length - 1, { teach: ed.teach, shape: ed.shape })); };
+  async function removeExample(it) {
+    if (ed.items.length < 2) return;
+    const before = ed.teach && ed.showing === "teach" ? ed.teach.teachId : null;
+    const active = ed.items[ed.cur], view = it.view;
+    ed.items = ed.items.filter((x) => x !== it);
+    if (!inView(view).length) {                                     // its last one: the view goes too
+      ed.views.splice(view, 1);
+      for (const x of ed.items) if (x.view > view) x.view--;
+    }
+    ed.cur = Math.max(0, active === it ? Math.min(ed.items.findIndex((x) => x.view >= Math.min(view, ed.views.length - 1)), ed.items.length - 1) : ed.items.indexOf(active));
+    ed.sel = null;
+    ed.dirty = true;
+    ed.testResult = null;
+    ed.drawing = ed.hover = ed.drag = null;
+    exampleChanged();
+    if (!ed.teach || ed.teach.teachId !== before) await showTeachImage();
+    schedulePreview(0);
   }
 
   function teachPoint(ev) {
@@ -1201,6 +1482,15 @@
     }
     if (insideArea(r, p)) return { kind: "move" };
     return null;
+  }
+  // another example under the mouse: a click makes it the active one
+  const otherAt = (p) => ed.items.find((it) => it !== ed.items[ed.cur] && it.rect && it.teach && it.teach.teachId === ed.teach.teachId && insideArea(it.rect, p, it));
+  // a view has one reference point: set on one example, it is gone from the view's others
+  function setRef(p) {
+    const me = ed.items[ed.cur];
+    for (const it of inView(me.view)) it.ref = it === me ? [R(p[0]), R(p[1])] : null;
+    ed.sel = { kind: "ref" };
+    drawTeachOverlay();
   }
   const CURSORS = { rotate: "grab", move: "move", vertex: "pointer" };
   function cursorFor(hit) {
@@ -1242,6 +1532,8 @@
         ed.sel = { kind: "area" };
         ed.drag = Object.assign({ start: p, rect0: Object.assign({}, ed.rect), poly0: ed.poly.map((q) => q.slice()) }, hit);
         drawTeachOverlay(); renderDrawingList();
+      } else if (otherAt(p)) {
+        selectExample(otherAt(p));
       } else if (ed.shape === "polygon") {
         if (ed.rect) { ed.sel = null; drawTeachOverlay(); renderDrawingList(); return; }   // one at a time: Delete it first
         tov.setPointerCapture(ev.pointerId);                       // a click: the first corner; a drag: five corners at once
@@ -1260,6 +1552,11 @@
       ed.mask.push({ mode: ed.tool, size: R(Math.max(1, size)), points: [[R(p[0]), R(p[1])]] });
       ed.drag = { kind: "stroke" };
       drawTeachOverlay();
+    } else if (ed.tool === "ref") {
+      if (!ed.rect) { $("pattern-state").textContent = "Draw the area around the part first."; return; }
+      tov.setPointerCapture(ev.pointerId);
+      ed.drag = { kind: "ref" };
+      setRef(p);
     } else if (ed.tool === "region") {
       tov.setPointerCapture(ev.pointerId);
       const reg = ed.region;
@@ -1285,7 +1582,7 @@
     if (!d) {
       if (ed.drawing) { ed.hover = p; drawTeachOverlay(); return; }
       if (ed.showing === "teach") {
-        $("teach-overlay").style.cursor = spaceHeld && zoom.z > 1 ? "grab" : ed.tool === "rect" ? cursorFor(hitArea(p)) : "";
+        $("teach-overlay").style.cursor = spaceHeld && zoom.z > 1 ? "grab" : ed.tool !== "rect" ? "" : !hitArea(p) && !ed.drawing && otherAt(p) ? "pointer" : cursorFor(hitArea(p));
       }
       return;
     }
@@ -1328,6 +1625,8 @@
       pts[d.i] = toFrame(d.rect0, p);
       const f = fitPolygon(d.rect0, pts);
       ed.rect = f.rect; ed.poly = f.poly;
+    } else if (d.kind === "ref") {
+      setRef(p);
     } else if (d.kind === "stroke") {
       const st = ed.mask[ed.mask.length - 1], last = st.points[st.points.length - 1];
       if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= Math.max(1, st.size / 4)) st.points.push([R(p[0]), R(p[1])]);
@@ -1422,7 +1721,8 @@
     const sel = ed.sel;
     if (!sel) return;
     ed.sel = null;
-    if (sel.kind === "area") { ed.rect = null; ed.poly = []; areaChanged(); }
+    if (sel.kind === "area") { ed.rect = null; ed.poly = []; ed.ref = null; areaChanged(); }
+    else if (sel.kind === "ref") { ed.ref = null; areaChanged(); }
     else if (sel.kind === "region") { ed.region = null; ed.dirty = true; drawTeachOverlay(); renderDrawingList(); }
     else if (sel.kind === "stroke") { ed.mask.splice(sel.i, 1); areaChanged(); }
   }
@@ -1489,6 +1789,10 @@
         [el("span", { class: "kind-dot area-dot" })]));
     } else if (ed.drawing) {
       items.push(el("li", { class: "drawing-item muted", text: "Polygon being drawn: " + ed.drawing.length + " corners" }));
+    }
+    if (ed.ref) {
+      items.push(item("ref", 0, "Reference point at " + Math.round(ed.ref[0]) + ", " + Math.round(ed.ref[1]) + (ed.views.length > 1 ? " (" + viewName(ed.items[ed.cur].view) + ")" : ""),
+        [el("span", { class: "kind-dot ref-dot" })]));
     }
     if (ed.region) {
       items.push(item("region", 0, "Search region " + ed.region.width + " × " + ed.region.height + " at " + ed.region.x + ", " + ed.region.y,
@@ -1631,6 +1935,9 @@
       text: "The detector with the image and the result, the taught patterns, and the history of the last results." },
     { title: "Image", page: "detector", target: () => $("stage"),
       text: "The newest image with the found objects: their outline, the reference point (cross) and the 0° direction (arrow)." },
+    { page: "detector", title: "What the image shows", target: () => [$("btn-filter"), $("btn-names")],
+      text: "Choose a pattern to see only its matches, on the image and in the result table. Names hides or shows the pattern names " +
+        "on the image; the numbers stay. Both change only what you see: the detection and the Data Layer keep every object." },
     { page: "detector", title: "Result", target: () => $("result-h").closest(".card"),
       text: () => "Every found object: its pattern, X and Y of its reference point (pixels, y downwards), its angle (degrees, " +
         "clockwise) and how well it matches (score, 1 = exactly as taught). Click a row to show only that object on the image, " +
@@ -1648,7 +1955,9 @@
     { page: "patterns", title: "Teach a pattern", when: () => can("configure"), target: () => $("btn-new-pattern"),
       text: "Take an image of the part and draw the area around it - a rectangle, a circle or a polygon (rotate it with the " +
         "round handle: its x axis is the part's 0° direction). The mouse wheel zooms into the image. Paint over parts to ignore, " +
-        "choose the color the pattern is shown in, set the angle range and test it before saving." },
+        "choose the color the pattern is shown in, set the angle range and test it before saving. Parts that don't all look the same: " +
+        "+ Example combines several of them (only the edges they share count), + Other view adds another side of the part, which is " +
+        "reported as the same pattern." },
     { title: "History", page: "history", target: () => $("history-h").closest(".card"),
       text: "The last results (kept in RAM). Click a row to show its image on the Detector page, a column title to sort." },
     { title: "Settings", when: () => can("configure"), target: () => $("btn-settings"),
@@ -1674,6 +1983,10 @@
   $("btn-continuous").onclick = toggleContinuous;
   $("btn-live").onclick = () => (liveOn ? stopLive() : startLive());
   $("btn-download").onclick = download;
+  showNames(namesOn);
+  $("btn-names").onclick = toggleNames;
+  $("btn-filter").onclick = () => setFilterMenu($("filter-menu").hidden);
+  $("filter-menu").addEventListener("keydown", (ev) => menuKeys(ev, filterItems(), setFilterMenu, $("btn-filter")));
   $("btn-newest").onclick = () => {
     viewSeq = 0; $("viewing-note").hidden = true; updateDownload();
     if (det && det.last) showResult(det.last);
@@ -1696,7 +2009,7 @@
     areaChanged();
   };
   $("btn-shape").onclick = () => setShapeMenu($("shape-menu").hidden);
-  $("shape-menu").addEventListener("keydown", onShapeMenuKey);
+  $("shape-menu").addEventListener("keydown", (ev) => menuKeys(ev, shapeItems(), setShapeMenu, $("btn-shape")));
   for (const b of shapeItems()) b.onclick = () => {
     setShapeMenu(false);
     $("btn-shape").focus();
@@ -1705,7 +2018,8 @@
   $("p-color").oninput = () => { ed.dirty = true; drawTeachOverlay(); };
   $("btn-zoom-fit").onclick = resetZoom;
   for (const id of ["r-x", "r-y", "r-w", "r-h", "r-a"]) $(id).onchange = rectFromFields;
-  for (const id of ["p-method", "p-polarity", "p-contrast"]) $(id).onchange = () => { ed.dirty = true; ed.testResult = null; schedulePreview(); };
+  $("btn-add-view").onclick = addView;
+  for (const id of ["p-method", "p-polarity", "p-contrast", "p-agreement"]) $(id).onchange = () => { ed.dirty = true; ed.testResult = null; schedulePreview(); };
   for (const id of ["p-name", "p-amin", "p-amax", "p-minscore", "p-maxcount", "p-smin", "p-smax"]) $(id).oninput = () => { ed.dirty = true; };
   $("p-symmetry").onchange = () => { ed.dirty = true; if (ed.preview) schedulePreview(0); };
   $("pattern-form").onsubmit = savePattern;
@@ -1730,7 +2044,7 @@
   new ResizeObserver(placeOverlay).observe($("stage"));
   new ResizeObserver(onTeachStageResize).observe($("teach-stage"));
   // the result table, the pattern library's head: columns, download, upload
-  $("btn-show-all").onclick = () => { objSel = null; renderObjects(); drawOverlay(); };
+  $("btn-show-all").onclick = () => showOnly(null);
   $("btn-export").onclick = exportPatterns;
   $("btn-import").onclick = () => $("import-file").click();
   $("import-file").onchange = importPatterns;
@@ -1742,6 +2056,7 @@
   document.addEventListener("pointerdown", (ev) => {
     if (!$("cols-menu").hidden && !ev.target.closest("#cols-wrap")) setColumnsMenu(false);
     if (!$("shape-menu").hidden && !ev.target.closest("#area-tool")) setShapeMenu(false);
+    if (!$("filter-menu").hidden && !ev.target.closest("#filter-wrap")) setFilterMenu(false);
   });
   fillSymmetryOptions(null);
 

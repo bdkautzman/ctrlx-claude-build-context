@@ -231,7 +231,9 @@ class FastPathTest(unittest.TestCase):
         if model.method == "edge":
             v = matcher.sample(np.ascontiguousarray(fields.unit(lv.level, model.search_contrast)), x + P[:, 0], y + P[:, 1])
             return max(0.0, float((v * D).sum(axis=1).mean()))
-        v = matcher.sample(fields.gray(lv.level), x + P[:, 0], y + P[:, 1]).astype(np.float64)
+        img = fields.gray(lv.level)
+        mean = float(img.mean())                                # what lies outside the image counts as its mean gray
+        v = matcher.sample(img - mean, x + P[:, 0], y + P[:, 1]).astype(np.float64) + mean
         v, t = v - v.mean(), lv.vals - lv.vals.mean()
         return max(0.0, float((v * t).sum() / max(math.sqrt((v * v).sum() * (t * t).sum()), 1e-9)))
 
@@ -348,10 +350,10 @@ class HardDrawingTest(unittest.TestCase):
 
     def test_thin_line_is_found_once_and_with_coarse_levels(self):
         # a tight rectangle (16 px) left one level: every position and angle was searched in the full picture
-        for width in (16, 60):
+        for width, levels in ((16, 2), (60, 3)):           # 16: the third level has 17 points - too few (KNOWN-ISSUES 28)
             area = {"shape": "polygon", "polygon": [[-8, -52], [8, -52], [8, 52], [-8, 52]]}
             p, model = self.teach(316, 300, width, 104, -25, **area)
-            self.assertEqual(model.num_levels, 3, width)
+            self.assertEqual(model.num_levels, levels, width)
             for image in (self.gray, self.dark):
                 found = search(p, model, image)
                 self.assertEqual(len(found), 1, [(f.x, f.y, f.score) for f in found])

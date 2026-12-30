@@ -2,6 +2,52 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 1.0.0 (2026-12-30)
+
+First release, one `.app` for amd64 and arm64. No functional change since 0.6.0.
+
+Tested: the `.app` installed on the X7 (amd64) and the X3 (arm64), all roles, see KNOWN-ISSUES 39.
+
+## 0.6.0 (2026-12-30)
+
+Detector page (every role; detections and the Data Layer keep every object):
+- **Names** shows or hides the pattern names on the image; the numbers stay (they match the result table). Kept in the browser.
+- **All patterns ▾** shows only the matches of one pattern, on the image and in the result table, with the number of matches of
+  each pattern. It stays for the next results, until *All patterns* / **Show all** or the page is loaded again.
+- The result table shows the view in a column of its own (only while a pattern with several views is searched for).
+- Fixed: drawing a new area right after deleting one could show "too few edges" for a moment (KNOWN-ISSUES 37).
+
+## 0.5.2 (2026-12-30)
+
+Patterns with several examples or views whose two ends look almost the same (batteries; KNOWN-ISSUES 33). Patterns with one example
+are not affected.
+- X and Y are the middle of the part. They could jump by up to 20 px, whenever the other end happened to fit better.
+- *Symmetry: Automatic* sees such a part as symmetric (2-fold: angle -90..90°) when the examples can't tell its ends apart. Before,
+  the angle of some parts was turned by 180° by chance. *None* reports the end that fits better, as before.
+- A part that touches another one is not missed or reported beside its place any more. The search of such patterns takes about
+  30-50 % longer.
+
+## 0.5.1 (2026-12-30)
+
+- Fixed: a part whose outline looks almost the same turned by 180° (a USB stick) could be missed at some angles although it would
+  score 0.95 and more, seen with two examples combined (KNOWN-ISSUES 32). Other patterns: same results, same speed.
+
+## 0.5.0 (2026-12-29)
+
+Parts that don't always look the same (KNOWN-ISSUES 29, README "Examples and views"):
+- **Several examples of a pattern are combined**: draw an area around each of them, in one picture or in several. The pattern keeps
+  the edges they share (the outline) and leaves out the rest (a label that is turned, reflections). The teach page shows both.
+  *Gray values* patterns use the mean of the examples.
+- **Several views of a part are one pattern**: e.g. top and bottom. Every part is reported once, under the same name and number, with
+  the same reference point and direction. New Data Layer node `result/view` (number of the view, 1 = the first), `view` and
+  `viewName` in `result/json`, the names of the views in `patterns/list`.
+- **Reference point set by hand** (optional): the point of the part whose X and Y are reported.
+- Fixed: a narrow part in a tight area could be missed, even in its own teach picture (0.4.0; KNOWN-ISSUES 28).
+- Fixed, *Gray values* method (KNOWN-ISSUES 30): long narrow parts were often missed, also in their own picture; a symmetric outline
+  with lettering was treated as symmetric; places half outside the picture scored too high. The search is about twice as fast.
+- Saved patterns, settings and results keep their format. Exported files with several examples (format 2) can't be loaded by older
+  versions, all others can. After going back to an older version such a pattern works with its first example only.
+
 ## 0.4.0 (2026-12-28)
 
 Hatched and narrow parts need no special teaching any more (KNOWN-ISSUES 23-25; edge method, old and new drawing compared):

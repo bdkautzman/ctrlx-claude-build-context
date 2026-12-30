@@ -28,7 +28,9 @@ library of patterns, one or several chosen for a detection; **pixels for now - a
 later**; REAL arrays + JSON on the Data Layer with a PlcCommand; continuous detection, live picture, file upload
 for teaching (no hardware trigger); degrees -180..180, clockwise positive; rotated rectangle + mask brush + search
 region as teach tools; accuracy before speed; optional size range; symmetry detected and overridable; one camera
-now, with the code laid out for more; history in RAM + optional removable medium; **no RAM limit** for this app
+now, with the code laid out for more; parts that vary (2026-12-29): several examples combined into the edges they share and several
+views of one pattern instead of a trained model - a few examples from one picture are enough, and the page shows which edges count;
+history in RAM + optional removable medium; **no RAM limit** for this app
 for now (see "RAM").
 
 ## Web UI
@@ -36,10 +38,12 @@ for now (see "RAM").
 * **Detector** (start page): **Detect** (operate), **Live** picture for setting up (not searched), **Continuous**
   detection, **PNG** download of the newest picture in full size. The picture shows every found object: its area
   (rectangle, circle or polygon) and edges in the pattern's color, the reference point (cross), the direction
-  (arrow) and a label (number, pattern). Next to it the result table (pattern, X, Y, angle, score; scale and
+  (arrow) and a label (number, pattern). Next to it the result table (pattern, view - for patterns with several views -, X, Y, angle, score; scale and
   *mirrored* when they are used) and the times; below the camera card (state, model, address, image size, exposure,
   counters, **Reconnect**). A click on a result row shows only that object on the picture (again, or **Show all**:
-  all of them; with continuous detection the selection follows the same part). The pen next to a pattern's name
+  all of them; with continuous detection the selection follows the same part). Above the picture: **All patterns ▾** shows only
+  the matches of one pattern (picture and table; stays for the next results), **Names** hides the pattern names on the
+  picture (the numbers stay; kept in the browser). Both only change the page, not the detection or the Data Layer. The pen next to a pattern's name
   (configure) opens it in the editor.
 * **Patterns** (the library): thumbnail, name, method, symmetry, angle range, sizes, min. score - the gear at
   the right end of the title row chooses more columns (color, area, polarity, edge contrast, mirrored, max. objects, search region, mask strokes, edge points,
@@ -74,7 +78,9 @@ for now (see "RAM").
      Tips from a difficult drawing (KNOWN-ISSUES 23): **parts that vary** (hand-drawn, tolerances) - a small size range
      (0.85-1.15), for circles that are not quite round also symmetry *none*; look-alikes outside the work area - a search
      region; a plain straight line looks like every other straight edge - a search region and no size range.
-  5. The model appears over the picture (green dots: the edges it matches) with its info (edge points, pyramid
+  5. Parts that don't all look the same: **+ Example** and **+ Other view**, see "Examples and views". *Reference point*
+     (optional): click the point of the part whose X and Y are reported.
+  6. The model appears over the picture (dots in the pattern's color: the edges it matches) with its info (edge points, pyramid
      levels, contrast, symmetry, reference point). **Test** finds it in the teach picture, **Test on new image**
      takes a camera picture and finds it there (**Back to teach image** returns). **Save**.
   Editing a saved pattern brings back its teach picture (stored with it); changing only the search parameters
@@ -85,6 +91,31 @@ for now (see "RAM").
 * Every table sorts by a click on a column title: high → low, low → high, unsorted (texts A → Z first).
 * **Settings** (configure): camera, detection, live picture, continuous interval, images, storage, simulation,
   page colors, anonymous view.
+
+## Examples and views
+
+One pattern can be taught from several areas ("examples"), each drawn with the same tools, in the same picture or in
+pictures of their own (**Camera** / **Upload…** replace the picture of the highlighted example only).
+
+* **+ Example** - the **same view** of the part again (another copy of it, or the same one turned): a battery whose label shows
+  another text, parts with scratches. The examples are laid over each other and combined: the pattern keeps the edges they share.
+  The page shows them in the pattern's color, the edges left out in red. Example numbers: click one to change it; a red ring means
+  that it doesn't match the others and is left out.
+* **+ Other view** - the part **looks different**, e.g. its bottom. A view has its own edges (from one or more examples). All views are the
+  same pattern: a part is reported once, by the view that fits best. `result/view` tells a PLC which one (1 = the first).
+* **All views report the same point and direction.** *Lined up by outline*: the outline of a view is laid over the first view's, also
+  mirrored (a part turned over). Check the orange cross and arrow of each view: they must sit on the same spot of the part. If not:
+  *Lined up as drawn* takes the areas as drawn - draw both the same way round -, or set the reference point in the view itself.
+* *Edges to keep*: *Automatic* (more than half of the examples must have an edge, and more until each example has most of the edges
+  that stay), *On most examples*, *On all examples*.
+
+Tips: 3-4 examples that show the **real variation** are better than many equal ones. A combined pattern knows little more than the
+outline, so other things of the same outline match too: look at the score of wrong places in a test picture and set *min. score* between
+them and the parts. Parts of different **size** are no examples of each other: use *Find other sizes*.
+**Both ends alike** (a battery): when the examples can't tell the ends apart, *Symmetry: Automatic* becomes 2-fold - the angle is -90..90°, X and Y are the
+middle of the part. *None* reports the end that fits better, which can change from picture to picture. When top and bottom are views,
+*Find mirrored parts* is not needed. Every view costs its own search time. At most 16 examples and 6 views. On an
+X3 combining takes 2-11 s after every change (X7: below 1 s): teach on an X7 if you can, then **Download** / **Upload…**.
 
 Roles: *View* (`ctrlx-shape-detector.web.all.r`) sees everything (results, pictures, history, patterns);
 *Operate* (`.web.operate.x`) also detects, runs continuous detection and the live picture, reconnects the camera;
@@ -106,7 +137,7 @@ was good) tells a PLC to correct or drop such a result.
   the found part's rectangle, so a part found exactly as it was taught reports the angle the rectangle was drawn
   with. Symmetric patterns report the smallest equivalent angle: an n-fold pattern within ±180/n (a square
   -45 < a ≤ 45, an equilateral triangle -60 < a ≤ 60); a round pattern always 0.
-* **Reference point** = the center of the pattern's own edges (each piece of edge counted by its length, the
+* **Reference point** = the point set by hand on the teach page, else the center of the pattern's own edges (each piece of edge counted by its length, the
   paper's grid and masked parts left out), fixed on the part: for a symmetric part its center. Rendered parts on
   gridded paper: within 0.36 px of the geometric center; on every detection the same point of the part.
 * Accuracy on rendered test pictures (blur, noise, gridded paper): position ≤ 0.5 px, angle ≤ 0.5°, typically
@@ -138,13 +169,14 @@ was good) tells a PLC to correct or drop such a result.
 | `result/pattern-id` | array-of-int32 (ARRAY OF DINT) | read | pattern number of each object |
 | `result/pattern` | array-of-string | read | pattern name of each object |
 | `result/mirrored` | array-of-bool8 | read | found mirrored |
+| `result/view` | array-of-int32 (ARRAY OF DINT) | read | number of the view each object was found with: 1 = the first (also for patterns with one view), 2 = the second, ... |
 | `result/duration-ms`, `grab-ms`, `detect-ms` | float32 | read | request → result, image acquisition (with the pictures taken again), matching |
 | `result/timestamp` | string | read | time of the picture (ISO 8601) |
 | `result/error` | string | read | error text of the detection, else empty |
-| `result/json` | string (JSON) | read | the whole result in one consistent read: `{sequence, ok, count, objects: [{pattern, name, x, y, angle, score, scale, mirrored}], times, imageRetries, error}` |
+| `result/json` | string (JSON) | read | the whole result in one consistent read: `{sequence, ok, count, objects: [{pattern, name, x, y, angle, score, scale, mirrored, view, viewName}], times, imageRetries, error}` |
 | `camera/state`, `model`, `address`, `error` | string | read | camera state (`connected`, `connecting`, `disconnected`, `error`) |
 | `camera/frames`, `failures`, `resent-packets`, `missing-packets` | uint32 | read | camera counters; `failures` counts every lost picture, also one that was taken again |
-| `patterns/list` | string (JSON) | read | the library: `[{id, name, method, symmetry}]` |
+| `patterns/list` | string (JSON) | read | the library: `[{id, name, method, symmetry}]`, for a pattern with several views also `views` (their names) |
 | `status/state`, `status/version`, `status/heartbeat` | | read | as in every app of this kit |
 | `settings/active` | string (JSON) | read (configure) | the active settings |
 
@@ -283,7 +315,8 @@ dynamically and can be replaced; their sources are available through the **writt
 
 ## Files
 
-`src/app/`: `matcher.py` (teaching and finding: pyramid, FFT search, refinement, symmetry), `patterns.py` (pattern
+`src/app/`: `matcher.py` (teaching and finding one model: pyramid, FFT search, refinement, symmetry), `views.py` (several
+examples combined into one model, several views of one part), `patterns.py` (pattern
 library in app data, parameter checks, teach pictures in RAM), `detector.py` (camera thread, queue, modes, history,
 Data Layer publishing), `camera.py` (Aravis), `imaging.py` (OpenCV), `simulator.py` (generated scenes),
 `storage.py` (medium), `datalayer_nodes.py`, `web_server.py` (routes, teach preview/test), `settings_rules.py`.
