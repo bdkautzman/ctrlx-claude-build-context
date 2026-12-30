@@ -8,7 +8,7 @@
 .page { padding: 16px 20px 32px; }
 
 /* ---- detector: layout -------------------------------------------------------- */
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 16px; align-items: start; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, clamp(400px, 34vw, 460px)); gap: 16px; align-items: start; }
 .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 @media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 
@@ -20,6 +20,14 @@
 .viewing-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -2px 0 8px;
   padding: 5px 10px; border-radius: 4px; background: color-mix(in srgb, var(--warn) 8%, var(--card));
   border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--card)); color: var(--text); font-size: 13px; }
+/* what is drawn on the image: the pattern filter (highlighted while it hides something) */
+.btn-filter .ic-caret { width: 12px; height: 12px; margin: 0 -3px 0 -2px; }
+.btn-filter[aria-expanded="true"] { background: var(--hover); }
+.btn-filter.on { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: var(--accent); color: var(--accent); }
+.filter-label, .pick-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#filter-menu { left: 0; right: auto; max-height: 60vh; overflow-y: auto; }   /* narrow: the button is at the left edge */
+#filter-menu .swatch { margin-right: 0; flex: none; }
+#filter-menu .pick-count { margin-left: auto; padding-left: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* no image yet: as large as the camera's image will be (--img-ratio from the camera, app.js) */
 .stage.empty::before { content: ""; width: 100%; aspect-ratio: var(--img-ratio, 4 / 3); max-height: 70vh; }
 .stage { position: relative; background: var(--stage); border-radius: 4px; min-height: 240px; display: grid; place-items: center;
@@ -44,7 +52,7 @@
 .objects td.num, .objects th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
 .objects .pat-cell { white-space: nowrap; }
-.objects .view-line { padding-left: 15px; }
+.objects .view-cell { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* the whole name: its title */
 /* the edit pen next to a pattern's name (configure role): opens it in the editor */
 .objects .pen { width: 22px; height: 22px; border-radius: 4px; margin: -4px 0 -4px 4px; vertical-align: middle; color: var(--muted); }
 .objects .pen .ic { width: 14px; height: 14px; }
@@ -100,10 +108,11 @@
 #tool-rect[aria-pressed="true"] + .btn-caret { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: var(--accent); color: var(--accent); }
 #tool-rect[aria-pressed="true"] + .btn-caret:hover, #tool-rect[aria-pressed="true"] + .btn-caret[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 24%, var(--card)); }
 .shape-menu { left: 0; right: auto; min-width: 140px; }
-.shape-menu [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 4px;
+/* a menu with one choice (shape of the area, pattern shown on the image) */
+.pick-menu [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 4px;
   background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; white-space: nowrap; }
-.shape-menu [role="menuitemradio"]:hover, .shape-menu [role="menuitemradio"]:focus-visible { background: var(--hover); outline: none; }
-.shape-menu [aria-checked="true"], .shape-menu [aria-checked="true"] .ic { color: var(--accent); }
+.pick-menu [role="menuitemradio"]:hover, .pick-menu [role="menuitemradio"]:focus-visible { background: var(--hover); outline: none; }
+.pick-menu [aria-checked="true"], .pick-menu [aria-checked="true"] .ic { color: var(--accent); }
 /* the examples of a pattern: a row per view, its examples as numbered chips */
 .examples { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
 #example-rows { display: flex; flex-direction: column; gap: 6px; }

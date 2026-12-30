@@ -38,10 +38,12 @@ for now (see "RAM").
 * **Detector** (start page): **Detect** (operate), **Live** picture for setting up (not searched), **Continuous**
   detection, **PNG** download of the newest picture in full size. The picture shows every found object: its area
   (rectangle, circle or polygon) and edges in the pattern's color, the reference point (cross), the direction
-  (arrow) and a label (number, pattern). Next to it the result table (pattern, X, Y, angle, score; scale and
+  (arrow) and a label (number, pattern). Next to it the result table (pattern, view - for patterns with several views -, X, Y, angle, score; scale and
   *mirrored* when they are used) and the times; below the camera card (state, model, address, image size, exposure,
   counters, **Reconnect**). A click on a result row shows only that object on the picture (again, or **Show all**:
-  all of them; with continuous detection the selection follows the same part). The pen next to a pattern's name
+  all of them; with continuous detection the selection follows the same part). Above the picture: **All patterns ▾** shows only
+  the matches of one pattern (picture and table; stays for the next results), **Names** hides the pattern names on the
+  picture (the numbers stay; kept in the browser). Both only change the page, not the detection or the Data Layer. The pen next to a pattern's name
   (configure) opens it in the editor.
 * **Patterns** (the library): thumbnail, name, method, symmetry, angle range, sizes, min. score - the gear at
   the right end of the title row chooses more columns (color, area, polarity, edge contrast, mirrored, max. objects, search region, mask strokes, edge points,

@@ -58,6 +58,7 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 34 | Version 0.5.2 with the live camera on the X7, smoke test on the X3 (2026-12-30) | OK | see 34 |
 | 35 | The camera picture on the X7 drifts after switching the camera on: 15 px upwards in 28 min, slowing down | open, not the app: camera or mount | see 35 |
 | 36 | A nearly square pattern with *Find mirrored parts* finds a poor mirrored fit (0.79) instead of the good one (0.96) in half of the pictures (0.4.0 - 0.5.2, the user's Cardboard_Test) | open, setting | *Find mirrored parts* off: 60 of 60 good, see 36 |
+| 37 | Drawing right after deleting an area: "too few edges" for a moment | fixed in 0.6.0 (2026-12-30) | the preview waits for the end of the drag, see 37 |
 
 ## Details
 
@@ -572,7 +573,7 @@ temporary pattern of two views as in 31: OK. Motion of the X3 was in "Configurat
 Same parts, same places on the table: 9.6 px further up between two pictures on 2026-12-29. On 2026-12-30 (camera connected at about 08:04), against 08:06: 11.1 px at 08:18,
 15.4 px at 08:34 - 0.9, then 0.3, at 08:38 still 0.2 px per minute. All parts of the picture move alike, X hardly (1.3 px): the camera or its mount moves, not a part and not
 the detection. That it slows down fits warming up; not proven, a sagging joint is possible too. A PLC gets positions that are off by the drift. To do: check the mount,
-measure again after an hour or two; a fixed mark in the picture taught as a pattern would show (and could correct) it.
+measure again (13:53 -> 14:35 the same day: only 0.2-0.8 px up, about 0.02 px per minute - it settles, as with warming up); a fixed mark in the picture taught as a pattern would show (and could correct) it.
 
 ### 36. Mirrored fits of a nearly square pattern (found 2026-12-30, present since at least 0.4.0)
 
@@ -580,8 +581,23 @@ Cardboard_Test (user's pattern: hand-cut square, mirrored on, size 0.8-1.2): in 
 with 0.78-0.8 instead of 0.96. Eight look-alike directions (4 turns x mirrored) compete for three places per part on the coarse level (`HYPS_PER_PEAK`).
 Mirrored off: 60 of 60 good; size range off as well: also no false find on the stick (0.70), 33 instead of 157 ms. Open: more places for such patterns.
 
+### 37. Preview of a half-drawn area (all versions up to 0.5.2, found 2026-12-30)
+
+Deleting an area plans a preview 350 ms later. When the next area was being dragged by then, the half-drawn one was taught: "too few edges" for a moment (HTTP 400
+on `teach/preview`), gone when the mouse button was released. Seen as a now and then failing `ui_check.py`. Now the preview waits until the drag ends (`runPreview` in
+`www/app.js`); `ui_scenario.shapes` stops half-way in a drag on purpose (fails with 0.5.2).
+
+### 38. Version 0.6.0 on the X7 and the X3 (2026-12-30)
+
+Names button, filter for one pattern, View column (user's note), wider result card. Installed on both, state "running", patterns before and after the update identical (export compared).
+X7 with the live camera and the user's three ferrule patterns (17 objects, 214 ms): image and table show the same 6 / 5 / 6 objects per pattern as the menu counts; names off leaves the
+numbers. X3 (simulated camera): 5 / 0 / 0, the same. `ui_check --device`: X7 kit-view OK, X3 admin OK. RSS X7 108 MB, X3 91 MB. No warnings in the Logbook.
+The X7 result from before the update had 18 objects: the 18th was a Small_Ferrule with 0.7514 at a min. score of 0.75; the other 17 are found in 8 of 8 pictures. The detection
+code is the same as in 0.5.2.
+
 ## Not tested yet
 
+* **0.6.0** (38): the *View* column with a real pattern of several views on a device (only on the build VM so far).
 * **0.5.2** (28-34): a saved pattern with several views through *Detect* with the live camera (only with the simulated camera, X3); top and bottom of other
   parts; gray-value patterns and a reference point set by hand on a device; `result/view` read by a real PLC program.
 * **0.4.0** (27): two real parts close together (only rendered, 26).

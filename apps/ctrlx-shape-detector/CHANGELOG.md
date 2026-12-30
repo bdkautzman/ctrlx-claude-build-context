@@ -2,6 +2,15 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 0.6.0 (2026-12-30)
+
+Detector page (every role; detections and the Data Layer keep every object):
+- **Names** shows or hides the pattern names on the image; the numbers stay (they match the result table). Kept in the browser.
+- **All patterns ▾** shows only the matches of one pattern, on the image and in the result table, with the number of matches of
+  each pattern. It stays for the next results, until *All patterns* / **Show all** or the page is loaded again.
+- The result table shows the view in a column of its own (only while a pattern with several views is searched for).
+- Fixed: drawing a new area right after deleting one could show "too few edges" for a moment (KNOWN-ISSUES 37).
+
 ## 0.5.2 (2026-12-30)
 
 Patterns with several examples or views whose two ends look almost the same (batteries; KNOWN-ISSUES 33). Patterns with one example

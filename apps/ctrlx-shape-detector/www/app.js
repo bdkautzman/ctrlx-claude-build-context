@@ -64,7 +64,8 @@
   const numbered = (objects) => objects.map((o, i) => ({ o, n: i + 1 }));
   // a pattern with several views: the outline and box of the view an object was found with
   const taughtOf = (taught, view) => (taught && taught.views && taught.views[(view || 1) - 1]) || taught;
-  function drawObjects(ov, items, pat, scale, withNumbers) {
+  // withNumbers: "1 Name" (a result), else "Name 0.98" (a test); withNames false: only the number
+  function drawObjects(ov, items, pat, scale, withNumbers, withNames = true) {
     items.forEach(({ o, n }) => {
       const found = pat(o);
       const p = found && Object.assign({}, found, { taught: taughtOf(found.taught, o.view) });
@@ -86,7 +87,8 @@
       const back = (da) => [tip[0] - hs * Math.cos(a + da), tip[1] - hs * Math.sin(a + da)];
       const [b1, b2] = [back(0.5), back(-0.5)];
       g.append(svg("path", { class: "obj-arrow", d: `M${o.x} ${o.y}L${tip[0]} ${tip[1]}M${b1[0]} ${b1[1]}L${tip[0]} ${tip[1]}L${b2[0]} ${b2[1]}` }));
-      const label = (withNumbers ? n + " " : "") + [o.name || (p && p.name), o.viewName].filter(Boolean).join(" · ") + (withNumbers ? "" : " " + fix(o.score, 3));
+      const name = [o.name || (p && p.name), o.viewName].filter(Boolean).join(" · ");
+      const label = !withNumbers ? name + " " + fix(o.score, 3) : withNames ? n + " " + name : String(n);
       const fs = 12 * scale, pad = 3 * scale;
       const tw = label.length * fs * 0.6 + 2 * pad;
       const tx = o.x + 8 * scale, ty = o.y + 8 * scale;
@@ -146,8 +148,8 @@
     $("patterns-tab-count").textContent = String(lib.patterns.length);
     $("patterns-tab-count").hidden = !lib.patterns.length;
     renderLibrary();
+    renderObjects();                                 // colors, edit buttons, the pattern filter
     drawOverlay();
-    if (curResult) renderObjects();                  // colors, edit buttons
   }
   const selectedIds = () => (library.selected && library.selected.length ? library.selected : library.patterns.map((p) => p.id));
 
@@ -449,7 +451,79 @@
     const scale = shown.width / Math.max(1, $("img").clientWidth);      // image pixels per screen pixel
     let items = numbered(shown.result.objects);
     if (objSel && objSel.sequence === shown.result.sequence) items = items.filter((it) => it.n === objSel.n);
-    drawObjects(ov, items, (o) => byId.get(o.pattern), scale, true);
+    else if (onlyPattern !== null) items = items.filter((it) => it.o.pattern === onlyPattern);
+    drawObjects(ov, items, (o) => byId.get(o.pattern), scale, true, namesOn);
+  }
+
+  // ---- what is shown: the names on the image (kept in this browser), the matches of one pattern (image and table,
+  // until the page is loaded again). Only the page: detections and the Data Layer always have every object ----------
+  const NAMES_KEY = location.pathname.split("/").filter(Boolean)[0] + ".imageNames";
+  let namesOn = true;
+  try { namesOn = localStorage.getItem(NAMES_KEY) !== "off"; } catch (e) { /* storage blocked */ }
+  function showNames(on) {
+    namesOn = on;
+    setPressed($("btn-names"), on);
+    $("btn-names").title = (on ? "Hide" : "Show") + " the pattern names on the image (the numbers stay)";
+    drawOverlay();
+  }
+  function toggleNames() {
+    showNames(!namesOn);
+    try { localStorage.setItem(NAMES_KEY, namesOn ? "on" : "off"); } catch (e) { /* storage blocked */ }
+  }
+
+  let onlyPattern = null;         // number of the pattern whose matches are shown, null = all
+  // the patterns to choose from: those the shown result was searched for (no result yet: the next one's)
+  function filterOptions() {
+    const r = curResult;
+    const nameOf = (id) => (byId.has(id) ? byId.get(id).name : "Pattern " + id);
+    const opts = r && r.patterns && r.patterns.length ? r.patterns.map((p) => ({ id: p.pattern, name: p.name || nameOf(p.pattern) }))
+      : selectedIds().filter((id) => byId.has(id)).map((id) => ({ id, name: nameOf(id) }));
+    if (onlyPattern !== null && !opts.some((o) => o.id === onlyPattern)) {
+      if (byId.has(onlyPattern)) opts.push({ id: onlyPattern, name: nameOf(onlyPattern) });
+      else onlyPattern = null;                       // deleted meanwhile
+    }
+    for (const o of opts) o.count = r ? r.objects.filter((q) => q.pattern === o.id).length : null;
+    return opts;
+  }
+  const filterItems = () => [...$("filter-menu").querySelectorAll("[role=menuitemradio]")];
+  function renderFilter() {
+    const opts = filterOptions();
+    const chosen = opts.find((o) => o.id === onlyPattern);
+    $("filter-label").textContent = chosen ? chosen.name : "All patterns";
+    $("btn-filter").classList.toggle("on", Boolean(chosen));
+    $("btn-filter").disabled = !opts.length;
+    if (!opts.length) setFilterMenu(false);
+    const all = [{ id: null, name: "All patterns", count: curResult ? curResult.objects.length : null }, ...opts];
+    const items = filterItems();
+    const key = JSON.stringify(all.map((o) => [o.id, o.name, o.id === null ? "" : colorOf(o.id)]));
+    const same = $("filter-menu").dataset.key === key;    // only new counts: keep the buttons (open menu, continuous detection)
+    const buttons = same ? items : all.map((o) => {
+      const b = el("button", { type: "button", role: "menuitemradio" },
+        ...(o.id === null ? [] : [el("span", { class: "swatch", style: "background:" + colorOf(o.id) })]),
+        el("span", { class: "pick-name", text: o.name }), el("span", { class: "pick-count" }));
+      b.onclick = () => { setFilterMenu(false); $("btn-filter").focus(); showOnly(o.id); };
+      return b;
+    });
+    all.forEach((o, i) => {
+      buttons[i].setAttribute("aria-checked", String(o.id === onlyPattern));
+      buttons[i].querySelector(".pick-count").textContent = o.count === null ? "" : String(o.count);
+    });
+    if (same) return;
+    const at = items.indexOf(document.activeElement);
+    $("filter-menu").replaceChildren(...buttons);
+    $("filter-menu").dataset.key = key;
+    if (at >= 0) buttons[Math.min(at, buttons.length - 1)].focus();
+  }
+  function setFilterMenu(open) {
+    $("filter-menu").hidden = !open;
+    $("btn-filter").setAttribute("aria-expanded", String(open));
+    if (open) (filterItems().find((b) => b.getAttribute("aria-checked") === "true") || filterItems()[0]).focus();
+  }
+  function showOnly(id) {
+    onlyPattern = id;
+    objSel = null;
+    renderObjects();
+    drawOverlay();
   }
 
   // ---- the result table: sorted by a click on a column title, a click on a row shows only that object ----------
@@ -482,19 +556,34 @@
     if (tabs) tabs.show("patterns"); else location.hash = "#patterns";
     openEditor(pid);
   }
+  // the View column: only while a pattern with several views is searched for (and not filtered out) - not depending on
+  // what was found, so the columns stay as they are from result to result
+  function hasViews(r, listed) {
+    const several = (id) => { const p = byId.get(id); return Boolean(p && p.views && p.views.length > 1); };
+    return listed.some((o) => o.viewName) || Boolean(r && (r.patterns || []).some((p) =>
+      (onlyPattern === null || p.pattern === onlyPattern) && several(p.pattern)));
+  }
   function renderObjects() {
     const r = curResult;
     const body = $("objects-body");
     const sel = objSel && r && objSel.sequence === r.sequence ? objSel.n : 0;
-    $("sel-note").hidden = !sel;
+    renderFilter();
+    const only = onlyPattern !== null;
+    const listed = (r ? r.objects : []).map((o, i) => Object.assign({}, o, { i: i + 1 })).filter((o) => !only || o.pattern === onlyPattern);
+    $("sel-note").hidden = !sel && !(only && r && r.objects.length);
     if (sel) $("sel-text").textContent = "Only object " + sel + " (" + r.objects[sel - 1].name + ") on the image.";
-    if (!r || !r.objects.length) {
+    else if (only && r) $("sel-text").textContent = "Only " + $("filter-label").textContent + ": " + listed.length + " of " + r.objects.length + " objects.";
+    const views = hasViews(r, listed);
+    $("th-view").hidden = !views;
+    if (!views && resSort.key === "viewName") resSort.key = null;
+    if (!listed.length) {
       resTable.show();
-      body.replaceChildren(el("tr", {}, el("td", { colspan: "6", class: "muted", text: !r ? "No result yet." : r.error ? "No detection." : "No object found." })));
+      body.replaceChildren(el("tr", {}, el("td", { colspan: views ? "7" : "6", class: "muted", text: !r ? "No result yet." : r.error ? "No detection."
+        : only && r.objects.length ? "None of this pattern found." : "No object found." })));
       return;
     }
     const conf = can("configure");
-    const rows = resTable.rows(r.objects.map((o, i) => Object.assign({}, o, { i: i + 1 })), (a, b) => a.i - b.i);
+    const rows = resTable.rows(listed, (a, b) => a.i - b.i);
     body.replaceChildren(...rows.map((o) => {
       const name = el("td", { class: "pat-cell" }, el("span", { class: "swatch", style: "background:" + colorOf(o.pattern) }),
         document.createTextNode(o.name + (o.mirrored ? " (mirrored)" : "") + (o.scale && Math.abs(o.scale - 1) > 1e-6 ? " ×" + fix(o.scale, 3) : "")));
@@ -505,10 +594,10 @@
         pen.onkeydown = (ev) => ev.stopPropagation();
         name.append(pen);
       }
-      if (o.viewName) name.append(el("div", { class: "muted small view-line", text: o.viewName }));
       const tr = el("tr", { tabindex: "0", class: "clickable" + (o.i === sel ? " selected" : ""), "aria-selected": String(o.i === sel),
-        title: o.i === sel ? "Click again to show all objects" : "Show only this object on the image" },
+        title: o.i !== sel ? "Show only this object on the image" : only ? "Click again to show all of this pattern" : "Click again to show all objects" },
         el("td", { class: "num", text: String(o.i) }), name,
+        ...(views ? [el("td", { class: "view-cell", text: o.viewName || "–", ...(o.viewName ? { title: o.viewName } : {}) })] : []),
         el("td", { class: "num", text: fix(o.x, 2) }), el("td", { class: "num", text: fix(o.y, 2) }),
         el("td", { class: "num", text: fix(o.angle, 2) + "°" }), el("td", { class: "num", text: fix(o.score, 3) }));
       tr.onclick = () => selectObject(o.i);
@@ -923,6 +1012,7 @@
     previewTimer = setTimeout(runPreview, delay === undefined ? 350 : delay);
   }
   async function runPreview() {
+    if (ed.drag && ed.drag.kind !== "pan") { previewTimer = setTimeout(runPreview, 150); return; }   // not of a half-drawn area
     const items = drawnItems();
     const seq = ++ed.previewSeq;                                    // an answer still on its way is out of date
     if (!items.length) { ed.previewError = null; $("pattern-state").textContent = ""; renderExamples(); renderModelInfo(); drawTeachOverlay(); return; }
@@ -1086,17 +1176,17 @@
     $("btn-shape").setAttribute("aria-expanded", String(open));
     if (open) (shapeItems().find((b) => b.dataset.shape === ed.shape) || shapeItems()[0]).focus();
   }
-  function onShapeMenuKey(ev) {
-    const items = shapeItems();
+  // keys of a menu with one choice: arrows, Esc back to its button, Tab closes it
+  function menuKeys(ev, items, setOpen, btn) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
     if (step) {
       ev.preventDefault();
       items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
     } else if (ev.key === "Escape") {
       ev.stopPropagation();
-      setShapeMenu(false);
-      $("btn-shape").focus();
-    } else if (ev.key === "Tab") setShapeMenu(false);
+      setOpen(false);
+      btn.focus();
+    } else if (ev.key === "Tab") setOpen(false);
   }
   // another shape keeps the area where it is: circle = the square over the rectangle's longer side, polygon = five
   // corners in the same rectangle (then moved one by one)
@@ -1845,6 +1935,9 @@
       text: "The detector with the image and the result, the taught patterns, and the history of the last results." },
     { title: "Image", page: "detector", target: () => $("stage"),
       text: "The newest image with the found objects: their outline, the reference point (cross) and the 0° direction (arrow)." },
+    { page: "detector", title: "What the image shows", target: () => [$("btn-filter"), $("btn-names")],
+      text: "Choose a pattern to see only its matches, on the image and in the result table. Names hides or shows the pattern names " +
+        "on the image; the numbers stay. Both change only what you see: the detection and the Data Layer keep every object." },
     { page: "detector", title: "Result", target: () => $("result-h").closest(".card"),
       text: () => "Every found object: its pattern, X and Y of its reference point (pixels, y downwards), its angle (degrees, " +
         "clockwise) and how well it matches (score, 1 = exactly as taught). Click a row to show only that object on the image, " +
@@ -1890,6 +1983,10 @@
   $("btn-continuous").onclick = toggleContinuous;
   $("btn-live").onclick = () => (liveOn ? stopLive() : startLive());
   $("btn-download").onclick = download;
+  showNames(namesOn);
+  $("btn-names").onclick = toggleNames;
+  $("btn-filter").onclick = () => setFilterMenu($("filter-menu").hidden);
+  $("filter-menu").addEventListener("keydown", (ev) => menuKeys(ev, filterItems(), setFilterMenu, $("btn-filter")));
   $("btn-newest").onclick = () => {
     viewSeq = 0; $("viewing-note").hidden = true; updateDownload();
     if (det && det.last) showResult(det.last);
@@ -1912,7 +2009,7 @@
     areaChanged();
   };
   $("btn-shape").onclick = () => setShapeMenu($("shape-menu").hidden);
-  $("shape-menu").addEventListener("keydown", onShapeMenuKey);
+  $("shape-menu").addEventListener("keydown", (ev) => menuKeys(ev, shapeItems(), setShapeMenu, $("btn-shape")));
   for (const b of shapeItems()) b.onclick = () => {
     setShapeMenu(false);
     $("btn-shape").focus();
@@ -1947,7 +2044,7 @@
   new ResizeObserver(placeOverlay).observe($("stage"));
   new ResizeObserver(onTeachStageResize).observe($("teach-stage"));
   // the result table, the pattern library's head: columns, download, upload
-  $("btn-show-all").onclick = () => { objSel = null; renderObjects(); drawOverlay(); };
+  $("btn-show-all").onclick = () => showOnly(null);
   $("btn-export").onclick = exportPatterns;
   $("btn-import").onclick = () => $("import-file").click();
   $("import-file").onchange = importPatterns;
@@ -1959,6 +2056,7 @@
   document.addEventListener("pointerdown", (ev) => {
     if (!$("cols-menu").hidden && !ev.target.closest("#cols-wrap")) setColumnsMenu(false);
     if (!$("shape-menu").hidden && !ev.target.closest("#area-tool")) setShapeMenu(false);
+    if (!$("filter-menu").hidden && !ev.target.closest("#filter-wrap")) setFilterMenu(false);
   });
   fillSymmetryOptions(null);
 

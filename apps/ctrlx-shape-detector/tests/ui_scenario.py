@@ -64,6 +64,15 @@ def upload_teach(ui, path):
         return json.loads(res.read())
 
 
+def camera_image(ui, path):
+    """What the simulated camera sees from now on."""
+    images = os.path.join(ui.app.tmp, ".dev", "solutions", "activeConfiguration", SNAP, "test-images")
+    os.makedirs(images, exist_ok=True)
+    for name in os.listdir(images):
+        os.remove(os.path.join(images, name))
+    shutil.copy(path, images)
+
+
 def prepare(ui):
     if not ui.local:
         return
@@ -73,9 +82,7 @@ def prepare(ui):
     s["continuous"]["intervalMs"] = 300
     s["live"]["intervalMs"] = 200
     ui.api("PUT", "/settings", s, as_admin=True)
-    images = os.path.join(ui.app.tmp, ".dev", "solutions", "activeConfiguration", SNAP, "test-images")
-    os.makedirs(images, exist_ok=True)
-    shutil.copy(SCENE_B, images)
+    camera_image(ui, SCENE_B)
     if ui.role in ("reader", "operator"):    # they can't teach: the patterns come through the API
         teach = upload_teach(ui, SCENE_A)
         for name, rect in (("Square", SQUARE), ("Triangle", TRIANGLE)):
@@ -93,7 +100,7 @@ def wait_seq_above(page, n, timeout=60000):
                            timeout=timeout)
 
 
-def drag(page, locator, points, steps=8):
+def drag(page, locator, points, steps=8, pause=0):
     """Mouse drag over an image overlay; points in image pixels (the overlay's viewBox: -0.5 -0.5 W H). Waits until
     the overlay stands still first (the editor scrolls into view smoothly)."""
     box = locator.bounding_box()
@@ -111,6 +118,7 @@ def drag(page, locator, points, steps=8):
     page.mouse.down()
     for p in points[1:]:
         page.mouse.move(*screen(p), steps=steps)
+        page.wait_for_timeout(pause)
     page.mouse.up()
 
 
@@ -139,6 +147,7 @@ def run(ui):
         page.locator("#r-seq", has_text="#1").wait_for()
         page.locator("#overlay g.obj").nth(2).wait_for()
         assert page.locator("#objects-body tr").count() == 3
+        shown_on_image(ui)                                  # what the image shows is every user's own choice
         page.click("#tabs a[href='#patterns']")
         page.locator("#library-body tr", has_text="Triangle").wait_for()
         assert page.locator("#btn-new-pattern").is_hidden(), "teaching is for the configure role"
@@ -279,6 +288,7 @@ def run(ui):
     assert len(tri) == 1 and abs(tri[0]["x"] - 180) < 1 and abs(tri[0]["angle"] + 45) < 0.5, tri
     assert page.locator("#overlay g.obj[style*='#ff00ff']").count() == 1, "the triangle in its own color"
     ui.shot("detect")
+    shown_on_image(ui)
     result_table(ui)
 
     # ---- history: its own page; a click on an older result shows it on the Detector page, then back to the newest
@@ -286,7 +296,7 @@ def run(ui):
     page.locator("#history-body tr").nth(2).wait_for()
     page.locator("#history-body img.thumb[src]").nth(1).wait_for()
     ui.shot("history")
-    page.locator("#history-body tr").nth(1).click()
+    page.locator("#history-body tr", has_text="Square ×2").filter(has_not_text="Triangle").first.click()   # the one with two squares
     page.locator('[data-page="detector"]:not([hidden])').wait_for()
     page.locator("#viewing-note:not([hidden])").wait_for()
     assert page.locator("#btn-download").is_disabled(), "PNG only for the newest result"
@@ -421,7 +431,8 @@ def shapes(ui):
     page.keyboard.press("Delete")
     poly.wait_for(state="detached")
     choose_shape(page, "Circle")
-    drag(page, ov, [(150, 140), (210, 140)])                       # from the center: radius 60
+    # from the center: radius 60; stopped half-way (no edge inside yet): the preview due after Delete waits for the end
+    drag(page, ov, [(150, 140), (165, 140), (210, 140)], pause=500)
     page.locator("#teach-overlay ellipse.teach-rect").wait_for()
     assert [round(float(page.input_value(i))) for i in ("#r-w", "#r-h")] == [120, 120]
     page.locator("#model-info", has_text="4-fold").wait_for()
@@ -501,9 +512,36 @@ def examples(ui):
     page.click("#btn-editor-close")
     page.click("#confirm-ok")
     page.locator("#editor").wait_for(state="hidden")
+    view_column(ui)
     row.get_by_role("button", name="Delete Stick").click()
     page.click("#confirm-ok")
     row.wait_for(state="detached")
+
+
+def view_column(ui):
+    """The result table: a column of its own for the view (user's note 2026-12-30), only while a pattern with views is listed."""
+    page = ui.page
+    camera_image(ui, PARTS)
+    page.click("#tabs a[href='#detector']")
+    assert page.locator("#th-view").is_hidden(), "no pattern with views in this result"
+    before = seq(page)
+    page.click("#btn-detect")
+    wait_seq_above(page, before)
+    rows = page.locator("#objects-body tr", has_text="Stick")
+    page.locator("#th-view:not([hidden])").wait_for()
+    assert sorted(rows.locator("td.view-cell").all_text_contents()) == ["Back", "Front", "Front"]
+    assert set(rows.locator("td.pat-cell").all_text_contents()) == {"Stick"}
+    wrap = page.locator(".objects").evaluate("(t) => [t.parentNode.scrollWidth, t.parentNode.clientWidth]")
+    assert page.viewport_size["width"] < 1300 or wrap[0] <= wrap[1], ("the table doesn't fit", wrap)
+    page.click("#th-view")
+    assert rows.locator("td.view-cell").all_text_contents() == ["Back", "Front", "Front"]
+    ui.shot("views")
+    for name, shown in (("Square", False), ("Stick", True), ("All patterns", True)):
+        page.click("#btn-filter")
+        page.locator("#filter-menu [role=menuitemradio]", has_text=name).click()
+        assert page.locator("#th-view").is_visible() == shown, name
+    camera_image(ui, SCENE_B)
+    page.click("#tabs a[href='#patterns']")
 
 
 def pattern_table(ui):
@@ -531,6 +569,64 @@ def pattern_table(ui):
     assert names() == ["Triangle", "Square"], names()
     page.click("table.library th[data-sort=name]")                 # unsorted: by number
     assert names() == ["Square", "Triangle"], names()
+
+
+def shown_on_image(ui):
+    """2 squares + 1 triangle: the names on the image off and on (kept in this browser); only the triangle, only the
+    squares (also after a new detection and with one object selected), all again."""
+    page = ui.page
+    objs, rows = page.locator("#overlay g.obj"), page.locator("#objects-body tr")
+    tags = lambda: page.locator("#overlay .obj-text").all_text_contents()   # noqa: E731
+    named = tags()
+    assert len(named) == 3 and all(t.split(" ")[1] in ("Square", "Triangle") for t in named), named
+    page.click("#btn-names")
+    assert page.get_attribute("#btn-names", "aria-pressed") == "false" and tags() == ["1", "2", "3"], tags()
+    assert page.evaluate("Object.keys(localStorage).filter((k) => k.endsWith('.imageNames')).map((k) => localStorage[k])") == ["off"]
+    ui.shot("names-off")
+    page.click("#btn-names")
+    assert tags() == named, tags()
+
+    def choose(name):
+        page.click("#btn-filter")
+        page.locator("#filter-menu [role=menuitemradio]", has_text=name).click()
+        page.locator("#filter-menu").wait_for(state="hidden")
+        assert page.locator("#filter-label").text_content() == name
+    page.click("#btn-filter")
+    items = page.locator("#filter-menu [role=menuitemradio]")
+    texts = [[items.nth(i).locator(c).text_content() for c in (".pick-name", ".pick-count")] for i in range(items.count())]
+    assert texts == [["All patterns", "3"], ["Square", "2"], ["Triangle", "1"]], texts
+    ui.shot("filter-menu")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")                                   # by keyboard: the triangle
+    page.locator("#sel-note", has_text="Only Triangle: 1 of 3 objects.").wait_for()
+    assert objs.count() == rows.count() == 1 and tags() == [t for t in named if "Triangle" in t], tags()
+    choose("Square")
+    page.locator("#sel-note", has_text="Only Square: 2 of 3 objects.").wait_for()
+    assert objs.count() == rows.count() == 2
+    ui.shot("filter-square")
+    if page.locator("#btn-detect").is_visible():                   # a new result keeps the choice
+        before = seq(page)
+        page.click("#btn-detect")
+        wait_seq_above(page, before)
+        page.wait_for_function("document.getElementById('btn-detect').disabled === false")
+        assert objs.count() == rows.count() == 2 and page.locator("#result-badge").text_content() == "3 OBJECTS"
+    rows.nth(0).click()                                            # one of them, then both again
+    assert objs.count() == 1 and rows.count() == 2
+    page.locator("#sel-note", has_text="Only object").wait_for()
+    rows.nth(0).click()
+    assert objs.count() == 2
+    page.click("#btn-show-all")
+    page.locator("#sel-note").wait_for(state="hidden")
+    assert objs.count() == rows.count() == 3 and page.locator("#filter-label").text_content() == "All patterns"
+    size = page.viewport_size
+    for width in (390, 700, size["width"]):                        # the open menu is never cut off
+        page.set_viewport_size({"width": width, "height": size["height"]})
+        page.click("#btn-filter")
+        box = page.locator("#filter-menu").bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width, (width, box)
+        page.keyboard.press("Escape")
+        page.locator("#filter-menu").wait_for(state="hidden")
 
 
 def result_table(ui):
