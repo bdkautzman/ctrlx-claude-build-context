@@ -59,6 +59,9 @@ several sizes drawn on it. The camera was taken out of `ctrlx-barcode-reader`'s 
 | 35 | The camera picture on the X7 drifts after switching the camera on: 15 px upwards in 28 min, slowing down | open, not the app: camera or mount | see 35 |
 | 36 | A nearly square pattern with *Find mirrored parts* finds a poor mirrored fit (0.79) instead of the good one (0.96) in half of the pictures (0.4.0 - 0.5.2, the user's Cardboard_Test) | open, setting | *Find mirrored parts* off: 60 of 60 good, see 36 |
 | 37 | Drawing right after deleting an area: "too few edges" for a moment | fixed in 0.6.0 (2026-12-30) | the preview waits for the end of the drag, see 37 |
+| 39 | Version 1.0.0 as one `.app` on the X7 and the X3 (2026-12-30) | OK | see 39 |
+| 40 | Result table: *Score* cut off (scroll sideways) with a long pattern name and several views | open, small | from about 14 letters + a view like "Bottom" on, see 40 |
+| 41 | Fewer objects when the light changes and the exposure is fixed (X7: 17 -> 10 of the same ferrules) | open, setup | constant light or a new exposure, see 41 |
 
 ## Details
 
@@ -595,13 +598,31 @@ numbers. X3 (simulated camera): 5 / 0 / 0, the same. `ui_check --device`: X7 kit
 The X7 result from before the update had 18 objects: the 18th was a Small_Ferrule with 0.7514 at a min. score of 0.75; the other 17 are found in 8 of 8 pictures. The detection
 code is the same as in 0.5.2.
 
+### 39. Version 1.0.0 on the X7 and the X3 (2026-12-30)
+
+One `.app` (148.5 MB, unsigned) for both, same program as 0.6.0. X7: amd64 snap, OPERATING -> SERVICE -> OPERATING; X3: arm64 snap, installed in SERVICE and left there (the user had set
+it). Both: state "running", heartbeat, patterns (export) and `settings.json` identical before and after, filter and names button right for every pattern. `ui_check --device` OK as admin,
+kit-view, kit-operate and kit-configure on both. X3: a temporary pattern with two views, started like a PLC does: `result/view` [1, 2], *View* column "Top" / "Bottom"; removed again.
+RSS X7 114 MB, X3 94 MB. Logbook: X7 one warning (pixel format BayerRG8 is set, the mono camera doesn't have it: the app stays with Mono8), X3 none.
+
+### 40. Result table: long names together with the View column
+
+The column added in 0.6.0 fits names like "USB stick"; "Medium_Ferrule" + "Bottom" is 17 px too wide, 18 letters 42 px: the table scrolls sideways and *Score* is partly hidden.
+Patterns without views are not affected. To do: shorten long names in the table (whole name as a tooltip).
+
+### 41. Changed light with a fixed exposure (X7, 2026-12-30)
+
+The user's three ferrule patterns, taught at 13:52: 18 objects at 13:53, 17 at 14:32, 9-11 at 14:50-14:55, nothing moved. The picture got brighter (mean 182 -> 223, white pixels 1 % -> 16 %, still
+rising) at a fixed exposure of 45 ms: the metal sleeves are as white as the boards now, their edges are gone. Not the version: the same code offline finds 21 objects in the teach picture and 10 in the
+new one, like the X7. Brightening the teach picture by calculation costs less (17 of 21 at 1.4 x), so the direction of the light (reflections on the metal) matters too.
+To do at the machine: a light of its own / shade from daylight, a shorter exposure; exposure *Auto* helps only against the brightness, not against reflections.
+
 ## Not tested yet
 
-* **0.6.0** (38): the *View* column with a real pattern of several views on a device (only on the build VM so far).
 * **0.5.2** (28-34): a saved pattern with several views through *Detect* with the live camera (only with the simulated camera, X3); top and bottom of other
   parts; gray-value patterns and a reference point set by hand on a device; `result/view` read by a real PLC program.
 * **0.4.0** (27): two real parts close together (only rendered, 26).
-* **0.3.2** (22): configuration save / load, reboot, the test users kit-operate / kit-configure.
+* **0.3.2** (22): configuration save / load, reboot.
 * On the X7 (2026-12-11, 8): teach, detect, continuous, Data Layer, PlcCommand, roles view and configure. Not yet on
   the device: the teach editor in a browser by a user (mouse tools - only locally in `ui_scenario.py`), the live picture,
   the operate role, a long run (hours) with the real camera (simulated pictures: 20), the camera unplugged, mirrored parts and gray-value patterns with the real camera.

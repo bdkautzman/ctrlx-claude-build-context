@@ -2,6 +2,12 @@
 
 Versions follow semantic versioning and must match `version:` in `snap/snapcraft.yaml`.
 
+## 1.0.0 (2026-12-30)
+
+First release, one `.app` for amd64 and arm64. No functional change since 0.6.0.
+
+Tested: the `.app` installed on the X7 (amd64) and the X3 (arm64), all roles, see KNOWN-ISSUES 39.
+
 ## 0.6.0 (2026-12-30)
 
 Detector page (every role; detections and the Data Layer keep every object):
